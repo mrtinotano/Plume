@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_nombre__",
+  "description": "__MSG_que_hace__",
+  "version": "1.0",
+  "default_locale": "es",
+  "permissions": ["storage"],
+  "background": { "service_worker": "fondo.js" },
+  "action": { "default_popup": "lista.html" },
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["pagina.js"], "css": ["pagina.css"], "run_at": "document_idle" }]
+}

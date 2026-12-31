@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Bloqueador básico",
+  "version": "1.0",
+  "description": "Bloquea imágenes y estilos de anuncios y rastreadores comunes.",
+  "permissions": ["declarativeNetRequest"],
+  "declarative_net_request": {
+    "rule_resources": [{ "id": "basico", "enabled": true, "path": "reglas.json" }]
+  },
+  "content_scripts": [{ "matches": ["*://*/*"], "css": ["ocultar.css"] }]
+}

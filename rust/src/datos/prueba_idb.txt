@@ -1,0 +1,54 @@
+cambio 0 3 "versionchange" 3
+forma "a" 3 ["auto","libre","libros","notas"] true
+almacén "libros" "isbn" false ["autor","dos","temas","titulo"] ["autor","n"] true true "readwrite" ["libros"] true
+fin "completa"
+tarde "TransactionInactiveError"
+tarde "InvalidStateError"
+get {isbn:2,titulo:"Dos",autor:"Ana",n:1,temas:["z","x"]} undefined 4
+claves [1,2,4,5,7,9] [4,5,7] [2,4] 6 4
+índice [2,4,5] [2,4,5,9,1,7] {isbn:9,titulo:"Nueve",autor:"Luis",n:7,temas:"w"} [9,1,2,1,5,2] 2 [2,5] 7
+next [["Ana",2,"Dos"],["Ana",4,"Cuatro"],["Ana",5,"Cinco"],["Luis",9,"Nueve"],["Zoe",1,"Uno"],["Zoe",7,"Siete"]] [["y",1,"-"],["y",5,"-"],["z",2,"-"]] [[2,2,"Dos"],[4,4,"Cuatro"],[5,5,"Cinco"],[7,7,"Siete"]]
+nextunique [["Ana",2,"Dos"],["Luis",9,"Nueve"],["Zoe",1,"Uno"]] [["y",1,"-"],["z",2,"-"]] [[2,2,"Dos"],[4,4,"Cuatro"],[5,5,"Cinco"],[7,7,"Siete"]]
+prev [["Zoe",7,"Siete"],["Zoe",1,"Uno"],["Luis",9,"Nueve"],["Ana",5,"Cinco"],["Ana",4,"Cuatro"],["Ana",2,"Dos"]] [["z",2,"-"],["y",5,"-"],["y",1,"-"]] [[7,7,"Siete"],[5,5,"Cinco"],[4,4,"Cuatro"],[2,2,"Dos"]]
+prevunique [["Zoe",1,"Uno"],["Luis",9,"Nueve"],["Ana",2,"Dos"]] [["z",2,"-"],["y",1,"-"]] [[7,7,"Siete"],[5,5,"Cinco"],[4,4,"Cuatro"],[2,2,"Dos"]]
+salta [[1,1,"Uno"],[4,4,"Cuatro"],[7,7,"Siete"],"!DataError"] [[9,9,"Nueve"],[5,5,"Cinco"],"!DataError"] [["Ana",2,"Dos"],["Ana",5,"Cinco"],["Luis",9,"Nueve"],["Zoe",1,"Uno"],["Zoe",7,"Siete"]]
+cambia [[4,4,"Cuatro"],[5,5,"Cinco"],[7,7,"Siete"],[9,9,"Nueve"]]
+fin "completa" [{isbn:1,titulo:"Uno",autor:"Zoe",n:1,temas:["x","y","x"]},{isbn:2,titulo:"Dos",autor:"Ana",n:1,temas:["z","x"]},{isbn:4,titulo:"Cuatro!",autor:"Ana",n:3,temas:undefined},{isbn:7,titulo:"Siete!",autor:"Zoe",n:0,temas:[]},{isbn:9,titulo:"Nueve!",autor:"Luis",n:7,temas:"w"}] [4,2,9,7,1]
+repetida "!ConstraintError"
+única "!ConstraintError"
+la misma 2
+lectura "!ReadOnlyError"
+sin clave "!DataError"
+sobra "!DataError"
+falta "!DataError"
+mala "!DataError"
+mala "!DataError"
+nada "!TypeError"
+función "!DataCloneError"
+no hay "!NotFoundError"
+vacía "!InvalidAccessError"
+modo "!TypeError"
+rango "!DataError"
+índice "!NotFoundError"
+tras 5 [4,2,9,1,7]
+números [1,10.5,11,"k",12,["a","b","c","e","d"]]
+auto [1,7,8,[{a:1,x:{id:1}},{x:{id:7}},{x:{y:1,id:8}}]]
+fin "completa"
+orden [9,4,1,11,3,13,5,0,8,6,10,7,2,12] [D5,"","a"] 2 1 -1 0
+anula "anulada null" "nuevo" 14 [1,10.5,11,12,"k"] 13
+anula sola "anulada ConstraintError" ["ConstraintError","AbortError"] undefined
+copia undefined true null D9 U8:3,4 [1,,"x"] 12 NaN
+quedan [-Infinity,-1,2,1000000000,D5,""]
+por turno ["a","a2","A","b"]
+versión "!VersionError"
+sin versión 3
+avisa 3 4
+bloqueada 
+otra true 1
+cerrada "!InvalidStateError"
+anula cambio "!AbortError"
+b 1 [["a",3],["b",1]]
+sube 1 ["s"]
+vuelve "hola" 1 ["otro","s"]
+borrada 1 0
+clases "[object IDBFactory]" true "[object IDBKeyRange]" true false

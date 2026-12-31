@@ -1,0 +1,39 @@
+name: Bug report
+description: Plume fails, or a page looks or works wrong
+labels: [bug]
+body:
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [A web page, The browser itself, An extension]
+    validations:
+      required: true
+  - type: input
+    id: page
+    attributes:
+      label: Address of the page
+      description: If it is about a page. Leave out anything private.
+      placeholder: https://...
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: "1. Open the page...\n2. Click on...\n3. ..."
+  - type: input
+    id: env
+    attributes:
+      label: Plume version, Windows version and graphics card
+      description: The Plume version is at the end of its Settings.
+      placeholder: Plume 0.3.0, Windows 11, Radeon RX 6950 XT
+  - type: textarea
+    id: shot
+    attributes:
+      label: Screenshot
+      description: Check that it shows nothing private.

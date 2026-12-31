@@ -1,0 +1,6 @@
+/datos/
+/llave.bin
+*.exe
+*.zip
+target/
+__pycache__/

@@ -1,0 +1,468 @@
+# title
+Plume: a fast, light browser with its own engine
+Plume: un navegador rápido y ligero con motor propio
+Plume : un navigateur rapide et léger avec son propre moteur
+Plume: ein schneller, schlanker Browser mit eigener Engine
+Plume: un browser veloce e leggero con motore proprio
+Plume: um navegador rápido e leve com motor próprio
+Plume: быстрый и лёгкий браузер с собственным движком
+Plume: 独自エンジンの速くて軽いブラウザ
+Plume: 자체 엔진을 갖춘 빠르고 가벼운 브라우저
+Plume：自有引擎的快速轻巧浏览器
+Plume：自有引擎的快速輕巧瀏覽器
+# desc
+Free, open source web browser for Windows with an engine written from scratch in Rust: no Chromium, built-in ad blocker, extensions, every site in its own sandbox, no telemetry. In 11 languages.
+Navegador gratis y de código abierto para Windows con un motor escrito desde cero en Rust: sin Chromium, con bloqueador de anuncios, extensiones, cada web en su propia caja y sin telemetría. En 11 idiomas.
+Navigateur gratuit et open source pour Windows, avec un moteur écrit de zéro en Rust : sans Chromium, bloqueur de publicités intégré, extensions, chaque site isolé, aucune télémétrie. En 11 langues.
+Kostenloser Open-Source-Browser für Windows mit einer von Grund auf in Rust geschriebenen Engine: ohne Chromium, mit Werbeblocker, Erweiterungen, jede Website in ihrer eigenen Sandbox, keine Telemetrie. In 11 Sprachen.
+Browser gratuito e open source per Windows con un motore scritto da zero in Rust: niente Chromium, blocco degli annunci integrato, estensioni, ogni sito nella propria sandbox, nessuna telemetria. In 11 lingue.
+Navegador gratuito e de código aberto para Windows com um motor escrito do zero em Rust: sem Chromium, bloqueador de anúncios, extensões, cada site isolado e sem telemetria. Em 11 idiomas.
+Бесплатный браузер с открытым кодом для Windows с движком, написанным с нуля на Rust: без Chromium, с блокировщиком рекламы, расширениями, изоляцией каждого сайта и без телеметрии. На 11 языках.
+Windows 向けの無料オープンソースブラウザ。Rust でゼロから書かれたエンジン、Chromium 不使用、広告ブロッカー内蔵、拡張機能対応、サイトごとの隔離、テレメトリなし。11 言語対応。
+Rust로 처음부터 작성한 엔진을 갖춘 Windows용 무료 오픈 소스 브라우저. Chromium 없음, 광고 차단기 내장, 확장 프로그램, 사이트별 샌드박스, 원격 측정 없음. 11개 언어 지원.
+适用于 Windows 的免费开源浏览器，引擎用 Rust 从零编写：不含 Chromium，内置广告拦截器，支持扩展程序，每个网站独立沙盒，无遥测。支持 11 种语言。
+適用於 Windows 的免費開源瀏覽器，引擎以 Rust 從零編寫：不含 Chromium，內建廣告封鎖器，支援擴充功能，每個網站獨立沙箱，無遙測。支援 11 種語言。
+# tag
+A web browser as light as a feather.
+Un navegador ligero como una pluma.
+Un navigateur léger comme une plume.
+Ein Browser, leicht wie eine Feder.
+Un browser leggero come una piuma.
+Um navegador leve como uma pena.
+Браузер, лёгкий как пёрышко.
+羽のように軽いブラウザ。
+깃털처럼 가벼운 브라우저.
+轻如羽毛的浏览器。
+輕如羽毛的瀏覽器。
+# sub
+Its own engine, written from scratch in Rust. No Chromium, no telemetry, ad blocker included.
+Con motor propio, escrito desde cero en Rust. Sin Chromium, sin telemetría y con bloqueador de anuncios.
+Son propre moteur, écrit de zéro en Rust. Sans Chromium, sans télémétrie, bloqueur de publicités inclus.
+Eigene Engine, von Grund auf in Rust geschrieben. Kein Chromium, keine Telemetrie, Werbeblocker inklusive.
+Motore proprio, scritto da zero in Rust. Niente Chromium, niente telemetria, blocco degli annunci incluso.
+Motor próprio, escrito do zero em Rust. Sem Chromium, sem telemetria e com bloqueador de anúncios.
+Собственный движок, написанный с нуля на Rust. Без Chromium, без телеметрии, с блокировщиком рекламы.
+Rust でゼロから書かれた独自エンジン。Chromium なし、テレメトリなし、広告ブロッカー付き。
+Rust로 처음부터 작성한 자체 엔진. Chromium도 원격 측정도 없고, 광고 차단기가 포함되어 있습니다.
+自有引擎，用 Rust 从零编写。没有 Chromium，没有遥测，内置广告拦截器。
+自有引擎，以 Rust 從零編寫。沒有 Chromium，沒有遙測，內建廣告封鎖器。
+# dl
+Download for Windows
+Descargar para Windows
+Télécharger pour Windows
+Für Windows herunterladen
+Scarica per Windows
+Baixar para Windows
+Скачать для Windows
+Windows 版をダウンロード
+Windows용 다운로드
+下载 Windows 版
+下載 Windows 版
+# site
+Website
+Web
+Site web
+Website
+Sito web
+Site
+Сайт
+ウェブサイト
+웹사이트
+网站
+網站
+# report
+Report a problem
+Avisar de un fallo
+Signaler un problème
+Problem melden
+Segnala un problema
+Relatar um problema
+Сообщить о проблеме
+問題を報告
+문제 신고
+报告问题
+回報問題
+# donate
+Donate
+Donar
+Faire un don
+Spenden
+Dona
+Doar
+Поддержать
+寄付する
+후원하기
+捐助
+贊助
+# shot
+Plume showing its new tab page
+Plume con su página de nueva pestaña
+Plume affichant sa page de nouvel onglet
+Plume mit der Seite für neue Tabs
+Plume con la pagina della nuova scheda
+Plume com a página de nova guia
+Plume со страницей новой вкладки
+新しいタブを表示した Plume
+새 탭 페이지를 표시한 Plume
+显示新标签页的 Plume
+顯示新分頁的 Plume
+# h_feat
+What it brings
+Qué trae
+Ce qu'il offre
+Was drin ist
+Cosa offre
+O que ele traz
+Что внутри
+特長
+주요 기능
+功能特点
+功能特色
+# f1
+Its own engine|HTML, CSS, JavaScript, WebAssembly, 3D graphics, video and sound, all written from scratch. No Chromium, no Gecko, no WebKit and no third-party libraries: just Rust and what Windows already has.
+Motor propio|HTML, CSS, JavaScript, WebAssembly, gráficos 3D, vídeo y sonido, todo escrito desde cero. Sin Chromium, sin Gecko, sin WebKit y sin librerías de terceros: solo Rust y lo que Windows ya trae.
+Son propre moteur|HTML, CSS, JavaScript, WebAssembly, graphismes 3D, vidéo et son, tout est écrit de zéro. Ni Chromium, ni Gecko, ni WebKit, ni bibliothèques tierces : seulement Rust et ce que Windows contient déjà.
+Eigene Engine|HTML, CSS, JavaScript, WebAssembly, 3D-Grafik, Video und Ton, alles von Grund auf geschrieben. Kein Chromium, kein Gecko, kein WebKit und keine fremden Bibliotheken: nur Rust und was Windows schon mitbringt.
+Motore proprio|HTML, CSS, JavaScript, WebAssembly, grafica 3D, video e audio, tutto scritto da zero. Niente Chromium, Gecko o WebKit e nessuna libreria di terzi: solo Rust e ciò che Windows ha già.
+Motor próprio|HTML, CSS, JavaScript, WebAssembly, gráficos 3D, vídeo e som, tudo escrito do zero. Sem Chromium, sem Gecko, sem WebKit e sem bibliotecas de terceiros: só Rust e o que o Windows já traz.
+Собственный движок|HTML, CSS, JavaScript, WebAssembly, 3D-графика, видео и звук — всё написано с нуля. Без Chromium, Gecko, WebKit и сторонних библиотек: только Rust и то, что уже есть в Windows.
+独自エンジン|HTML、CSS、JavaScript、WebAssembly、3D グラフィックス、動画、音声まで、すべてゼロから作られています。Chromium も Gecko も WebKit も外部ライブラリもなく、Rust と Windows の標準機能だけです。
+자체 엔진|HTML, CSS, JavaScript, WebAssembly, 3D 그래픽, 동영상, 소리까지 모두 처음부터 작성했습니다. Chromium, Gecko, WebKit, 외부 라이브러리 없이 Rust와 Windows에 있는 기능만 사용합니다.
+自有引擎|HTML、CSS、JavaScript、WebAssembly、3D 图形、视频和声音，全部从零编写。没有 Chromium、Gecko、WebKit，也没有第三方库：只有 Rust 和 Windows 自带的功能。
+自有引擎|HTML、CSS、JavaScript、WebAssembly、3D 圖形、影片和聲音，全部從零編寫。沒有 Chromium、Gecko、WebKit，也沒有第三方函式庫：只有 Rust 和 Windows 內建的功能。
+# f2
+Fast and small|It opens in about a tenth of a second and uses about 9 MB of memory with an empty tab. Background tabs go to sleep to free memory.
+Rápido y pequeño|Se abre en una décima de segundo, más o menos, y gasta unos 9 MB de memoria con una pestaña vacía. Las pestañas de fondo se duermen para liberar memoria.
+Rapide et petit|Il s'ouvre en un dixième de seconde environ et utilise environ 9 Mo de mémoire avec un onglet vide. Les onglets en arrière-plan s'endorment pour libérer de la mémoire.
+Schnell und klein|Er öffnet sich in etwa einer Zehntelsekunde und braucht mit einem leeren Tab rund 9 MB Speicher. Tabs im Hintergrund schlafen ein und geben Speicher frei.
+Veloce e piccolo|Si apre in circa un decimo di secondo e usa circa 9 MB di memoria con una scheda vuota. Le schede in background vanno a dormire per liberare memoria.
+Rápido e pequeno|Abre em cerca de um décimo de segundo e usa cerca de 9 MB de memória com uma guia vazia. As guias em segundo plano dormem para liberar memória.
+Быстрый и маленький|Открывается примерно за десятую долю секунды и занимает около 9 МБ памяти с пустой вкладкой. Фоновые вкладки засыпают и освобождают память.
+速くて小さい|約 0.1 秒で起動し、空のタブなら約 9 MB のメモリしか使いません。背後のタブは休止してメモリを解放します。
+빠르고 작습니다|약 0.1초 만에 열리고 빈 탭에서 약 9MB의 메모리를 사용합니다. 백그라운드 탭은 잠들어 메모리를 비웁니다.
+快速小巧|大约十分之一秒即可打开，空白标签页仅占用约 9 MB 内存。后台标签页会休眠以释放内存。
+快速小巧|大約十分之一秒即可開啟，空白分頁僅占用約 9 MB 記憶體。背景分頁會休眠以釋放記憶體。
+# f3
+Ads out|The blocker is built in and uses the EasyList lists. Turn it off for a site with one click on the shield.
+Anuncios fuera|El bloqueador viene dentro y usa las listas de EasyList. Se quita en una web con un clic en el escudo.
+Publicités bloquées|Le bloqueur est intégré et utilise les listes EasyList. Un clic sur le bouclier le désactive pour un site.
+Werbung raus|Der Blocker ist eingebaut und nutzt die Listen von EasyList. Ein Klick auf den Schild schaltet ihn für eine Website aus.
+Niente annunci|Il blocco è integrato e usa gli elenchi di EasyList. Si disattiva per un sito con un clic sullo scudo.
+Sem anúncios|O bloqueador já vem incluído e usa as listas da EasyList. Desative-o em um site com um clique no escudo.
+Без рекламы|Блокировщик встроен и использует списки EasyList. Отключить его для сайта можно одним щелчком по щиту.
+広告なし|広告ブロッカーを内蔵し、EasyList のリストを使います。盾をクリックすればサイトごとに無効にできます。
+광고 없음|차단기가 내장되어 있으며 EasyList 목록을 사용합니다. 방패를 한 번 클릭하면 사이트별로 끌 수 있습니다.
+告别广告|内置拦截器，使用 EasyList 列表。点击盾牌即可在某个网站上关闭。
+告別廣告|內建封鎖器，使用 EasyList 清單。按一下盾牌即可在某個網站上關閉。
+# f4
+Every site in its own box|Each site runs in a separate process with no access to your files, and the network and the graphics card have their own.
+Cada web en su caja|Cada web funciona en un proceso aparte sin acceso a tus archivos, y la red y la tarjeta gráfica tienen el suyo.
+Chaque site dans sa boîte|Chaque site tourne dans un processus séparé sans accès à vos fichiers ; le réseau et la carte graphique ont le leur.
+Jede Website in ihrer Box|Jede Website läuft in einem eigenen Prozess ohne Zugriff auf deine Dateien, und Netzwerk und Grafikkarte haben jeweils ihren eigenen.
+Ogni sito nella sua scatola|Ogni sito gira in un processo separato senza accesso ai tuoi file; la rete e la scheda grafica hanno il loro.
+Cada site na sua caixa|Cada site roda em um processo separado sem acesso aos seus arquivos, e a rede e a placa de vídeo têm os seus.
+Каждый сайт в своей коробке|Каждый сайт работает в отдельном процессе без доступа к вашим файлам, а у сети и видеокарты — свои процессы.
+サイトごとに隔離|各サイトは、ファイルに触れられない別々のプロセスで動きます。ネットワークとグラフィックスも専用プロセスです。
+사이트마다 별도 공간|각 사이트는 파일에 접근할 수 없는 별도 프로세스에서 실행되며, 네트워크와 그래픽 카드도 각자의 프로세스를 가집니다.
+每个网站独立沙盒|每个网站都在单独的进程中运行，无法访问您的文件；网络和显卡也各有独立进程。
+每個網站獨立沙箱|每個網站都在獨立的處理程序中執行，無法存取您的檔案；網路和顯示卡也各有獨立的處理程序。
+# f5
+It tells no one|No telemetry, no accounts and no servers of its own. History, sessions and passwords stay on your PC, encrypted with your Windows account.
+No le cuenta nada a nadie|Sin telemetría, sin cuentas y sin servidores propios. Historial, sesiones y contraseñas se quedan en tu PC, cifrados con tu cuenta de Windows.
+Il ne raconte rien|Ni télémétrie, ni compte, ni serveur. L'historique, les sessions et les mots de passe restent sur votre PC, chiffrés avec votre compte Windows.
+Er verrät nichts|Keine Telemetrie, keine Konten, keine eigenen Server. Verlauf, Anmeldungen und Passwörter bleiben auf deinem PC, verschlüsselt mit deinem Windows-Konto.
+Non racconta niente a nessuno|Niente telemetria, account o server propri. Cronologia, sessioni e password restano sul tuo PC, cifrate con il tuo account Windows.
+Não conta nada a ninguém|Sem telemetria, sem contas e sem servidores próprios. Histórico, sessões e senhas ficam no seu PC, criptografados com sua conta do Windows.
+Никому ничего не рассказывает|Ни телеметрии, ни учётных записей, ни своих серверов. История, сеансы и пароли остаются на вашем ПК и зашифрованы вашей учётной записью Windows.
+誰にも何も送らない|テレメトリもアカウントも独自サーバーもありません。履歴、ログイン、パスワードは Windows アカウントで暗号化され、PC の中にとどまります。
+아무에게도 알리지 않습니다|원격 측정, 계정, 자체 서버가 없습니다. 방문 기록, 로그인, 비밀번호는 Windows 계정으로 암호화되어 PC에만 남습니다.
+不向任何人透露|没有遥测，没有帐户，也没有自己的服务器。历史记录、登录状态和密码都留在您的电脑上，并用 Windows 帐户加密。
+不向任何人透露|沒有遙測，沒有帳戶，也沒有自己的伺服器。歷史記錄、登入狀態和密碼都留在您的電腦上，並以 Windows 帳戶加密。
+# f6
+Extensions|Loads Manifest V2 and V3 extensions from a folder. Not every API is there yet, so some won't work.
+Extensiones|Carga extensiones Manifest V2 y V3 desde una carpeta. Aún no están todas las funciones, así que algunas no irán.
+Extensions|Charge des extensions Manifest V2 et V3 depuis un dossier. Toutes les API ne sont pas encore là, certaines ne marcheront donc pas.
+Erweiterungen|Lädt Erweiterungen mit Manifest V2 und V3 aus einem Ordner. Noch sind nicht alle Schnittstellen da, manche laufen also nicht.
+Estensioni|Carica estensioni Manifest V2 e V3 da una cartella. Non ci sono ancora tutte le API, quindi alcune non funzioneranno.
+Extensões|Carrega extensões Manifest V2 e V3 de uma pasta. Nem todas as APIs existem ainda, então algumas não vão funcionar.
+Расширения|Загружает расширения Manifest V2 и V3 из папки. Пока есть не все API, поэтому некоторые не заработают.
+拡張機能|Manifest V2 と V3 の拡張機能をフォルダから読み込みます。未対応の API があるため、動かないものもあります。
+확장 프로그램|Manifest V2 및 V3 확장 프로그램을 폴더에서 불러옵니다. 아직 모든 API를 지원하지는 않아 일부는 작동하지 않습니다.
+扩展程序|可从文件夹加载 Manifest V2 和 V3 扩展程序。尚未支持所有 API，因此部分扩展无法使用。
+擴充功能|可從資料夾載入 Manifest V2 和 V3 擴充功能。尚未支援所有 API，因此部分擴充功能無法使用。
+# f7
+Everyday things|PDF viewer, printing, downloads, saved passwords, private windows, favorites, session restore, dark theme, zoom per site and importing from another browser.
+Lo de cada día|Lector de PDF, imprimir, descargas, contraseñas guardadas, ventana privada, favoritos, recuperar pestañas, tema oscuro, tamaño por web y traer tus cosas de otro navegador.
+Le quotidien|Lecteur PDF, impression, téléchargements, mots de passe enregistrés, fenêtres privées, favoris, restauration des onglets, thème sombre, zoom par site et importation depuis un autre navigateur.
+Für jeden Tag|PDF-Ansicht, Drucken, Downloads, gespeicherte Passwörter, private Fenster, Favoriten, Tabs wiederherstellen, dunkles Design, Zoom pro Website und Import aus einem anderen Browser.
+Le cose di ogni giorno|Lettore PDF, stampa, download, password salvate, finestre private, preferiti, ripristino delle schede, tema scuro, zoom per sito e importazione da un altro browser.
+O dia a dia|Leitor de PDF, impressão, downloads, senhas salvas, janelas privadas, favoritos, restauração de guias, tema escuro, zoom por site e importação de outro navegador.
+На каждый день|Просмотр PDF, печать, загрузки, сохранённые пароли, приватные окна, закладки, восстановление вкладок, тёмная тема, масштаб для каждого сайта и перенос из другого браузера.
+毎日使う機能|PDF 表示、印刷、ダウンロード、パスワード保存、プライベートウィンドウ、お気に入り、タブの復元、ダークテーマ、サイトごとの拡大率、他のブラウザからの取り込み。
+일상 기능|PDF 뷰어, 인쇄, 다운로드, 비밀번호 저장, 비공개 창, 즐겨찾기, 탭 복원, 어두운 테마, 사이트별 확대, 다른 브라우저에서 가져오기.
+日常功能|PDF 阅读器、打印、下载、保存密码、隐私窗口、收藏、恢复标签页、深色主题、按网站缩放，以及从其他浏览器导入。
+日常功能|PDF 檢視器、列印、下載、儲存密碼、私密視窗、我的最愛、還原分頁、深色主題、依網站縮放，以及從其他瀏覽器匯入。
+# f8
+In your language|The browser speaks 11 languages and follows the one in Windows, or the one you choose.
+En tu idioma|El navegador habla 11 idiomas y sigue el de Windows, o el que elijas.
+Dans votre langue|Le navigateur parle 11 langues et suit celle de Windows, ou celle que vous choisissez.
+In deiner Sprache|Der Browser spricht 11 Sprachen und richtet sich nach Windows oder nach deiner Wahl.
+Nella tua lingua|Il browser parla 11 lingue e segue quella di Windows, o quella che scegli.
+No seu idioma|O navegador fala 11 idiomas e segue o do Windows, ou o que você escolher.
+На вашем языке|Браузер говорит на 11 языках и следует языку Windows или тому, который вы выберете.
+あなたの言語で|11 言語に対応し、Windows の言語か、選んだ言語で表示します。
+내 언어로|11개 언어를 지원하며 Windows의 언어 또는 직접 선택한 언어를 따릅니다.
+使用您的语言|支持 11 种语言，跟随 Windows 或您选择的语言。
+使用您的語言|支援 11 種語言，跟隨 Windows 或您選擇的語言。
+# h_num
+In numbers
+En cifras
+En chiffres
+In Zahlen
+In numeri
+Em números
+В цифрах
+数字で見る Plume
+숫자로 보기
+数据一览
+數據一覽
+# n1
+Time to open
+Tiempo en abrirse
+Temps d'ouverture
+Zeit zum Öffnen
+Tempo di apertura
+Tempo para abrir
+Время запуска
+起動時間
+여는 시간
+打开时间
+開啟時間
+# n2
+Memory, empty tab
+Memoria, pestaña vacía
+Mémoire, onglet vide
+Speicher, leerer Tab
+Memoria, scheda vuota
+Memória, guia vazia
+Память, пустая вкладка
+メモリ (空のタブ)
+메모리, 빈 탭
+内存，空白标签页
+記憶體，空白分頁
+# n3
+Memory, a Wikipedia article
+Memoria, un artículo de Wikipedia
+Mémoire, un article de Wikipédia
+Speicher, ein Wikipedia-Artikel
+Memoria, una voce di Wikipedia
+Memória, um artigo da Wikipédia
+Память, статья в Википедии
+メモリ (Wikipedia の記事)
+메모리, 위키백과 문서
+内存，一篇维基百科条目
+記憶體，一篇維基百科條目
+# n4
+Memory, ten tabs
+Memoria, diez pestañas
+Mémoire, dix onglets
+Speicher, zehn Tabs
+Memoria, dieci schede
+Memória, dez guias
+Память, десять вкладок
+メモリ (10 タブ)
+메모리, 탭 10개
+内存，十个标签页
+記憶體，十個分頁
+# n_note
+Measured on one desktop PC with Windows 11, adding up the private memory of all of Plume's processes. Yours will vary.
+Medido en un PC de sobremesa con Windows 11, sumando la memoria privada de todos los procesos de Plume. En el tuyo variará.
+Mesuré sur un PC de bureau sous Windows 11, en additionnant la mémoire privée de tous les processus de Plume. Le résultat varie selon la machine.
+Gemessen auf einem Desktop-PC mit Windows 11, als Summe des privaten Speichers aller Plume-Prozesse. Bei dir kann es abweichen.
+Misurato su un PC desktop con Windows 11, sommando la memoria privata di tutti i processi di Plume. Sul tuo varierà.
+Medido em um PC de mesa com Windows 11, somando a memória privada de todos os processos do Plume. No seu vai variar.
+Измерено на одном настольном ПК с Windows 11 как сумма частной памяти всех процессов Plume. У вас значения могут отличаться.
+Windows 11 のデスクトップ PC 1 台で、Plume の全プロセスのプライベートメモリを合計して測定。環境により変わります。
+Windows 11 데스크톱 PC 한 대에서 Plume의 모든 프로세스의 전용 메모리를 합산해 측정했습니다. 환경에 따라 다릅니다.
+在一台 Windows 11 台式机上测得，为 Plume 所有进程专用内存之和。您的结果会有所不同。
+在一部 Windows 11 桌上型電腦上測得，為 Plume 所有處理程序私用記憶體之和。您的結果會有所不同。
+# h_inst
+Install
+Instalar
+Installer
+Installieren
+Installazione
+Instalar
+Установка
+インストール
+설치
+安装
+安裝
+# i1
+Download <code>Plume.zip</code> and unzip it in a folder of your own, for example inside Documents.
+Descarga <code>Plume.zip</code> y descomprímelo en una carpeta tuya, por ejemplo dentro de Documentos.
+Téléchargez <code>Plume.zip</code> et décompressez-le dans un dossier à vous, par exemple dans Documents.
+Lade <code>Plume.zip</code> herunter und entpacke es in einen eigenen Ordner, zum Beispiel in Dokumente.
+Scarica <code>Plume.zip</code> ed estrailo in una tua cartella, per esempio in Documenti.
+Baixe <code>Plume.zip</code> e extraia em uma pasta sua, por exemplo em Documentos.
+Скачайте <code>Plume.zip</code> и распакуйте в свою папку, например в «Документы».
+<code>Plume.zip</code> をダウンロードし、「ドキュメント」など自分のフォルダに展開します。
+<code>Plume.zip</code>을 내려받아 문서 폴더 등 본인 폴더에 압축을 풉니다.
+下载 <code>Plume.zip</code>，解压到您自己的文件夹，例如“文档”中。
+下載 <code>Plume.zip</code>，解壓縮到您自己的資料夾，例如「文件」中。
+# i2
+Open <code>Plume.exe</code>. There is nothing to install.
+Abre <code>Plume.exe</code>. No hay nada que instalar.
+Ouvrez <code>Plume.exe</code>. Il n'y a rien à installer.
+Öffne <code>Plume.exe</code>. Es muss nichts installiert werden.
+Apri <code>Plume.exe</code>. Non c'è nulla da installare.
+Abra <code>Plume.exe</code>. Não há nada para instalar.
+Откройте <code>Plume.exe</code>. Устанавливать ничего не нужно.
+<code>Plume.exe</code> を開きます。インストール作業は不要です。
+<code>Plume.exe</code>를 엽니다. 설치할 것이 없습니다.
+打开 <code>Plume.exe</code>，无需安装。
+開啟 <code>Plume.exe</code>，無需安裝。
+# i3
+In Settings you can create shortcuts and make it your default browser.
+En Ajustes puedes crear los accesos directos y hacerlo tu navegador predeterminado.
+Dans Paramètres, vous pouvez créer des raccourcis et en faire votre navigateur par défaut.
+In den Einstellungen kannst du Verknüpfungen anlegen und ihn zum Standardbrowser machen.
+In Impostazioni puoi creare i collegamenti e renderlo il browser predefinito.
+Em Configurações você pode criar atalhos e torná-lo seu navegador padrão.
+В настройках можно создать ярлыки и сделать его браузером по умолчанию.
+「設定」でショートカットの作成と既定のブラウザへの変更ができます。
+설정에서 바로가기를 만들고 기본 브라우저로 지정할 수 있습니다.
+在“设置”中可以创建快捷方式并将其设为默认浏览器。
+在「設定」中可以建立捷徑並將其設為預設瀏覽器。
+# i_note
+The program is not digitally signed, so Windows may warn you the first time. Download it only from this repository: each release lists the SHA-256 of its file so you can check it.
+El programa no lleva firma digital, así que Windows puede avisarte la primera vez. Descárgalo solo de este repositorio: cada versión trae el SHA-256 de su archivo para que lo compruebes.
+Le programme n'est pas signé numériquement : Windows peut donc afficher un avertissement la première fois. Téléchargez-le uniquement depuis ce dépôt : chaque version indique le SHA-256 de son fichier pour le vérifier.
+Das Programm ist nicht digital signiert, daher kann Windows beim ersten Mal warnen. Lade es nur aus diesem Repository: Jede Version nennt den SHA-256 ihrer Datei zum Prüfen.
+Il programma non ha firma digitale, quindi Windows potrebbe avvisarti la prima volta. Scaricalo solo da questo repository: ogni versione riporta lo SHA-256 del file per verificarlo.
+O programa não tem assinatura digital, então o Windows pode avisar na primeira vez. Baixe só deste repositório: cada versão traz o SHA-256 do arquivo para você conferir.
+Программа не имеет цифровой подписи, поэтому при первом запуске Windows может показать предупреждение. Скачивайте только из этого репозитория: в каждом выпуске указан SHA-256 файла для проверки.
+デジタル署名がないため、初回に Windows の警告が出ることがあります。必ずこのリポジトリからダウンロードしてください。各リリースに確認用の SHA-256 を記載しています。
+디지털 서명이 없어 처음 실행할 때 Windows에서 경고할 수 있습니다. 반드시 이 저장소에서만 내려받으세요. 각 릴리스에 확인용 SHA-256이 있습니다.
+程序没有数字签名，首次打开时 Windows 可能会发出警告。请仅从此仓库下载：每个版本都附有文件的 SHA-256 供您核对。
+程式沒有數位簽章，首次開啟時 Windows 可能會發出警告。請僅從此儲存庫下載：每個版本都附有檔案的 SHA-256 供您核對。
+# h_lim
+What it can't do yet
+Lo que aún no hace
+Ce qu'il ne fait pas encore
+Was er noch nicht kann
+Cosa non fa ancora
+O que ainda não faz
+Чего он пока не умеет
+まだできないこと
+아직 안 되는 것
+目前还做不到的
+目前還做不到的
+# l1
+Only Windows, 64-bit. It is tested on Windows 11. The engine also passes its tests on Linux, but there is no window there yet, and nothing for macOS, Android or iOS.
+Solo Windows de 64 bits. Está probado en Windows 11. El motor también pasa sus pruebas en Linux, pero allí aún no tiene ventana, y no hay nada para macOS, Android ni iOS.
+Windows 64 bits uniquement. Il est testé sous Windows 11. Le moteur réussit aussi ses tests sous Linux, mais sans fenêtre pour l'instant, et rien n'existe pour macOS, Android ou iOS.
+Nur Windows mit 64 Bit. Getestet unter Windows 11. Die Engine besteht ihre Tests auch unter Linux, hat dort aber noch kein Fenster, und für macOS, Android und iOS gibt es nichts.
+Solo Windows a 64 bit. È provato su Windows 11. Il motore supera i test anche su Linux, ma lì non ha ancora una finestra, e non c'è nulla per macOS, Android o iOS.
+Só Windows de 64 bits. É testado no Windows 11. O motor também passa nos testes no Linux, mas lá ainda não tem janela, e não há nada para macOS, Android ou iOS.
+Только 64-разрядная Windows. Проверено на Windows 11. Движок проходит тесты и на Linux, но окна там пока нет, а для macOS, Android и iOS нет ничего.
+64 ビット版 Windows のみ対応で、Windows 11 で確認しています。エンジンは Linux でもテストに合格しますが、ウィンドウはまだなく、macOS、Android、iOS 版もありません。
+64비트 Windows만 지원하며 Windows 11에서 테스트했습니다. 엔진은 Linux에서도 테스트를 통과하지만 아직 창이 없고, macOS, Android, iOS용은 없습니다.
+仅支持 64 位 Windows，已在 Windows 11 上测试。引擎在 Linux 上也能通过测试，但还没有窗口界面；macOS、Android 和 iOS 暂无版本。
+僅支援 64 位元 Windows，已在 Windows 11 上測試。引擎在 Linux 上也能通過測試，但還沒有視窗介面；macOS、Android 和 iOS 尚無版本。
+# l2
+No copy-protected video (Netflix and similar) and no video calls.
+Ni vídeo con protección anticopia (Netflix y parecidos) ni videollamadas.
+Pas de vidéo protégée contre la copie (Netflix et similaires) ni d'appels vidéo.
+Keine kopiergeschützten Videos (Netflix und Ähnliches) und keine Videoanrufe.
+Niente video con protezione anticopia (Netflix e simili) né videochiamate.
+Nada de vídeo com proteção anticópia (Netflix e similares) nem videochamadas.
+Нет видео с защитой от копирования (Netflix и подобные) и видеозвонков.
+コピー防止付き動画 (Netflix など) とビデオ通話には対応していません。
+복사 방지 동영상(Netflix 등)과 영상 통화는 지원하지 않습니다.
+不支持受版权保护的视频（如 Netflix）和视频通话。
+不支援受版權保護的影片（如 Netflix）和視訊通話。
+# l3
+YouTube videos can stop after about 45 seconds.
+Los vídeos de YouTube pueden pararse a los 45 segundos, más o menos.
+Les vidéos YouTube peuvent s'arrêter après environ 45 secondes.
+YouTube-Videos können nach etwa 45 Sekunden stehen bleiben.
+I video di YouTube possono fermarsi dopo circa 45 secondi.
+Os vídeos do YouTube podem parar depois de uns 45 segundos.
+Видео на YouTube может остановиться примерно через 45 секунд.
+YouTube の動画は 45 秒ほどで止まることがあります。
+YouTube 동영상은 약 45초 후 멈출 수 있습니다.
+YouTube 视频可能在约 45 秒后停止。
+YouTube 影片可能在約 45 秒後停止。
+# l4
+Some sites look different or have parts that don't work. If you find one, open an issue.
+Algunas webs se ven distintas o tienen partes que no van. Si encuentras una, avisa en los issues.
+Certains sites s'affichent différemment ou ont des parties qui ne marchent pas. Si vous en trouvez un, ouvrez un ticket.
+Manche Websites sehen anders aus oder haben Teile, die nicht funktionieren. Wenn du eine findest, melde sie.
+Alcuni siti appaiono diversi o hanno parti che non funzionano. Se ne trovi uno, segnalalo.
+Alguns sites aparecem diferentes ou têm partes que não funcionam. Se encontrar um, avise nas issues.
+Некоторые сайты выглядят иначе или работают не полностью. Если нашли такой, создайте issue.
+表示が違ったり一部が動かなかったりするサイトがあります。見つけたら Issue でお知らせください。
+일부 사이트는 다르게 보이거나 작동하지 않는 부분이 있습니다. 발견하면 이슈로 알려 주세요.
+部分网站的显示可能不同，或有功能无法使用。如发现请提交 issue。
+部分網站的顯示可能不同，或有功能無法使用。如發現請提交 issue。
+# l5
+It is young and no outside team has audited its security.
+Es joven, y ningún equipo externo ha revisado su seguridad.
+Il est jeune et aucune équipe externe n'a audité sa sécurité.
+Er ist jung, und kein externes Team hat seine Sicherheit geprüft.
+È giovane e nessun team esterno ne ha verificato la sicurezza.
+É novo, e nenhuma equipe externa auditou a segurança dele.
+Он молод, и независимого аудита безопасности не было.
+まだ新しく、外部チームによるセキュリティ監査は受けていません。
+아직 초기 단계이며 외부 팀의 보안 감사를 받지 않았습니다.
+它还很年轻，尚未经过外部团队的安全审计。
+它還很年輕，尚未經過外部團隊的安全稽核。
+# h_dev
+For developers
+Para programadores
+Pour les développeurs
+Für Entwickler
+Per sviluppatori
+Para desenvolvedores
+Для разработчиков
+開発者向け
+개발자용
+开发者
+開發者
+# dev
+With Rust installed, this builds <code>Plume.exe</code> next to the <code>listas</code> and <code>extensiones</code> folders. There are no dependencies to download. The code comments are in Spanish.
+Con Rust instalado, esto crea <code>Plume.exe</code> junto a las carpetas <code>listas</code> y <code>extensiones</code>. No hay dependencias que descargar. Los comentarios del código están en español.
+Avec Rust installé, ceci crée <code>Plume.exe</code> à côté des dossiers <code>listas</code> et <code>extensiones</code>. Aucune dépendance à télécharger. Les commentaires du code sont en espagnol.
+Mit installiertem Rust entsteht so <code>Plume.exe</code> neben den Ordnern <code>listas</code> und <code>extensiones</code>. Es gibt keine Abhängigkeiten zum Herunterladen. Die Kommentare im Code sind auf Spanisch.
+Con Rust installato, questo crea <code>Plume.exe</code> accanto alle cartelle <code>listas</code> ed <code>extensiones</code>. Non ci sono dipendenze da scaricare. I commenti del codice sono in spagnolo.
+Com o Rust instalado, isto cria <code>Plume.exe</code> ao lado das pastas <code>listas</code> e <code>extensiones</code>. Não há dependências para baixar. Os comentários do código estão em espanhol.
+Если установлен Rust, эта команда создаст <code>Plume.exe</code> рядом с папками <code>listas</code> и <code>extensiones</code>. Зависимостей для загрузки нет. Комментарии в коде на испанском.
+Rust があれば、次のコマンドで <code>listas</code> と <code>extensiones</code> フォルダの隣に <code>Plume.exe</code> ができます。ダウンロードする依存関係はありません。コード内のコメントはスペイン語です。
+Rust가 설치되어 있으면 다음 명령으로 <code>listas</code>와 <code>extensiones</code> 폴더 옆에 <code>Plume.exe</code>가 만들어집니다. 내려받을 의존성은 없습니다. 코드 주석은 스페인어입니다.
+安装 Rust 后，运行以下命令即可在 <code>listas</code> 和 <code>extensiones</code> 文件夹旁生成 <code>Plume.exe</code>。无需下载任何依赖。代码注释为西班牙语。
+安裝 Rust 後，執行以下命令即可在 <code>listas</code> 和 <code>extensiones</code> 資料夾旁產生 <code>Plume.exe</code>。無需下載任何相依套件。程式碼註解為西班牙文。
+# h_sup
+Support
+Apoyar
+Soutenir
+Unterstützen
+Sostieni
+Apoiar
+Поддержка
+応援する
+후원
+支持
+支持
+# sup
+Plume is free and has no ads. If you like it and want to thank the work, you can <a>buy me a coffee on Ko-fi</a>. Thank you!
+Plume es gratis y no lleva anuncios. Si te gusta y quieres agradecer el trabajo, puedes <a>invitarme a un café en Ko-fi</a>. ¡Gracias!
+Plume est gratuit et sans publicité. S'il vous plaît et que vous voulez remercier le travail, vous pouvez <a>m'offrir un café sur Ko-fi</a>. Merci !
+Plume ist kostenlos und werbefrei. Wenn er dir gefällt und du dich bedanken möchtest, kannst du <a>mir auf Ko-fi einen Kaffee spendieren</a>. Danke!
+Plume è gratuito e senza pubblicità. Se ti piace e vuoi ringraziare il lavoro, puoi <a>offrirmi un caffè su Ko-fi</a>. Grazie!
+O Plume é grátis e sem anúncios. Se você gostou e quer agradecer o trabalho, pode <a>me pagar um café no Ko-fi</a>. Obrigado!
+Plume бесплатен и без рекламы. Если он вам понравился и вы хотите поблагодарить, можно <a>угостить меня кофе на Ko-fi</a>. Спасибо!
+Plume は無料で広告もありません。気に入って応援したいと思ったら、<a>Ko-fi でコーヒーをおごって</a>ください。ありがとうございます！
+Plume은 무료이고 광고가 없습니다. 마음에 들어 고마움을 전하고 싶다면 <a>Ko-fi에서 커피 한 잔</a>을 사 주세요. 감사합니다!
+Plume 免费且没有广告。如果您喜欢它并想表示感谢，可以<a>在 Ko-fi 请我喝杯咖啡</a>。谢谢！
+Plume 免費且沒有廣告。如果您喜歡它並想表示感謝，可以<a>在 Ko-fi 請我喝杯咖啡</a>。謝謝！

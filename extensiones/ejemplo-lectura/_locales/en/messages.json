@@ -1,0 +1,7 @@
+{
+  "nombre": { "message": "Reading time (example)" },
+  "que_hace": { "message": "Tells how long each article takes to read and remembers the last ones." },
+  "resumen": { "message": "$MIN$ min read, $PAL$ words", "placeholders": { "min": { "content": "$1" }, "pal": { "content": "$2" } } },
+  "veces": { "message": "visit $1" },
+  "vacia": { "message": "You have not opened any article yet." }
+}

@@ -1,0 +1,28 @@
+html,body,div,p,address,article,aside,blockquote,center,dd,details,dialog,dir,dl,dt,fieldset,figcaption,figure,footer,form,header,hgroup,hr,legend,main,menu,nav,ol,optgroup,pre,section,summary,ul,h1,h2,h3,h4,h5,h6,search,frameset{display:block}
+head,script,style,title,meta,link,base,template,datalist,param,source,track,area,noembed,noframes,rp,audio:not([controls]),colgroup,col{display:none}
+[hidden],dialog:not([open]),input[type=hidden]{display:none} details:not([open])>:not(summary){display:none!important}
+body{margin:8px}
+p,dl,menu,ul,ol{margin:1em 0} ul ul,ul ol,ol ul,ol ol{margin:0}
+ul,ol,menu,dir{padding-left:40px} li{display:list-item} ol{list-style-type:decimal} ul{list-style-type:disc} ul ul,ol ul{list-style-type:circle} ul ul ul,ol ul ul{list-style-type:square}
+dd{margin-left:40px} blockquote,figure{margin:1em 40px}
+h1{font-size:2em;margin:.67em 0} h2{font-size:1.5em;margin:.83em 0} h3{font-size:1.17em;margin:1em 0} h4{margin:1.33em 0} h5{font-size:.83em;margin:1.67em 0} h6{font-size:.67em;margin:2.33em 0}
+h1,h2,h3,h4,h5,h6,b,strong,th{font-weight:bold} i,em,cite,var,dfn,address{font-style:italic}
+pre,code,kbd,samp,tt,xmp,listing{font-family:monospace;font-size:.8125em} pre code,pre samp,pre tt,code code{font-size:1em} pre,xmp,listing{white-space:pre;margin:1em 0} xmp{display:block}
+small{font-size:.83em} big{font-size:1.2em} sub{vertical-align:sub;font-size:.83em} sup{vertical-align:super;font-size:.83em}
+u,ins{text-decoration:underline} s,strike,del{text-decoration:line-through} mark{background:#ff0;color:#000}
+a:any-link{color:#0645ad;text-decoration:underline;cursor:pointer} summary,button,select,label{cursor:pointer}
+noscript{display:none!important} center{text-align:center} hr{border:1px solid #bbb;border-width:1px 0 0;margin:.5em 0} abbr[title]{text-decoration:underline}
+table{display:table;border-spacing:2px;text-align:left;line-height:normal;font-weight:400} thead,tbody,tfoot{display:table-row-group} tr{display:table-row} td,th{display:table-cell;padding:1px;vertical-align:middle} th{text-align:center} caption{display:table-caption;text-align:center}
+fieldset{border:2px solid #ccc;padding:.35em .75em .6em;margin:0 2px}
+input,button,select,textarea{display:inline-block;font:13.33px sans-serif;color:#000;line-height:normal;text-align:left;text-transform:none;letter-spacing:0;white-space:normal;box-sizing:border-box}
+input,select,textarea{background:#fff;border:1px solid #767676;padding:2px 4px;border-radius:2px} button,input[type=submit],input[type=button],input[type=reset]{background:#efefef;border:1px solid #767676;padding:2px 8px;border-radius:3px;text-align:center;cursor:pointer}
+input[type=checkbox],input[type=radio]{margin:3px 4px;width:13px;height:13px;padding:0} input[type=radio]{border-radius:50%}
+input[type=file]{border:0;background:none;padding:2px 0} input[type=range]{margin:2px;padding:0;border:0;border-radius:0;background:none}
+select[multiple],select[size]:not([size="0"],[size="1"]){overflow-x:hidden;overflow-y:auto;white-space:nowrap;padding:1px;cursor:default} option,optgroup{display:block} option{padding:1px 4px;min-height:1.2em} option:disabled{opacity:.5} select[multiple] option:checked,select[size]:not([size="0"],[size="1"]) option:checked{background:#1a73e8;color:#fff} optgroup::before{content:attr(label);display:block;font-weight:700;padding:1px 4px} optgroup>option{padding-left:18px}
+textarea{font-family:monospace;white-space:pre-wrap} button{white-space:nowrap}
+img,svg,video,audio,canvas,iframe,object,embed{display:inline-block} video{object-fit:contain} dialog{position:absolute;left:0;right:0;margin:auto;border:1px solid;padding:1em;background:#fff;color:#000;width:fit-content;height:fit-content}
+dialog:modal{position:fixed;inset:0;max-width:calc(100% - 6px - 2em);max-height:calc(100% - 6px - 2em);overflow:auto} ::backdrop{position:fixed;inset:0;background:rgba(0,0,0,.1)} [popover]::backdrop{background:none;pointer-events:none} :fullscreen::backdrop{background:#000}
+:fullscreen:not(:root){position:fixed!important;inset:0!important;margin:0!important;box-sizing:border-box!important;min-width:0!important;max-width:none!important;min-height:0!important;max-height:none!important;width:100%!important;height:100%!important;transform:none!important;object-fit:contain}
+[popover]{position:fixed;inset:0;margin:auto;width:fit-content;height:fit-content;border:solid;padding:.25em;background:#fff;color:#000} [popover]:not(:popover-open){display:none}
+slot{display:contents} summary{list-style:disc} summary::before{content:"\25B8\A0"} details[open]>summary::before{content:"\25BE\A0"} rt{font-size:.5em} q::before{content:"\201C"} q::after{content:"\201D"}
+:focus-visible{outline:2px solid #1a73e8;outline-offset:1px} input:focus-visible,textarea:focus-visible,select:focus-visible,[contenteditable]:focus-visible{outline-offset:-1px}

@@ -1,0 +1,12 @@
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "control-flow-guard", "-C", "link-arg=/STACK:16777216", "-C", "link-arg=/DEPENDENTLOADFLAG:0x800", "-C", "link-arg=/CETCOMPAT",
+  # El icono y los datos del programa (se hacen con icono.py).
+  "-C", "link-arg=icono.res",
+  # Lo que solo usa la ventana se carga al usarlo: las webs tienen prohibida esa parte de Windows y no arrancarían.
+  "-C", "link-arg=/DELAYLOAD:user32.dll", "-C", "link-arg=/DELAYLOAD:gdi32.dll", "-C", "link-arg=/DELAYLOAD:dwmapi.dll", "-C", "link-arg=/DELAYLOAD:winhttp.dll", "-C", "link-arg=delayimp.lib"]
+
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+
+[env]
+RUST_MIN_STACK = "33554432"

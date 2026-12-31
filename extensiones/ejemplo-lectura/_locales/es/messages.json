@@ -1,0 +1,7 @@
+{
+  "nombre": { "message": "Tiempo de lectura (ejemplo)" },
+  "que_hace": { "message": "Dice cuánto se tarda en leer cada artículo y recuerda los últimos." },
+  "resumen": { "message": "$MIN$ min de lectura, $PAL$ palabras", "placeholders": { "min": { "content": "$1" }, "pal": { "content": "$2" } } },
+  "veces": { "message": "visita $1" },
+  "vacia": { "message": "Todavía no has abierto ningún artículo." }
+}
