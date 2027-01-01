@@ -1,0 +1,20 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mas</title>
+<style>body{font:16px sans-serif;margin:10px}canvas,video{width:150px;height:90px;border:1px solid #888}button{font-size:16px;padding:8px}pre{font-size:12px;white-space:pre-wrap}</style>
+<canvas id="c" width="300" height="180"></canvas> <canvas id="g" width="300" height="180"></canvas> <video id="v" src="/rust/src/datos/prueba.mp4" muted loop playsinline></video>
+<p><button id="s">sonido</button> <button id="p">pantalla</button> <button id="m">vídeo</button> <a href="/apple/prueba/hoja.pdf">pdf</a>
+<p>日本語 العربية עברית हिन्दी ไทย 한국어 中文 Ελληνικά Русский 😀 🇪🇸 👩‍👩‍👧 ❤️
+<pre id="l"></pre>
+<script>
+const $ = i => document.getElementById(i), di = {}, dice = (k, t) => { di[k] = t; $('l').textContent = Object.entries(di).map(x => x.join(': ')).join('\n'); };
+const d = $('c').getContext('2d'); let n = 0, t0 = performance.now(), peor = 0, antes = t0;
+requestAnimationFrame(function paso(t) {
+  n++; peor = Math.max(peor, t - antes); antes = t; d.clearRect(0, 0, 300, 180);
+  for (let i = 0; i < 150; i++) { d.fillStyle = `hsl(${i * 7} 80% 55%)`; d.beginPath(); d.arc(150 + 130 * Math.sin(t / 900 + i), 90 + 75 * Math.cos(t / 700 + i * 1.7), 9, 0, 7); d.fill(); }
+  if (t - t0 > 2000) { dice('imágenes por segundo', (n * 1000 / (t - t0)).toFixed(0) + ', la más lenta ' + peor.toFixed(0) + ' ms'); n = peor = 0; t0 = t; } requestAnimationFrame(paso);
+});
+const w = $('g').getContext('webgl'); if (w) { w.clearColor(.2, .6, .9, 1); w.clear(w.COLOR_BUFFER_BIT); } dice('3D', w ? w.getParameter(w.VERSION) : 'no hay');
+$('s').onclick = () => { const a = new AudioContext(), o = a.createOscillator(); o.connect(a.destination); o.start(); setTimeout(() => dice('sonido', a.state + ' ' + a.currentTime.toFixed(1)), 1500); };
+$('p').onclick = () => document.documentElement.requestFullscreen().then(() => dice('pantalla', 'llena ' + innerWidth + 'x' + innerHeight), e => dice('pantalla', e.name));
+$('m').onclick = () => $('v').play().then(() => setTimeout(() => dice('vídeo', $('v').currentTime.toFixed(1) + ' s, ' + $('v').videoWidth + 'x' + $('v').videoHeight), 1500), e => dice('vídeo', e.name + ' ' + e.message));
+dice('equipo', navigator.userAgent + ' · ' + innerWidth + 'x' + innerHeight + ' x' + devicePixelRatio);
+</script>

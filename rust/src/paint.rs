@@ -32,7 +32,7 @@ const HOLE: u16 = u16::MAX;   // no se ve
 struct Run { face: u16, fake: u8, w: f32, v: Vec<(u16, f32, f32, f32)> }
 pub struct Font { pub asc: i32, pub desc: i32, pub gap: i32, /** con qué se ha abierto: familia, tamaño, grosor y cursiva */ pub spec: (u16, i32, u16, bool), main: Option<(Rc<Face>, u8)>, /** archivos de la web donde buscar antes, familia a familia, y qué hay que fingir con ellos */ web: Vec<(Vec<usize>, u8)>, /** escribe iconos con palabras: «search» es una lupa */ icons: bool, ascii: [Cell<One>; 128], rest: RefCell<Map<u32, One>>, runs: RefCell<Map<u64, Rc<Run>>> }
 /// Un archivo del índice: ruta, dónde empieza dentro de él, grosor y si es cursiva.
-type Spot = (&'static str, usize, u16, bool);
+type Spot = (&'static str, usize, (u16, u16), bool);
 #[derive(Default)]
 struct Fonts { fams: Vec<Fam>, webs: Vec<Option<Web>>, /** la página cuyos estilos se están calculando, y cuántas ha habido */ scope: u32, scopes: u32, /** ha hecho falta un signo de un archivo que aún no ha llegado; 2: y no hay que poner otro en su lugar */ late: u8, by_list: Map<u64, u16>, all: Map<u64, Rc<Font>>, last: Option<(u64, Rc<Font>)>, book: Map<Atom, Vec<Spot>>, faces: Vec<Option<Rc<Face>>>, open: Map<u64, u16>, bits: Map<u64, Option<Bits>>, held: usize }
 /// Una familia de una lista CSS: las de la web, por orden, y la primera de este equipo.
@@ -73,12 +73,12 @@ pub fn keep_index(dir: &Path) { INDEX.get_or_init(|| { let (l, mark) = font_file
 fn font_files() -> (Vec<PathBuf>, String) {
     let (mut l, mut dirs, mut size, mut late) = (vec![], plat::font_dirs().into_iter().map(|d| (d, 0)).collect::<Vec<_>>(), 0, 0);
     while let Some((d, deep)) = dirs.pop() { for f in std::fs::read_dir(d).into_iter().flatten().flatten() { let Ok(m) = f.metadata() else { continue }; let p = f.path(); if m.is_dir() { if deep < 4 { dirs.push((p, deep + 1)); } } else if p.extension().is_some_and(|e| ["ttf", "ttc", "otf"].iter().any(|x| e.eq_ignore_ascii_case(x))) { size += m.len(); late = late.max(m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |t| t.as_secs())); l.push(p); } } }
-    l.sort(); let mark = format!("2 {} {size} {late}\n", l.len()); (l, mark)
+    l.sort(); let mark = format!("3 {} {size} {late}\n", l.len()); (l, mark)
 }
-fn list_fonts(l: &[PathBuf]) -> String { let mut o = String::new(); for p in l.iter().map(PathBuf::as_path).chain(plat::OWN.iter().map(Path::new)) { let (Some(n), Some(b)) = (p.to_str(), plat::map(p)) else { continue }; for (fam, at, w, it) in ttf::about(b) { o += &format!("{fam}\t{n}\t{at}\t{w}\t{}\n", it as u8); } } o }
+fn list_fonts(l: &[PathBuf]) -> String { let mut o = String::new(); for p in l.iter().map(PathBuf::as_path).chain(plat::OWN.iter().map(Path::new)) { let (Some(n), Some(b)) = (p.to_str(), plat::map(p)) else { continue }; for (fam, at, w, it) in ttf::about(b) { o += &format!("{fam}\t{n}\t{at}\t{}\t{}\t{}\n", w.0, w.1, it as u8); } } o }
 
 impl Fonts {
-    fn book(&mut self) -> &Map<Atom, Vec<Spot>> { if self.book.is_empty() { for l in index().lines() { let mut f = l.split('\t'); if let (Some(n), Some(p), Some(at), Some(w), Some(it)) = (f.next(), f.next(), f.next().and_then(|v| v.parse().ok()), f.next().and_then(|v| v.parse().ok()), f.next()) { self.book.entry(atom(n.as_bytes())).or_default().push((p, at, w, it == "1")); } } self.book.entry(0).or_default(); } &self.book }
+    fn book(&mut self) -> &Map<Atom, Vec<Spot>> { if self.book.is_empty() { for l in index().lines() { let mut f = l.split('\t'); if let (Some(n), Some(p), Some(at), Some(lo), Some(hi), Some(it)) = (f.next(), f.next(), f.next().and_then(|v| v.parse().ok()), f.next().and_then(|v| v.parse().ok()), f.next().and_then(|v| v.parse::<u16>().ok()), f.next()) { self.book.entry(atom(n.as_bytes())).or_default().push((p, at, (lo, hi.max(lo)), it == "1")); } } self.book.entry(0).or_default(); } &self.book }
     /// Olvida las letras ya preparadas que miran a una página.
     fn forget(&mut self, scope: u32) { let fams = &self.fams; self.all.retain(|k, _| !fams[(k >> 32) as usize].web.iter().any(|w| w.0 == scope)); self.last = None; }
     fn declare(&mut self, scope: u32, l: &[Rule]) {
@@ -101,8 +101,8 @@ impl Fonts {
     }
     /// El archivo más parecido de una familia, y lo que le falta: engordar o inclinar.
     fn open(&mut self, fam: Atom, w: u16, it: bool) -> Option<(Rc<Face>, u8)> {
-        let &(path, at, fw, fit) = self.book().get(&fam)?.iter().min_by_key(|s| (s.3 != it, far(s.2, w)))?; let key = exact(path.as_bytes()) ^ (at as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15); let fake = (w >= 600 && fw < 600) as u8 | ((it && !fit) as u8) << 1;
-        let i = match self.open.get(&key) { Some(&i) => i, None => { let i = plat::map(Path::new(path)).and_then(|b| self.add(|i| Face::new(Blob::Here(b), at, i))).unwrap_or(HOLE); self.open.insert(key, i); i } }; Some((self.faces.get(i as usize)?.clone()?, fake))
+        let &(path, at, (lo, hi), fit) = self.book().get(&fam)?.iter().min_by_key(|s| (s.3 != it, far(w.clamp(s.2.0, s.2.1), w)))?; let fw = w.clamp(lo, hi); let key = exact(path.as_bytes()) ^ ((at as u64) << 16 | if lo < hi { fw as u64 } else { 0 }).wrapping_mul(0x9E37_79B9_7F4A_7C15); let fake = (w >= 600 && fw < 600) as u8 | ((it && !fit) as u8) << 1;
+        let i = match self.open.get(&key) { Some(&i) => i, None => { let i = plat::map(Path::new(path)).and_then(|b| self.add(|i| Face::new(Blob::Here(b), at, i).map(|f| if lo < hi { f.weigh(fw) } else { f }))).unwrap_or(HOLE); self.open.insert(key, i); i } }; Some((self.faces.get(i as usize)?.clone()?, fake))
     }
     /// Un archivo que tenga todos esos signos: el de la fuente, uno pensado para esa escritura o cualquiera de los de repuesto.
     fn cover(&mut self, font: &Font, l: &[char]) -> Option<(Rc<Face>, u8)> {

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Abre Plume en este Mac (mac) o en un iPhone simulado (sim), hace lo que dice su guion y deja las fotos en apple/out/fotos.
 set -u; cd "$(dirname "$0")/.."; que=$1; F=$PWD/out/fotos; rm -rf "$F"; mkdir -p "$F"; sed "s|@|$F|" "prueba/$que.txt" > "$F/guion.txt"
-(cd prueba && exec python3 -m http.server 8765 --bind 127.0.0.1 > /dev/null 2>&1) & web=$!; trap 'kill $web 2>/dev/null' EXIT
+(cd .. && exec python3 -m http.server 8765 --bind 127.0.0.1 > /dev/null 2>&1) & web=$!; trap 'kill $web 2>/dev/null' EXIT
 if [ "$que" = mac ]; then
   curl -sv -m 10 -o /dev/null https://example.org/ 2>&1 | grep -E '^\*|^< HTTP' | head -20 > "$F/registro.txt"
   NAV_GUION=$F/guion.txt NAV_CARPETA=$F/casa NAV_MUDO=1 out/mac/Plume.app/Contents/MacOS/Plume > "$F/dicho.txt" 2>&1 & p=$!

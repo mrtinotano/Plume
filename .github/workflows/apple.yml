@@ -4,6 +4,7 @@ on:
   push: { branches: [systems] }
   workflow_dispatch:
 permissions: { contents: read }
+concurrency: { group: apple, cancel-in-progress: true }
 env: { NAV_LAB: 1, RUST: 1.101.0 }
 jobs:
   check:
@@ -38,7 +39,7 @@ jobs:
         if: always()
         with: { name: mac, path: apple/out/fotos }
   tests:
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST

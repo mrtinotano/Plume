@@ -27,57 +27,69 @@ impl Pen {
 }
 
 // ---------- CFF ----------
-#[derive(Default)] struct Priv { subrs: Vec<Bit>, m: Option<M> }
-pub struct Cff { b: Rc<Vec<u8>>, chars: Vec<Bit>, subrs: Vec<Bit>, privs: Vec<Priv>, /** de qué grupo es cada letra */ group: Vec<u8>, /** nombre (o número, en las de Asia) de cada letra */ sids: Vec<u16>, texts: Vec<Bit>, /** la letra de cada código, según el propio archivo */ code: Vec<u16>, m: M, pub asian: bool }
-fn index(b: &[u8], at: &mut usize) -> Option<Vec<Bit>> {
-    let n = b2(b, *at); if *at + 2 > b.len() { return None; } if n == 0 { *at += 2; return Some(vec![]); } let size = *b.get(*at + 2)? as usize; if !(1..=4).contains(&size) { return None; } let off = |i: usize| b.get(*at + 3 + i * size..*at + 3 + (i + 1) * size).map(|s| s.iter().fold(0usize, |v, &c| v << 8 | c as usize)); let base = *at + 2 + (n + 1) * size;
-    let mut l = Vec::with_capacity(n); let mut a = off(0)?; for i in 1..=n { let z = off(i)?; if z < a || base + z > b.len() { return None; } l.push((base + a, base + z)); a = z; } *at = base + a; Some(l)
+#[derive(Default)] struct Priv { subrs: Vec<Bit>, m: Option<M>, /** con qué grupo de cambios empieza (CFF2) */ vs: usize }
+pub struct Cff { b: Blob, /** qué trozo del archivo es */ at: Bit, chars: List, subrs: Vec<Bit>, privs: Vec<Priv>, /** de qué grupo es cada letra */ group: Vec<u8>, /** nombre (o número, en las de Asia) de cada letra */ sids: Vec<u16>, texts: Vec<Bit>, /** la letra de cada código, según el propio archivo */ code: Vec<u16>, m: M, pub asian: bool, /** dónde están, en el archivo entero, los cambios de las que traen todos los grosores (CFF2) */ pub store: usize }
+/// Una lista de trozos sin copiarla: las letras chinas pasan de sesenta mil.
+#[derive(Default)] struct List { at: usize, size: usize, n: usize, base: usize }
+impl List {
+    /// `big`: las de CFF2 cuentan con cuatro bytes.
+    fn read(b: &[u8], at: &mut usize, big: bool) -> Option<List> {
+        let k = if big { 4 } else { 2 }; b.get(*at..at.checked_add(k)?)?; let n = if big { b4(b, *at) } else { b2(b, *at) }; *at += k; if n == 0 { return Some(List::default()); } if n > b.len() { return None; }
+        let size = *b.get(*at)? as usize; if !(1..=4).contains(&size) { return None; } let l = List { at: *at + 1, size, n, base: *at + (n + 1) * size }; let z = l.base + l.off(b, n)?; if z > b.len() { return None; } *at = z; Some(l)
+    }
+    fn off(&self, b: &[u8], i: usize) -> Option<usize> { let o = self.at + i * self.size; Some(b.get(o..o + self.size)?.iter().fold(0, |v, &c| v << 8 | c as usize)) }
+    fn get(&self, b: &[u8], i: usize) -> Option<Bit> { if i >= self.n { return None; } let (a, z) = (self.base + self.off(b, i)?, self.base + self.off(b, i + 1)?); (a <= z && z <= b.len()).then_some((a, z)) }
 }
+fn index(b: &[u8], at: &mut usize, big: bool) -> Option<Vec<Bit>> { let l = List::read(b, at, big)?; (0..l.n).map(|i| l.get(b, i)).collect() }
 /// Un diccionario CFF: números y luego la orden (las de dos bytes, a partir de 1200).
 fn facts(b: &[u8]) -> Map<u32, Vec<f32>> {
     let (mut m, mut s, mut i) = (Map::default(), vec![], 0);
     while i < b.len() {
         let c = b[i] as i32; i += 1; let g = |k: usize| b.get(i + k).copied().unwrap_or(0) as i32;
         match c {
-            0..=21 => { let k = if c == 12 { i += 1; 1200 + b.get(i - 1).copied().unwrap_or(0) as u32 } else { c as u32 }; m.insert(k, std::mem::take(&mut s)); } 28 => { s.push((g(0) << 8 | g(1)) as i16 as f32); i += 2; } 29 => { s.push((g(0) << 24 | g(1) << 16 | g(2) << 8 | g(3)) as f32); i += 4; }
+            0..=27 => { let k = if c == 12 { i += 1; 1200 + b.get(i - 1).copied().unwrap_or(0) as u32 } else { c as u32 }; m.insert(k, std::mem::take(&mut s)); } 28 => { s.push((g(0) << 8 | g(1)) as i16 as f32); i += 2; } 29 => { s.push((g(0) << 24 | g(1) << 16 | g(2) << 8 | g(3)) as f32); i += 4; }
             30 => { let mut t = String::new(); 'n: while let Some(&v) = b.get(i) { i += 1; for d in [v >> 4, v & 15] { match d { 0..=9 => t.push((b'0' + d) as char), 10 => t.push('.'), 11 => t.push('E'), 12 => t += "E-", 14 => t.push('-'), _ => break 'n } } } s.push(t.parse().unwrap_or(0.)); }
             32..=246 => s.push((c - 139) as f32), 247..=250 => { s.push(((c - 247) * 256 + g(0) + 108) as f32); i += 1; } 251..=254 => { s.push((-(c - 251) * 256 - g(0) - 108) as f32); i += 1; } _ => {}
         } if s.len() > 600 { break; }
     } m
 }
 impl Cff {
-    pub fn new(b: Rc<Vec<u8>>) -> Option<Cff> {
-        let mut at = *b.get(2)? as usize; index(&b, &mut at)?; let tops = index(&b, &mut at)?; let texts = index(&b, &mut at)?; let subrs = index(&b, &mut at)?; let t = tops.first()?; let top = facts(&b[t.0..t.1]); let one = |m: &Map<u32, Vec<f32>>, k: u32| m.get(&k).and_then(|v| v.last()).map(|&v| v.max(0.) as usize);
-        let mut p = one(&top, 17)?; let chars = index(&b, &mut p)?; let n = chars.len(); let asian = top.contains_key(&1230); let mat = |m: &Map<u32, Vec<f32>>| m.get(&1207).filter(|v| v.len() == 6 && v[0] != 0.).map(|v| [v[0], v[1], v[2], v[3], v[4], v[5]]);
-        let part = |m: &Map<u32, Vec<f32>>| { let mut r = Priv { m: mat(m), ..Default::default() }; if let Some([len, at]) = m.get(&18).map(|v| &v[..]) { let (len, at) = (len.max(0.) as usize, at.max(0.) as usize); if let Some(d) = b.get(at..at.saturating_add(len)) { if let Some(o) = one(&facts(d), 19) { r.subrs = index(&b, &mut (at + o)).unwrap_or_default(); } } } r };
-        let mut privs = vec![]; let mut group = vec![]; if asian { let mut p = one(&top, 1236)?; for x in index(&b, &mut p)?.iter().take(256) { privs.push(part(&facts(&b[x.0..x.1]))); } let s = one(&top, 1237)?; match b.get(s)? { 0 => group = b.get(s + 1..s + 1 + n)?.to_vec(), 3 => { let k = b2(&b, s + 1); group = vec![0; n]; for i in 0..k { let (a, z) = (b2(&b, s + 3 + i * 3), b2(&b, s + 6 + i * 3)); if let Some(g) = group.get_mut(a..z.min(n)) { g.fill(*b.get(s + 5 + i * 3)?); } } } _ => return None } } else { privs.push(part(&top)); }
-        let mut sids: Vec<u16> = vec![0]; match one(&top, 15).unwrap_or(0) { 0..=2 => sids = (0..n as u32).map(|i| i as u16).collect(), at => { let k = *b.get(at)?; let mut p = at + 1; while sids.len() < n && p < b.len() { if k == 0 { sids.push(b2(&b, p) as u16); p += 2; } else { let (f, l) = (b2(&b, p), if k == 1 { p += 3; b.get(p - 1).copied().unwrap_or(0) as usize } else { p += 4; b2(&b, p - 2) }); for i in 0..=l { if sids.len() < n { sids.push((f + i) as u16); } } } } } }
-        let m = mat(&top).unwrap_or([0.001, 0., 0., 0.001, 0., 0.]); let mut f = Cff { chars, subrs, privs, group, sids, texts, code: vec![], m, asian, b: b.clone() };
-        if !asian { let mut c = vec![0u16; 256]; match one(&top, 16).unwrap_or(0) { 0 | 1 => for (i, o) in c.iter_mut().enumerate() { if let Some(s) = names::sign(Book::Std, i as u8) { *o = f.named(&names::name(s)).unwrap_or(0); } }, at => { let k = *b.get(at)?; let mut g = 1u16; let mut p = at + 2; for _ in 0..*b.get(at + 1)? { let a = *b.get(p)? as usize; p += 1; if k & 127 == 0 { c[a] = g; g += 1; } else { for i in 0..=*b.get(p)? as usize { if let Some(o) = c.get_mut(a + i) { *o = g; } g = g.wrapping_add(1); } p += 1; } } if k & 128 != 0 { for i in 0..*b.get(p)? as usize { let (a, s) = (*b.get(p + 1 + i * 3)? as usize, b2(&b, p + 2 + i * 3) as u16); if let Some(g) = f.sids.iter().position(|&x| x == s) { c[a] = g as u16; } } } } } f.code = c; } Some(f)
+    pub fn new(blob: Blob, at: Bit) -> Option<Cff> {
+        let b = blob.get(at.0..at.1)?; let big = *b.first()? == 2; let mut p = *b.get(2)? as usize; let (top, texts) = if big { let t = p; p += b2(b, 3); (facts(b.get(t..p)?), vec![]) } else { index(b, &mut p, false)?; let tops = index(b, &mut p, false)?; let t = tops.first()?; (facts(&b[t.0..t.1]), index(b, &mut p, false)?) }; let subrs = index(b, &mut p, big)?; let one = |m: &Map<u32, Vec<f32>>, k: u32| m.get(&k).and_then(|v| v.last()).map(|&v| v.max(0.) as usize);
+        let chars = List::read(b, &mut one(&top, 17)?, big)?; let n = chars.n; let asian = big || top.contains_key(&1230); let mat = |m: &Map<u32, Vec<f32>>| m.get(&1207).filter(|v| v.len() == 6 && v[0] != 0.).map(|v| [v[0], v[1], v[2], v[3], v[4], v[5]]);
+        let part = |m: &Map<u32, Vec<f32>>| { let mut r = Priv { m: mat(m), ..Default::default() }; if let Some([len, at]) = m.get(&18).map(|v| &v[..]) { let (len, at) = (len.max(0.) as usize, at.max(0.) as usize); if let Some(d) = b.get(at..at.saturating_add(len)) { let d = facts(d); r.vs = one(&d, 22).unwrap_or(0); if let Some(o) = one(&d, 19) { r.subrs = index(b, &mut (at + o), big).unwrap_or_default(); } } } r };
+        let mut privs = vec![]; let mut group = vec![]; if asian { let mut p = one(&top, 1236)?; for x in index(b, &mut p, big)?.iter().take(256) { privs.push(part(&facts(&b[x.0..x.1]))); } if let Some(s) = one(&top, 1237) { match b.get(s)? { 0 => group = b.get(s + 1..s + 1 + n)?.to_vec(), 3 => { let k = b2(b, s + 1); group = vec![0; n]; for i in 0..k { let (a, z) = (b2(b, s + 3 + i * 3), b2(b, s + 6 + i * 3)); if let Some(g) = group.get_mut(a..z.min(n)) { g.fill(*b.get(s + 5 + i * 3)?); } } } 4 => { group = vec![0; n]; for i in 0..b4(b, s + 1).min(n) { let (a, z) = (b4(b, s + 5 + i * 6), b4(b, s + 11 + i * 6)); if let Some(g) = group.get_mut(a..z.min(n)) { g.fill(*b.get(s + 10 + i * 6)?); } } } _ => return None } } else if !big { return None; } } else { privs.push(part(&top)); }
+        let mut sids: Vec<u16> = vec![0]; if !big { match one(&top, 15).unwrap_or(0) { 0..=2 => sids = (0..n as u32).map(|i| i as u16).collect(), at => { let k = *b.get(at)?; let mut p = at + 1; while sids.len() < n && p < b.len() { if k == 0 { sids.push(b2(b, p) as u16); p += 2; } else { let (f, l) = (b2(b, p), if k == 1 { p += 3; b.get(p - 1).copied().unwrap_or(0) as usize } else { p += 4; b2(b, p - 2) }); for i in 0..=l { if sids.len() < n { sids.push((f + i) as u16); } } } } } } }
+        let m = mat(&top).unwrap_or([0.001, 0., 0., 0.001, 0., 0.]); let mut f = Cff { chars, subrs, privs, group, sids, texts, code: vec![], m, asian, store: if big { one(&top, 24).map_or(0, |o| at.0 + o + 2) } else { 0 }, b: blob.clone(), at };
+        if !asian { let mut c = vec![0u16; 256]; match one(&top, 16).unwrap_or(0) { 0 | 1 => for (i, o) in c.iter_mut().enumerate() { if let Some(s) = names::sign(Book::Std, i as u8) { *o = f.named(&names::name(s)).unwrap_or(0); } }, at => { let k = *b.get(at)?; let mut g = 1u16; let mut p = at + 2; for _ in 0..*b.get(at + 1)? { let a = *b.get(p)? as usize; p += 1; if k & 127 == 0 { c[a] = g; g += 1; } else { for i in 0..=*b.get(p)? as usize { if let Some(o) = c.get_mut(a + i) { *o = g; } g = g.wrapping_add(1); } p += 1; } } if k & 128 != 0 { for i in 0..*b.get(p)? as usize { let (a, s) = (*b.get(p + 1 + i * 3)? as usize, b2(b, p + 2 + i * 3) as u16); if let Some(g) = f.sids.iter().position(|&x| x == s) { c[a] = g as u16; } } } } } f.code = c; } Some(f)
     }
-    fn label(&self, sid: u16) -> &[u8] { let k = sid as usize; if k < 391 { return names::KNOWN.split(' ').nth(k).unwrap().as_bytes(); } self.texts.get(k - 391).map_or(&[], |t| &self.b[t.0..t.1]) }
-    pub fn named(&self, n: &str) -> Option<u16> { let k = names::KNOWN.split(' ').position(|x| x == n).or_else(|| self.texts.iter().position(|t| &self.b[t.0..t.1] == n.as_bytes()).map(|i| i + 391))? as u16; self.sids.iter().position(|&s| s == k).map(|g| g as u16) }
+    fn t(&self) -> &[u8] { &self.b[self.at.0..self.at.1] }
+    fn label(&self, sid: u16) -> &[u8] { let k = sid as usize; if k < 391 { return names::KNOWN.split(' ').nth(k).unwrap().as_bytes(); } self.texts.get(k - 391).map_or(&[], |t| &self.t()[t.0..t.1]) }
+    pub fn named(&self, n: &str) -> Option<u16> { let k = names::KNOWN.split(' ').position(|x| x == n).or_else(|| self.texts.iter().position(|t| &self.t()[t.0..t.1] == n.as_bytes()).map(|i| i + 391))? as u16; self.sids.iter().position(|&s| s == k).map(|g| g as u16) }
     /// La letra de un número de los de Asia.
     fn numbered(&self, cid: u32) -> u16 { if !self.asian { return cid as u16; } if self.sids.get(cid as usize) == Some(&(cid as u16)) { return cid as u16; } self.sids.iter().position(|&s| s as u32 == cid).unwrap_or(0) as u16 }
-    pub fn shape(&self, g: u16, fine: bool) -> Shape {
+    /// `mix`: cuánto cuenta cada cambio con el grosor que se ha puesto.
+    pub fn shape(&self, g: u16, fine: bool, mix: &[Vec<f32>]) -> Shape {
         let p = self.privs.get(self.group.get(g as usize).copied().unwrap_or(0) as usize); let m = match p.and_then(|p| p.m).filter(|_| self.asian) { Some(m) => if self.m[0] == 0.001 && m[0] != 1. { m } else { mul(&self.m, &m) }, None => self.m };
-        let mut r = Two { f: self, subrs: p.map_or(&[], |p| &p.subrs), pen: Pen::new(m, fine), s: vec![], hints: 0, wide: false, mem: [0.; 32], left: 200_000 }; if let Some(&c) = self.chars.get(g as usize) { r.run(c, 0); } r.pen.done()
+        let mut r = Two { f: self, subrs: p.map_or(&[], |p| &p.subrs), pen: Pen::new(m, fine), s: vec![], hints: 0, wide: false, mem: [0.; 32], left: 200_000, mix, vs: p.map_or(0, |p| p.vs) }; r.wide = self.t()[0] == 2; if let Some(c) = self.chars.get(self.t(), g as usize) { r.run(c, 0); } r.pen.done()
     }
 }
-struct Two<'a> { f: &'a Cff, subrs: &'a [Bit], pen: Pen, s: Vec<f32>, hints: usize, /** ya se ha visto el ancho, que va suelto delante */ wide: bool, mem: [f32; 32], left: u32 }
+struct Two<'a> { f: &'a Cff, subrs: &'a [Bit], pen: Pen, s: Vec<f32>, hints: usize, /** ya se ha visto el ancho, que va suelto delante */ wide: bool, mem: [f32; 32], left: u32, mix: &'a [Vec<f32>], vs: usize }
 impl Two<'_> {
     fn first(&mut self, odd: bool) { if !self.wide { self.wide = true; if odd && !self.s.is_empty() { self.s.remove(0); } } }
     /// Dice si la letra ha terminado.
     fn run(&mut self, (mut i, z): Bit, deep: u32) -> bool {
-        let f = self.f; let b = &**f.b; if deep > 12 { return true; }
+        let f = self.f; let b = f.t(); if deep > 12 { return true; }
         while i < z {
-            let c = b[i] as i32; i += 1; self.left = self.left.saturating_sub(1); if self.left == 0 { return true; } let g = |k: usize| b.get(i + k).copied().unwrap_or(0) as i32; if self.s.len() > 500 { return true; }
+            let c = b[i] as i32; i += 1; self.left = self.left.saturating_sub(1); if self.left == 0 { return true; } let g = |k: usize| b.get(i + k).copied().unwrap_or(0) as i32; if self.s.len() > 520 { return true; }
             match c {
                 28 => { self.s.push((g(0) << 8 | g(1)) as i16 as f32); i += 2; } 32..=246 => self.s.push((c - 139) as f32), 247..=250 => { self.s.push(((c - 247) * 256 + g(0) + 108) as f32); i += 1; } 251..=254 => { self.s.push((-(c - 251) * 256 - g(0) - 108) as f32); i += 1; } 255 => { self.s.push((g(0) << 24 | g(1) << 16 | g(2) << 8 | g(3)) as f32 / 65536.); i += 4; }
                 1 | 3 | 18 | 23 => { self.first(self.s.len() & 1 == 1); self.hints += self.s.len() / 2; self.s.clear(); } 19 | 20 => { self.first(self.s.len() & 1 == 1); self.hints += self.s.len() / 2; self.s.clear(); i += self.hints.div_ceil(8); }
                 21 => { self.first(self.s.len() > 2); if let [.., x, y] = self.s[..] { self.pen.hop(x, y); } self.s.clear(); } 22 | 4 => { self.first(self.s.len() > 1); if let Some(&v) = self.s.last() { if c == 22 { self.pen.hop(v, 0.) } else { self.pen.hop(0., v) } } self.s.clear(); }
                 10 | 29 => { let l = if c == 10 { self.subrs } else { &f.subrs[..] }; let bias = if l.len() < 1240 { 107 } else if l.len() < 33900 { 1131 } else { 32768 }; let Some(k) = self.s.pop() else { return true }; let Some(&r) = usize::try_from(k as i32 + bias).ok().and_then(|k| l.get(k)) else { return true }; if self.run(r, deep + 1) { return true; } } 11 => return false,
-                14 => { self.first(self.s.len() == 1 || self.s.len() == 5); if let [x, y, base, mark] = self.s[..] { self.pen.shut(); for (c, x, y) in [(base, 0., 0.), (mark, x, y)] { if let Some(&g) = names::sign(Book::Std, c as u8).and_then(|s| f.named(&names::name(s))).and_then(|g| f.chars.get(g as usize)) { self.pen.at = (x, y); self.s.clear(); self.hints = 0; self.wide = false; self.run(g, deep + 6); self.pen.shut(); } } } self.pen.shut(); return true; }
+                14 => { self.first(self.s.len() == 1 || self.s.len() == 5); if let [x, y, base, mark] = self.s[..] { self.pen.shut(); for (c, x, y) in [(base, 0., 0.), (mark, x, y)] { if let Some(g) = names::sign(Book::Std, c as u8).and_then(|s| f.named(&names::name(s))).and_then(|g| f.chars.get(b, g as usize)) { self.pen.at = (x, y); self.s.clear(); self.hints = 0; self.wide = false; self.run(g, deep + 6); self.pen.shut(); } } } self.pen.shut(); return true; }
+                15 if f.store != 0 => self.vs = self.s.pop().unwrap_or(0.) as usize,
+                16 if f.store != 0 => { let Some(w) = self.mix.get(self.vs) else { return true }; let n = self.s.pop().unwrap_or(0.) as usize; let Some(a) = n.checked_mul(w.len() + 1).and_then(|k| self.s.len().checked_sub(k)) else { return true }; for i in 0..n { self.s[a + i] += w.iter().zip(&self.s[a + n + i * w.len()..]).map(|(w, d)| w * d).sum::<f32>(); } self.s.truncate(a + n); }
                 _ => {
                     let c = if c == 12 { i += 1; 1200 + b.get(i - 1).copied().unwrap_or(0) as i32 } else { c }; if (1203..=1230).contains(&c) { if self.sum(c).is_none() { return true; } continue; }
                     let s = std::mem::take(&mut self.s); let p = &mut self.pen; let n = s.len();
@@ -245,7 +257,7 @@ impl Font {
     pub fn shape(&self, g: &Glyph, big: bool) -> Rc<Shape> {
         let k = g.code << 1 | big as u32; if let Some(s) = self.memo.borrow().get(&k) { return s.clone(); }
         let s = match &self.src {
-            Some(Src::Ttf(t)) => { let mut o = vec![]; t.outline(self.gid(g.code), 1., 0., 0., &mut o); for p in o.iter_mut().flatten() { p.1 = -p.1; } o } Some(Src::Cff(f)) => f.shape(self.gid(g.code), big), Some(Src::Old(f)) => self.old.get(g.code as usize).map_or(vec![], |&n| f.shape(n, big)),
+            Some(Src::Ttf(t)) => { let mut o = vec![]; t.outline(self.gid(g.code), 1., 0., 0., &mut o); for p in o.iter_mut().flatten() { p.1 = -p.1; } o } Some(Src::Cff(f)) => f.shape(self.gid(g.code), big, &[]), Some(Src::Old(f)) => self.old.get(g.code as usize).map_or(vec![], |&n| f.shape(n, big)),
             // las del equipo, encogidas si son más anchas que las que tocaban
             Some(Src::Here(f, w, it)) => { let t = self.text(g.code); let (mut o, adv) = paint::font_at(*f, 1000, *w, *it).outline(&t); let k = if g.w > 0.01 && adv > 1. { let k = g.w * 1000. / adv; if k < 0.98 { k.max(0.4) } else { 1. } } else { 1. }; for p in o.iter_mut().flatten() { *p = (p.0 * k / 1000., -p.1 / 1000.); } o } None => vec![]
         }; let s = Rc::new(s); let mut m = self.memo.borrow_mut(); if m.len() > 4000 { m.clear(); } m.insert(k, s.clone()); s
@@ -253,8 +265,8 @@ impl Font {
 }
 /// Qué archivo es se mira por dentro: los nombres de dentro del PDF mienten a menudo.
 fn open(b: Vec<u8>) -> Option<Src> {
-    if b.starts_with(b"%!") || b.first() == Some(&0x80) || find(&b[..b.len().min(8192)], b"eexec", 0).is_some() { return Old::new(&b).map(|f| Src::Old(Box::new(f))); } if b.starts_with(b"OTTO") { let n = b2(&b, 4); let r = (0..n).map(|i| 12 + i * 16).find(|&r| b.get(r..r + 4) == Some(b"CFF "))?; let (a, l) = (b4(&b, r + 8), b4(&b, r + 12)); return Cff::new(Rc::new(b.get(a..)?.get(..l).unwrap_or(&b[a..]).to_vec())).map(|f| Src::Cff(Box::new(f))); }
-    if b.starts_with(&[0, 1, 0, 0]) || b.starts_with(b"true") || b.starts_with(b"ttcf") { let at = if b.starts_with(b"ttcf") { b4(&b, 12) } else { 0 }; return ttf::Face::loose(Blob::Web(Rc::new(b)), at, 0).map(|f| Src::Ttf(Box::new(f))); } if b.first() == Some(&1) { return Cff::new(Rc::new(b)).map(|f| Src::Cff(Box::new(f))); } None
+    if b.starts_with(b"%!") || b.first() == Some(&0x80) || find(&b[..b.len().min(8192)], b"eexec", 0).is_some() { return Old::new(&b).map(|f| Src::Old(Box::new(f))); } if b.starts_with(b"OTTO") { let n = b2(&b, 4); let r = (0..n).map(|i| 12 + i * 16).find(|&r| b.get(r..r + 4) == Some(b"CFF "))?; let (a, l) = (b4(&b, r + 8), b4(&b, r + 12)); let z = (a + l).min(b.len()); return Cff::new(Blob::Web(Rc::new(b)), (a, z)).map(|f| Src::Cff(Box::new(f))); }
+    if b.starts_with(&[0, 1, 0, 0]) || b.starts_with(b"true") || b.starts_with(b"ttcf") { let at = if b.starts_with(b"ttcf") { b4(&b, 12) } else { 0 }; return ttf::Face::loose(Blob::Web(Rc::new(b)), at, 0).map(|f| Src::Ttf(Box::new(f))); } if b.first() == Some(&1) { let n = b.len(); return Cff::new(Blob::Web(Rc::new(b)), (0, n)).map(|f| Src::Cff(Box::new(f))); } None
 }
 /// Las listas de signos de un archivo TrueType: la normal, la de símbolos y la de los Mac.
 fn lists(t: &ttf::Face) -> [usize; 3] { let b = &*t.b; let at = (0..b2(b, 4).min(200)).map(|i| 12 + i * 16).find(|&o| b.get(o..o + 4) == Some(b"cmap")).map_or(0, |o| b4(b, o + 8)); let mut l = [0; 3]; if at == 0 { return l; } for i in 0..b2(b, at + 2).min(100) { let r = at + 4 + i * 8; let o = at + b4(b, r + 4); match (b2(b, r), b2(b, r + 2)) { (3, 1 | 10) | (0, _) => if l[0] == 0 || b2(b, r) == 3 { l[0] = o; }, (3, 0) => l[1] = o, (1, 0) => l[2] = o, _ => {} } } l }

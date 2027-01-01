@@ -21,7 +21,7 @@ struct Menu { items: Vec<Item>, lv: Vec<Level>, mine: bool, /** se ha abierto co
 /// El dedo que manda: dónde se apoyó y cuándo, por dónde va, si ya arrastra, y a qué velocidad.
 struct Finger { id: i32, from: (i32, i32), at: (i32, i32), t: Instant, last: Instant, drag: bool, v: f32, side: bool, done: bool, /** es cosa de la página */ web: bool }
 pub struct Desk { pub app: App, pub glass: Box<dyn Glass>, w: i32, h: i32, dpi: f32, /** en un móvil o una tableta: sin barra al lado, y con las cosas más grandes */ pub touch: bool, on: On, addr: Pen, at: [i32; 4], edit: Option<(Pen, i32, i32)>, told: (u32, u32), blur: bool, menu: Option<Menu>, bar: (i32, i32, i32), bare: bool, drag: Drag, fresh: bool, hit: (i32, i32, Option<Instant>, u8), caret: Option<(i32, i32, i32)>, lit: bool, beat: Instant, mouse: (i32, i32), inside: bool, chrome: bool, view: Option<[i32; 2]>, over: bool, top: i32, keys: Option<bool>, finger: Option<Finger>, pinch: Option<(i32, (i32, i32), f32)>, fling: Option<(f32, Instant)>, pub gone: bool }
-const BLINK: Duration = Duration::from_millis(530); const BG: u32 = 0xFF1B_1C1F; const ROW: u32 = 0xFF3C_3F46; const TXT: u32 = 0xFFE6_E6E6; const DIM: u32 = 0xFF80_838A; const EDGE: u32 = 0xFF46_4951;
+/** en vez de cuántos toques seguidos: se ha quedado pulsado */ const HELD: u8 = 99; const BLINK: Duration = Duration::from_millis(530); const BG: u32 = 0xFF1B_1C1F; const ROW: u32 = 0xFF3C_3F46; const TXT: u32 = 0xFFE6_E6E6; const DIM: u32 = 0xFF80_838A; const EDGE: u32 = 0xFF46_4951;
 impl Desk {
     pub fn new(mut app: App, glass: Box<dyn Glass>, touch: bool) -> Desk {
         if touch { app.handheld(); } let f = app.addr_box().1; Desk { app, glass, w: 0, h: 0, dpi: 1., touch, on: On::View, addr: Pen::new("", f, TXT, BG, 10, 10), at: [0; 4], edit: None, told: (0, 0), blur: false, menu: None, bar: (0, 1, 0), bare: false, drag: Drag::No, fresh: false, hit: (0, 0, None, 0), caret: None, lit: true, beat: Instant::now(), mouse: (0, 0), inside: false, chrome: true, view: Some([0, i32::MAX]), over: false, top: 0, keys: None, finger: None, pinch: None, fling: None, gone: false }
@@ -50,7 +50,7 @@ impl Desk {
             Cmd::Edit(Some(e)) => {
                 let mut p = Pen::of(&e); self.told = (u32::MAX, 0); self.over = true; let (x, y, t, _) = self.hit; let (dx, dy) = (x - e.x, y - self.top - e.y); let near = t.is_some_and(|t| t.elapsed() < Duration::from_millis(1500)) && dx > -40 && dx < e.w + 40 && dy > -40 && dy < e.h + 40; p.all();
                 if self.on != On::Addr { self.on = On::Edit; (self.lit, self.beat) = (true, Instant::now()); if near { let i = p.at(dx.clamp(0, e.w - 1), dy.clamp(0, e.h - 1)); p.touch(i, false); self.hit.2 = None; if self.drag == Drag::View { self.drag = Drag::Edit; } } }   // una página no le quita el teclado a quien escribe una dirección; el cursor va donde ha pulsado
-                self.edit = Some((p, e.x, e.y)); self.keys = None; self.tell();
+                self.edit = Some((p, e.x, e.y)); self.keys = None; self.tell(); if near && self.hit.3 == HELD { self.hit.3 = 0; self.edit_menu(x, y); }
             }
             Cmd::Menu { items, x, y } => { let right = x >= self.vw(); let (x, y) = (x, y + self.top); self.open_menu(items, x, y, right, false); }
             Cmd::Shape(c) => if self.inside { self.glass.cursor(c); }, Cmd::Copy(s) => self.glass.copy(&s, false), Cmd::CopySecret(s) => self.glass.copy(&s, true), Cmd::Flash => self.glass.flash(), Cmd::Quit => { self.gone = true; }
@@ -109,7 +109,7 @@ impl Desk {
             Drag::Tab => { self.act(App::tab_drop); return; } Drag::Rail(_) => return, Drag::Addr => { if self.fresh && self.addr.picked().is_none() { self.addr.all(); self.chrome = true; } self.fresh = false; return; }
             Drag::Edit => { self.tell(); if self.app.page_typing() { self.act(|a| a.click(x, vy, 0, m)); } return; } Drag::View if b == 0 => { self.act(|a| a.click(x, vy, 0, m)); return; } d => self.drag = d,
         }
-        if b == 2 && (self.in_addr(x, y) || self.in_edit(x, y)) { let item = |s: &str| Item { text: crate::say::say(s).into(), ..Default::default() }; self.open_menu(["Cortar", "Copiar", "Pegar", "Seleccionar todo"].map(item).into(), x, y, false, true); return; }
+        if b == 2 && (self.in_addr(x, y) || self.in_edit(x, y)) { self.edit_menu(x, y); return; }
         if y < self.top { if b == 2 { self.act(|a| a.chrome_menu(x, y)); } return; } if x < self.vw() { self.act(|a| a.click(x, vy, b, m)); }
     }
     fn moved(&mut self, x: i32, y: i32) {
@@ -146,12 +146,17 @@ impl Desk {
         }
     }
     fn coast(&mut self) -> Option<Duration> {
-        let none = Mods::default(); if let Some(f) = self.finger.as_mut().filter(|f| !f.done && !f.drag) { let left = Duration::from_millis(500).saturating_sub(f.t.elapsed()); if !left.is_zero() { return Some(left); } f.done = true; let ((x, y), web, id) = (f.from, f.web, f.id); if web { self.hit = (x, y, None, 0); let vy = y - self.top; self.act(|a| a.finger(hands::HOLD, id, x, vy, 0., none)); } else { self.down(x, y, 2, none); self.up(x, y, 2, none); } if let Some(e) = &mut self.menu { e.born = Instant::now(); } return None; }
+        let none = Mods::default(); if let Some(f) = self.finger.as_mut().filter(|f| !f.done && !f.drag) { let left = Duration::from_millis(500).saturating_sub(f.t.elapsed()); if !left.is_zero() { return Some(left); } f.done = true; let ((x, y), web, id) = (f.from, f.web, f.id); if web { self.hit = (x, y, Some(Instant::now()), HELD); let vy = y - self.top; self.act(|a| a.finger(hands::HOLD, id, x, vy, 0., none)); } else { self.down(x, y, 2, none); self.up(x, y, 2, none); } if let Some(e) = &mut self.menu { e.born = Instant::now(); } return None; }
         let (v, t) = self.fling?; let dt = t.elapsed().as_secs_f32().min(0.05); if dt < 0.008 { return Some(Duration::from_millis(8)); } let v2 = v * (-2.2 * dt).exp(); if v2.abs() < 40. { self.fling = None; return None; } self.fling = Some((v2, Instant::now())); let d = v * dt / (self.dpi * 0.9); let (x, y) = (self.mouse.0, self.mouse.1 - self.top); self.act(|a| a.finger(hands::COAST, 0, x, y, d, none)); Some(Duration::from_millis(8))
     }
 
     // ---------- menús ----------
     fn all(&mut self) { self.chrome = true; self.over = true; self.dirty(0, i32::MAX); }
+    /// El de lo que se escribe. Con el dedo, además, coge la palabra: no hay otra forma de elegirla.
+    fn edit_menu(&mut self, x: i32, y: i32) {
+        if self.touch { let (p, l, t) = if self.in_addr(x, y) { (&mut self.addr, self.at[0], self.at[1]) } else if let Some((p, l, t)) = &mut self.edit { (p, *l, *t + self.top) } else { return }; if p.picked().is_none() { let i = p.at(x - l, y - t); p.grab(i); (self.over, self.chrome) = (true, true); self.tell(); } }
+        let item = |s: &str| Item { text: crate::say::say(s).into(), ..Default::default() }; self.open_menu(["Cortar", "Copiar", "Pegar", "Seleccionar todo"].map(item).into(), x, y, false, true);
+    }
     fn menu_shut(&mut self) { if self.menu.take().is_some() { self.all(); } }
     /// Lo que pone en una línea: su nombre y, si hay teclado, con qué teclas se hace lo mismo.
     fn label<'a>(&self, t: &'a str) -> &'a str { if self.touch { t.split('\t').next().unwrap_or(t) } else { t } }

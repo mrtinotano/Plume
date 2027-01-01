@@ -1,6 +1,6 @@
 espera 4
 foto @/1_inicio.png
-web http://127.0.0.1:8765/campos.html
+web http://127.0.0.1:8765/apple/prueba/campos.html
 espera 4
 toca 150 88
 espera 2

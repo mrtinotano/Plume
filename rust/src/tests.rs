@@ -216,8 +216,8 @@ fn letras_web() {
 fn grosores() {
     if let Ok(d) = std::env::var("NAV_VAR") { for f in std::fs::read_dir(d).unwrap().flatten().map(|f| f.path()).filter(|f| f.extension().is_some_and(|e| e == "ttf")) {
         let n = f.file_stem().unwrap().to_string_lossy().to_string(); let (n, w) = n.split_once('@').unwrap(); let face = |p: &Path| ttf::Face::new(ttf::Blob::Web(std::rc::Rc::new(crate::woff::open(&std::fs::read(p).unwrap()).unwrap())), 0, 0).unwrap(); let (a, b) = (face(&f.with_file_name(format!("{n}.woff2"))).weigh(w.parse().unwrap()), face(&f)); let (mut worst, mut wide, mut moved) = (0f32, 0, 0); let plain = face(&f.with_file_name(format!("{n}.woff2")));
-        for c in (32..0x500).filter_map(char::from_u32) { let g = a.gid(c); let l = |f: &ttf::Face| { let mut o = vec![]; f.outline(g, f.em, 0., 0., &mut o); o }; let (p, q) = (l(&a), l(&b)); assert_eq!(p.len(), q.len()); moved += (p != l(&plain)) as i32; for (p, q) in p.iter().flatten().zip(q.iter().flatten()) { worst = worst.max((p.0 - q.0).abs()).max((p.1 - q.1).abs()); } wide = wide.max((a.adv(g) - b.adv(g)).abs()); }
-        println!("{n} {w}: se aparta {worst} de {}, a lo ancho {wide}, cambian {moved}", a.em); assert!(worst <= 1.6 && wide <= 1 && (moved > 200 || w == "350"));
+        let mut all = 0; for g in (32..0x30000).filter_map(char::from_u32).map(|c| a.gid(c)).filter(|&g| g != 0) { all += 1; let l = |f: &ttf::Face| { let mut o = vec![]; f.outline(g, f.em, 0., 0., &mut o); o }; let (p, q) = (l(&a), l(&b)); assert_eq!(p.len(), q.len()); moved += (p != l(&plain)) as i32; for (p, q) in p.iter().flatten().zip(q.iter().flatten()) { worst = worst.max((p.0 - q.0).abs()).max((p.1 - q.1).abs()); } wide = wide.max((a.adv(g) - b.adv(g)).abs()); }
+        println!("{n} {w}: se aparta {worst} de {}, a lo ancho {wide}, cambian {moved}", a.em); assert!(worst <= 1.6 && wide <= 1 && (moved * 2 > all || w == "350"));
     } }
 }
 #[test]

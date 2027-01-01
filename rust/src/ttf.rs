@@ -23,12 +23,20 @@ struct P { x: f32, y: f32, on: bool, end: bool }
 #[derive(Clone, Copy)]
 pub struct Cut { pub px: f32, pub sub: f32, pub bold: bool, pub slant: bool, pub lcd: bool }
 
-pub struct Face { pub b: Blob, glyf: usize, loca: usize, hmtx: usize, cmap: usize, pub gsub: usize, pub gpos: usize, pub gdef: usize, colr: usize, cpal: usize, /** los emojis en foto: dónde está cada uno y las fotos, y los de Apple */ photos: [usize; 3], pub em: f32, long: bool, nh: usize, ng: usize, symbol: bool, asc: f32, desc: f32, gap: f32, /** alturas que deben caer justo en un píxel: la recta y la de las letras redondas, que se pasan un poco */ zones: Vec<(f32, f32)>, /** en los archivos que traen todos los grosores, en qué punto de cada eje se está */ axes: Vec<f32>, gvar: usize, /** los contornos, cuando no son `glyf` */ cff: Option<std::rc::Rc<crate::pdf::face::Cff>>, pub id: u16 }
+pub struct Face { pub b: Blob, glyf: usize, loca: usize, hmtx: usize, cmap: usize, pub gsub: usize, pub gpos: usize, pub gdef: usize, colr: usize, cpal: usize, /** los emojis en foto: dónde está cada uno y las fotos, y los de Apple */ photos: [usize; 3], pub em: f32, long: bool, nh: usize, ng: usize, symbol: bool, asc: f32, desc: f32, gap: f32, /** alturas que deben caer justo en un píxel: la recta y la de las letras redondas, que se pasan un poco */ zones: Vec<(f32, f32)>, /** en los archivos que traen todos los grosores, en qué punto de cada eje se está */ axes: Vec<f32>, gvar: usize, /** dónde empieza en el archivo, que puede traer varias */ at: usize, /** los contornos, cuando no son `glyf` */ cff: Option<std::rc::Rc<crate::pdf::face::Cff>>, /** y lo que cuenta en ellos cada cambio de grosor */ mix: Vec<Vec<f32>>, pub id: u16 }
 
 /// Las tablas del archivo que empieza en `at`.
 fn table(b: &[u8], at: usize, tag: &[u8; 4]) -> usize { (0..b2(b, at + 4).min(200)).map(|i| at + 12 + i * 16).find(|&o| b.get(o..o + 4) == Some(tag)).map_or(0, |o| b4(b, o + 8)) }
 /// Dónde empieza cada una de las letras de un archivo (los .ttc traen varias).
 fn starts(b: &[u8]) -> Vec<usize> { if b.starts_with(b"ttcf") { (0..b4(b, 8).min(64)).map(|i| b4(b, 12 + i * 4)).collect() } else { vec![0] } }
+
+/// Cuánto cuenta cada cambio de un archivo que trae todos los grosores en ese punto de sus ejes, por grupos.
+fn mix(b: &[u8], s: usize, axes: &[f32]) -> Vec<Vec<f32>> {
+    if s == 0 { return vec![]; } let r = s + b4(b, s + 2); let (na, nr) = (b2(b, r).min(64), b2(b, r + 2));
+    (0..b2(b, s + 6).min(256)).map(|i| { let d = s + b4(b, s + 8 + i * 4); (0..b2(b, d + 4).min(512)).map(|j| { let k = b2(b, d + 6 + j * 2); if k >= nr { return 0.; } (0..na).map(|a| {
+        let o = r + 4 + (k * na + a) * 6; let (lo, p, hi) = (f14(b, o), f14(b, o + 2), f14(b, o + 4)); let c = axes.get(a).copied().unwrap_or(0.); if p == 0. || c == p || lo > p || p > hi || lo < 0. && hi > 0. { 1. } else if c <= lo || c >= hi { 0. } else if c < p { (c - lo) / (p - lo) } else { (hi - c) / (hi - p) }
+    }).product() }).collect() }).collect()
+}
 
 /// El número de la letra de un signo, según la lista que empieza en `o`.
 pub fn glyph(b: &[u8], o: usize, c: usize) -> u16 {
@@ -38,14 +46,16 @@ pub fn glyph(b: &[u8], o: usize, c: usize) -> u16 {
     match b2(b, ro) { 0 => (c + b2(b, dl)) as u16, r => match b2(b, ro + r + (c - s) * 2) { 0 => 0, g => (g + b2(b, dl)) as u16 } }
 }
 
-/// Lo que se apunta de un archivo en el índice: familia, posición, grosor y si es cursiva. Una letra puede estar en dos familias («Segoe UI» y «Segoe UI Light»).
-pub fn about(b: &[u8]) -> Vec<(String, usize, u16, bool)> {
+/// De qué grosor a cuál llega un archivo que los trae todos.
+fn reach(b: &[u8], at: usize) -> Option<(u16, u16)> { let v = table(b, at, b"fvar"); if v == 0 || table(b, at, b"gvar") == 0 && table(b, at, b"CFF2") == 0 { return None; } let w = |o| b2(b, o).clamp(1, 1000) as u16; (0..b2(b, v + 8).min(64)).map(|i| v + b2(b, v + 4) + i * b2(b, v + 10)).find(|&a| b.get(a..a + 4) == Some(b"wght")).map(|a| (w(a + 4), w(a + 12))).filter(|r| r.0 <= r.1) }
+/// Lo que se apunta de un archivo en el índice: familia, posición, grosor (o de cuál a cuál) y si es cursiva. Una letra puede estar en dos familias («Segoe UI» y «Segoe UI Light»).
+pub fn about(b: &[u8]) -> Vec<(String, usize, (u16, u16), bool)> {
     let mut out = vec![];
     for at in starts(b) {
-        let (name, os2) = (table(b, at, b"name"), table(b, at, b"OS/2")); if name == 0 || table(b, at, b"glyf") == 0 || table(b, at, b"cmap") == 0 { continue; } let text = name + b2(b, name + 4);
+        let (name, os2) = (table(b, at, b"name"), table(b, at, b"OS/2")); if name == 0 || table(b, at, b"cmap") == 0 || [b"glyf", b"CFF ", b"CFF2", b"CBDT", b"sbix"].iter().all(|t| table(b, at, t) == 0) { continue; } let text = name + b2(b, name + 4);
         let read = |id: usize| { let mut best: Option<(u8, String)> = None; for i in 0..b2(b, name + 2).min(2000) { let r = name + 6 + i * 12; let (p, lang) = (b2(b, r), b2(b, r + 4)); if b2(b, r + 6) != id { continue; } let rank = match (p, lang) { (3, 0x409) => 0, (3, _) | (0, _) => 1, _ => 2 }; if best.as_ref().is_some_and(|x| x.0 <= rank) { continue; }
             let o = text + b2(b, r + 10); let Some(s) = b.get(o..o + b2(b, r + 8)) else { continue }; best = Some((rank, if p == 1 { s.text() } else { String::from_utf16_lossy(&s.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()) })); } best.map(|x| x.1).filter(|s| !s.is_empty() && s.len() < 100 && !s.contains(['\t', '\n'])) };
-        let (w, it) = (match b2(b, os2 + 4) as u16 { 0 => 400, w @ 1..=9 => w * 100, w => w.min(1000) }, b2(b, os2 + 62) & 0x201 != 0); let (one, two) = (read(1), read(16)); if two.is_some() && two != one { out.push((two.unwrap(), at, w, it)); } if let Some(n) = one { out.push((n, at, w, it)); }
+        let (w, it) = (match b2(b, os2 + 4) as u16 { 0 => 400, w @ 1..=9 => w * 100, w => w.min(1000) }, b2(b, os2 + 62) & 0x201 != 0); let w = reach(b, at).unwrap_or((w, w)); let (one, two) = (read(1), read(16)); if two.is_some() && two != one { out.push((two.unwrap(), at, w, it)); } if let Some(n) = one { out.push((n, at, w, it)); }
     }
     out
 }
@@ -75,8 +85,8 @@ impl Face {
         // la lista de signos: mejor la completa (3,10) que la corta (3,1); la de símbolos (3,0) guarda los suyos a partir de F000
         let (mut cmap, mut best) = (0, 0); for i in 0..b2(b, cm + 2).min(100) { let r = cm + 4 + i * 8; let o = cm + b4(b, r + 4); let k = match (b2(b, r), b2(b, r + 2), b2(b, o)) { (3, 10, 12) => 5, (0, _, 12) => 4, (3, 1, 4) => 3, (0, _, 4) => 2, (3, 0, 4) => 1, _ => 0 }; if k > best { (cmap, best) = (o, k); } }
         let (wa, wd) = (b2(b, os2 + 74) as f32, b2(b, os2 + 76) as f32); let (ha, hd, hg) = (s2(b, hhea + 4) as f32, -s2(b, hhea + 6) as f32, s2(b, hhea + 8) as f32); let (asc, desc) = if os2 != 0 && wa + wd > 0. { (wa, wd) } else { (ha, hd) };
-        let cff = (t(b"glyf") == 0).then(|| (0..b2(b, at + 4).min(200)).map(|i| at + 12 + i * 16).find(|&o| b.get(o..o + 4) == Some(b"CFF ")).and_then(|o| b.get(b4(b, o + 8)..)?.get(..b4(b, o + 12)))).flatten().and_then(|c| crate::pdf::face::Cff::new(std::rc::Rc::new(c.to_vec()))).map(std::rc::Rc::new);
-        let mut f = Face { b: blob.clone(), cff, glyf: t(b"glyf"), loca: t(b"loca"), hmtx: t(b"hmtx"), cmap, gsub: t(b"GSUB"), gpos: t(b"GPOS"), gdef: t(b"GDEF"), colr: t(b"COLR"), cpal: t(b"CPAL"), photos: [t(b"CBLC"), t(b"CBDT"), t(b"sbix")], em: (b2(b, head + 18) as f32).max(16.), long: b2(b, head + 50) != 0, nh: b2(b, hhea + 34), ng: b2(b, t(b"maxp") + 4), symbol: best == 1, asc, desc, gap: (hg - (asc + desc - ha - hd)).max(0.), zones: vec![], axes: vec![], gvar: 0, id };
+        let cff = (t(b"glyf") == 0).then(|| (0..b2(b, at + 4).min(200)).map(|i| at + 12 + i * 16).find(|&o| matches!(b.get(o..o + 4), Some(b"CFF " | b"CFF2")))).flatten().and_then(|o| crate::pdf::face::Cff::new(blob.clone(), (b4(b, o + 8), b4(b, o + 8) + b4(b, o + 12)))).map(std::rc::Rc::new);
+        let mut f = Face { b: blob.clone(), at, mix: cff.as_ref().map_or(vec![], |c| mix(b, c.store, &[])), cff, glyf: t(b"glyf"), loca: t(b"loca"), hmtx: t(b"hmtx"), cmap, gsub: t(b"GSUB"), gpos: t(b"GPOS"), gdef: t(b"GDEF"), colr: t(b"COLR"), cpal: t(b"CPAL"), photos: [t(b"CBLC"), t(b"CBDT"), t(b"sbix")], em: (b2(b, head + 18) as f32).max(16.), long: b2(b, head + 50) != 0, nh: b2(b, hhea + 34), ng: b2(b, t(b"maxp") + 4), symbol: best == 1, asc, desc, gap: (hg - (asc + desc - ha - hd)).max(0.), zones: vec![], axes: vec![], gvar: 0, id };
         let (lo, hi) = (|f: &Face, c: char| f.box_of(f.gid(c)).map(|b| b[1]), |f: &Face, c: char| f.box_of(f.gid(c)).map(|b| b[3]));
         let z = [(Some(0.), lo(&f, 'o')), (hi(&f, 'x'), hi(&f, 'o')), (hi(&f, 'H'), hi(&f, 'O')), (hi(&f, 'd'), hi(&f, 'f')), (hi(&f, '7'), hi(&f, '0')), (lo(&f, 'p'), lo(&f, 'g'))]; f.zones = z.into_iter().filter_map(|(a, b)| { let a = a?; Some((a, b.filter(|b| (b - a).abs() < f.em / 20.).unwrap_or(a))) }).collect(); Some(f)
     }
@@ -97,13 +107,14 @@ impl Face {
         let mut p = o + 10; for i in 1..200 { let f = b2(b, p); if f & 0x20 == 0 { return i; } p += 4 + if f & 1 != 0 { 4 } else { 2 } + if f & 8 != 0 { 2 } else if f & 0x40 != 0 { 4 } else if f & 0x80 != 0 { 8 } else { 0 }; } 200
     }
     /// Pone el grosor en un archivo que los trae todos.
+    // límite: en las CFF2, lo que avanza cada letra no cambia con el grosor (en las chinas es siempre lo mismo)
     // límite: solo el grosor; el ancho, la inclinación y el tamaño óptico se quedan en lo normal
     pub fn weigh(mut self, w: u16) -> Face {
-        let b = &*self.b; let (fv, av, gv) = (table(b, 0, b"fvar"), table(b, 0, b"avar"), table(b, 0, b"gvar")); let n = b2(b, fv + 8); if fv == 0 || gv == 0 || n > 64 || n != b2(b, gv + 4) { return self; } let mut at = av + 8;
+        let b = &*self.b; let t = |n| table(b, self.at, n); let (fv, av, gv) = (t(b"fvar"), t(b"avar"), t(b"gvar")); let n = b2(b, fv + 8); let store = self.cff.as_ref().map_or(0, |c| c.store); if fv == 0 || n > 64 || store == 0 && (gv == 0 || n != b2(b, gv + 4)) { return self; } let mut at = av + 8;
         let axes: Vec<f32> = (0..n).map(|i| {
             let a = fv + b2(b, fv + 4) + i * b2(b, fv + 10); let fx = |o: usize| b4(b, a + o) as u32 as i32 as f32 / 65536.; let (lo, mid, hi) = (fx(4), fx(8), fx(12)); let mut v = 0.; if b.get(a..a + 4) == Some(b"wght") { let w = (w as f32).max(lo).min(hi); v = if w < mid { (w - mid) / (mid - lo) } else if w > mid { (w - mid) / (hi - mid) } else { 0. }; }
             if av != 0 { let m = b2(b, at); let q = |k: usize| (f14(b, at + 2 + k * 4), f14(b, at + 4 + k * 4)); if let Some(k) = (1..m).find(|&k| q(k).0 >= v) { let (a, z) = (q(k - 1), q(k)); if z.0 > a.0 { v = a.1 + (v - a.0) * (z.1 - a.1) / (z.0 - a.0); } } at += 2 + m * 4; } v
-        }).collect(); if axes.iter().any(|&v| v != 0.) { self.axes = axes; self.gvar = gv; } self
+        }).collect(); if store != 0 { self.mix = mix(b, store, &axes); } else if axes.iter().any(|&v| v != 0.) { self.axes = axes; self.gvar = gv; } self
     }
     /// Cuánto se mueve cada punto con el grosor que se ha puesto; los cuatro últimos son los márgenes. `raw` y `ends`: los puntos y dónde acaba cada vuelta, para repartir entre los que el archivo no nombra.
     fn moves(&self, g: u16, n: usize, raw: &[(f32, f32)], ends: &[usize]) -> Option<Vec<(f32, f32)>> {
@@ -123,7 +134,7 @@ impl Face {
     /// Los puntos del contorno. `m`: giro, tamaño y desplazamiento de las que se componen de otras.
     fn points(&self, g: u16, m: [f32; 6], deep: u8, out: &mut Vec<P>) {
         // estos giran al revés que los otros, y `fit` mira hacia dónde va cada borde
-        if let Some(c) = &self.cff { for l in c.shape(g, true) { let n = l.len(); out.extend(l.iter().rev().enumerate().map(|(i, p)| P { x: p.0 * self.em, y: p.1 * self.em, on: true, end: i + 1 == n })); } return; }
+        if let Some(c) = &self.cff { for l in c.shape(g, true, &self.mix) { let n = l.len(); out.extend(l.iter().rev().enumerate().map(|(i, p)| P { x: p.0 * self.em, y: p.1 * self.em, on: true, end: i + 1 == n })); } return; }
         let Some(o) = self.spot(g) else { return }; let b = &*self.b; if deep > 6 || out.len() > 60_000 { return; } let n = s2(b, o);
         if n < 0 {
             let mut p = o + 10; let d = self.moves(g, self.size(o), &[], &[]);
@@ -246,4 +257,14 @@ impl Ink {
         let open = |b: &[u8]| Face::new(Blob::Web(b.to_vec().into()), 0, 0); let f = open(&b).unwrap(); assert_eq!((f.gid('😀'), f.gid('a')), (1, 0)); let p = f.draw(1, &cut).unwrap(); assert_eq!(([p.x, p.y, p.w, p.h], p.color), ([2, -4, 4, 4], true)); assert_eq!((&p.a[..4], &p.a[60..]), (&[0, 0, 255, 255][..], &[255, 0, 0, 255][..])); assert!(f.draw(0, &cut).is_none());
         for i in 0..b.len() { for v in [0, 1, 255] { let mut x = b.clone(); x[i] = v; if let Some(f) = open(&x) { f.draw(f.gid('😀'), &cut); } } if let Some(f) = open(&b[..i]) { f.draw(1, &cut); } }
     }
+}
+/// Una letra CFF2 (las chinas de Android): un cuadro que mide 500 en fina y 900 en gruesa. Y el archivo, roto byte a byte, no tumba nada ni se eterniza.
+#[cfg(test)] #[test] fn letras_cff2() {
+    let w4 = |n: usize| (n as u32).to_be_bytes().to_vec(); let w2 = |n: i32| (n as u16).to_be_bytes().to_vec(); let num = |n: i32| [vec![28], w2(n)].concat(); let big = |n: usize| [vec![29], w4(n)].concat(); let list = |l: &[Vec<u8>]| { let mut o = [w4(l.len()), vec![1, 1]].concat(); let mut n = 1; for x in l { n += x.len() as u8; o.push(n); } for x in l { o.extend(x); } o };
+    let shape = [num(0), num(0), vec![21], [500, 500, -500, 400, 0, -400, 3].map(num).concat(), vec![16, 6]].concat(); let store = [w2(1), w4(12), w2(1), w4(22), w2(1), w2(1), w2(0), w2(16384), w2(16384), w2(0), w2(0), w2(1), w2(0)].concat();
+    let chars = list(&[vec![], shape]); let at = 5 + 19 + 4; let fonts = list(&[[big(0), big(0), vec![18]].concat()]); let (a, z) = (at + chars.len(), at + chars.len() + fonts.len()); let cff = [vec![2, 0, 5], w2(19), big(at), vec![17], big(a), vec![12, 36], big(z), vec![24], w4(0), chars, fonts, w2(store.len() as i32), store].concat();
+    let (mut head, mut hhea, mut maxp) = (vec![0; 54], vec![0; 36], vec![0; 6]); head[18] = 4; (hhea[4], hhea[35]) = (4, 1); maxp[5] = 2; let cmap = [w2(0), w2(1), w2(3), w2(10), w4(12), w2(12), w2(0), w4(28), w4(0), w4(1), w4(0x65E5), w4(0x65E5), w4(1)].concat(); let fvar = [w4(0x10000), w2(16), w2(2), w2(1), w2(20), w2(0), w2(4), b"wght".to_vec(), w4(100 << 16), w4(100 << 16), w4(900 << 16), w4(256)].concat(); let name = [w2(0), w2(1), w2(18), w2(3), w2(1), w2(0x409), w2(1), w2(2), w2(0), w2(80)].concat();
+    let l = [(b"CFF2", cff), (b"cmap", cmap), (b"fvar", fvar), (b"head", head), (b"hhea", hhea), (b"hmtx", [w2(1024), w2(0)].concat()), (b"maxp", maxp), (b"name", name)]; let mut b = [b"OTTO".to_vec(), w2(l.len() as i32), vec![0; 6]].concat(); let mut at = 12 + l.len() * 16; for (n, d) in &l { b.extend([n.to_vec(), w4(0), w4(at), w4(d.len())].concat()); at += d.len(); } for (_, d) in l { b.extend(d); }
+    assert_eq!(about(&b), [("P".to_string(), 0, (100, 900), false)]); let open = |b: &[u8], w: u16| Face::new(Blob::Web(b.to_vec().into()), 0, 0).map(|f| f.weigh(w)); let wide = |w: u16| { let f = open(&b, w).unwrap(); f.box_of(f.gid('日')).unwrap().map(|v| (v * 1000. / 1024.).round()) }; assert_eq!((wide(100), wide(500), wide(900)), ([0., 0., 500., 500.], [0., 0., 700., 500.], [0., 0., 900., 500.]));
+    for i in 0..b.len() { for v in [0, 1, 32, 255] { let mut x = b.clone(); x[i] = v; about(&x); if let Some(f) = open(&x, 700) { f.box_of(1); } } if let Some(f) = open(&b[..i], 700) { f.box_of(1); } }
 }
