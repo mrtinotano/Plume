@@ -27,7 +27,7 @@ jobs:
           exit $e
       - name: Bad certificates are refused
         if: always()
-        run: cd apple && xcrun swiftc -parse-as-library -swift-version 5 -D LAB -import-objc-header plume.h Red.swift prueba/certificados.swift -o /tmp/certificados && /tmp/certificados
+        run: cd apple && xcrun swiftc -parse-as-library -swift-version 5 -D LAB -import-objc-header plume.h Red.swift prueba/certificados.swift -o /tmp/certificados && /tmp/certificados && /tmp/certificados "$(python3 prueba/caja.py)"
   mac:
     runs-on: macos-26
     steps:

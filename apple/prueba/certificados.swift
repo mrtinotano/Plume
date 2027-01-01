@@ -1,4 +1,5 @@
 // Las conexiones cifradas de verdad (Red.swift) contra certificados malos, que tienen que salir rechazados, y buenos, que tienen que entrar.
+// Con la caja del proceso de internet como argumento (caja.py), se mete antes en ella.
 import Foundation
 import Network
 import Security
@@ -12,6 +13,7 @@ private func prueba(_ servidor: String, _ nombre: String) -> Int32 {
     guard let ip = donde(servidor) else { return -99 }; let n = Array(nombre.utf8)
     let r = ip.withUnsafeBytes { abre($0.bindMemory(to: UInt8.self).baseAddress, ip.count, 443, n, n.count, 15000) }; if r > 0 { corta(r); return 0 }; return r
 }
+@_silgen_name("sandbox_init") private func enjaula(_ p: UnsafePointer<CChar>, _ como: UInt64, _ e: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?) -> Int32
 /// Qué responde el sistema según cómo se le pregunte.
 private func detalle(_ servidor: String, _ nombre: String) {
     guard let ip = donde(servidor), let v = IPv4Address(ip) else { return }
@@ -29,6 +31,7 @@ private func detalle(_ servidor: String, _ nombre: String) {
 }
 @main struct Certificados {
     static func main() {
+        if CommandLine.arguments.count > 1 { let r = enjaula(CommandLine.arguments[1], 0, nil); print("en la caja de Plume:", r); if r != 0 { exit(2) } }
         var mal = 0
         for (s, n, q) in [("example.org", "example.org", 0), ("es.wikipedia.org", "es.wikipedia.org", 0), ("sha256.badssl.com", "sha256.badssl.com", 0), ("es.wikipedia.org", "example.org", -3), ("sha256.badssl.com", "example.org", -3), ("wrong.host.badssl.com", "wrong.host.badssl.com", -3), ("expired.badssl.com", "expired.badssl.com", -3), ("self-signed.badssl.com", "self-signed.badssl.com", -3), ("untrusted-root.badssl.com", "untrusted-root.badssl.com", -3)] as [(String, String, Int32)] {
             let r = prueba(s, n); print(r == q ? "bien" : "MAL ", s, "como", n, r); if r != q { mal += 1; detalle(s, n) }

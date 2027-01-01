@@ -743,7 +743,7 @@ fn all_with(html: &str, cases: &str, stress: u32) {
         try { CSS.registerProperty({ name: '--med', syntax: '*', inherits: true }) } catch (e) { e.name } ==> InvalidModificationError
         var visto = 0; try { new Worker('http://[', { get type() { visto++; return 'module'; } }) } catch (e) { e.name + visto } ==> SyntaxError1
         var ကျွန်တော် = 5; ကျွန်တော် + 1 ==> 6
-        navigator.userAgent.endsWith(' Plume/0.3') + navigator.appVersion.slice(0, 5) ==> true5.0 (
+        navigator.userAgent.endsWith(' Plume/0.4') + navigator.appVersion.slice(0, 5) ==> true5.0 (
     "#);
 }
 /// Un toque vale por un clic, arrastrar mueve la página, y lo que la página se queda no hace ninguna de las dos cosas.

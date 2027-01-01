@@ -16,9 +16,12 @@ foto @/3_wikipedia.png
 espera 6
 web https://www.openstreetmap.org/
 espera 12
+foto @/4a_mapa.png
 desliza 300 400 200 300
 espera 4
 foto @/4_mapa.png
+espera 10
+foto @/4b_mapa.png
 web http://127.0.0.1:8765/apple/prueba/mas.html
 espera 6
 foto @/5_mas.png
