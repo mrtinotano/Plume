@@ -25,8 +25,8 @@ pub fn decode(b: &[u8], w: i32, h: i32) -> Option<Vec<u32>> {
 pub fn fit(px: &[u32], sw: usize, sh: usize, w: usize, h: usize) -> Option<Vec<u32>> { let mut s = Scale::new(sw, sh, w, h); for r in px.chunks_exact(sw) { s.push(r); } s.done() }
 fn be32(b: &[u8], i: usize) -> Option<usize> { Some(u32::from_be_bytes(b.get(i..i.checked_add(4)?)?.try_into().ok()?) as usize) }
 fn be16(b: &[u8], i: usize) -> Option<usize> { Some(u16::from_be_bytes(b.get(i..i.checked_add(2)?)?.try_into().ok()?) as usize) }
-fn le32(b: &[u8], i: usize) -> Option<usize> { be32(b, i).map(|v| (v as u32).swap_bytes() as usize) }
-fn le16(b: &[u8], i: usize) -> Option<usize> { be16(b, i).map(|v| (v as u16).swap_bytes() as usize) }
+pub fn le32(b: &[u8], i: usize) -> Option<usize> { be32(b, i).map(|v| (v as u32).swap_bytes() as usize) }
+pub fn le16(b: &[u8], i: usize) -> Option<usize> { be16(b, i).map(|v| (v as u16).swap_bytes() as usize) }
 #[inline(always)] fn argb(a: u8, r: u8, g: u8, b: u8) -> u32 { let m = |v: u8| if a == 255 || BARE.get() { v as u32 } else { (v as u32 * a as u32 + 127) / 255 }; (a as u32) << 24 | m(r) << 16 | m(g) << 8 | m(b) }
 /// Una foto lisa enorme cabe en nada: por encima de 16 millones de puntos, solo si el archivo pesa algo.
 fn bomb(w: usize, h: usize, b: &[u8]) -> bool { w * h > 1 << 24 && w * h / 2000 > b.len() }

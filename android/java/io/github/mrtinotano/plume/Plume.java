@@ -162,7 +162,7 @@ public class Plume extends Activity implements SurfaceHolder.Callback {
     private void elige(int n, String[] t) {
         Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, t[0].equals("1"));
         List<String> l = new ArrayList<>();
-        for (String s : t.length > 1 ? t[1].split(";") : new String[0]) { String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(s.replace("*.", "").toLowerCase(Locale.ROOT)); if (m != null && !l.contains(m)) l.add(m); }
+        for (String s : t.length > 1 ? t[1].split(";") : new String[0]) { String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(s.replace("*.", "").toLowerCase(Locale.ROOT)); if (m == null) { l.clear(); break; } if (!l.contains(m)) l.add(m); }
         i.setType(l.size() == 1 ? l.get(0) : "*/*");
         if (l.size() > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, l.toArray(new String[0]));
         if (!lanza(i, ARCHIVOS + n)) avisa(21, n, 0, 0, 0, "");

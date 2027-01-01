@@ -10,6 +10,9 @@ use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 pub const LISTS: [(&str, &str); 2] = [("easylist.txt", "https://easylist.to/easylist/easylist.txt"), ("easylist-es.txt", "https://easylist-downloads.adblockplus.org/easylistspanish.txt")];
+/// Las listas que lleva dentro el programa, para cuando no hay otras en la carpeta. En Windows van siempre en ella.
+#[cfg(any(windows, test))] const OWN: [&[u8]; 2] = [b"", b""];
+#[cfg(not(any(windows, test)))] const OWN: [&[u8]; 2] = [include_bytes!("../../listas/easylist.txt"), include_bytes!("../../listas/easylist-es.txt")];
 const REQS: u16 = Kind::Css as u16 | Kind::Img as u16 | Kind::Frame as u16 | Kind::Script as u16 | Kind::Xhr as u16 | Kind::Font as u16 | Kind::Media as u16;
 // Excepciones para una página entera
 const DOCUMENT: u16 = 0x1000; const HIDE: u16 = 0x200; const GENERIC_HIDE: u16 = 0x400; const OTHER: u16 = 0x800;
@@ -19,7 +22,7 @@ const DOCUMENT: u16 = 0x1000; const HIDE: u16 = 0x200; const GENERIC_HIDE: u16 =
 struct Rules { text: String, by_word: Vec<(u32, Span)> }
 #[derive(Default)]
 pub struct Adblock {
-    dir: PathBuf,
+    dir: PathBuf, own: [&'static [u8]; 2],
     /// `||dominio^` sin más condiciones, y las que solo valen para terceros.
     hosts: Vec<u64>, hosts3: Vec<u64>, block: Rules, allow: Rules, page: Rules,
     /// Clases e identificadores que se ocultan en cualquier web, selectores más complejos, y dónde están las reglas de cada dominio.
@@ -92,10 +95,11 @@ impl Rules {
 }
 
 impl Adblock {
-    pub fn load(dir: &Path, data: &Path) -> Adblock {
+    pub fn load(dir: &Path, data: &Path) -> Adblock { Self::open(dir, data, OWN) }
+    pub fn open(dir: &Path, data: &Path, own: [&'static [u8]; 2]) -> Adblock {
         let off_path = data.join("bloqueador-excepciones.txt"); let off = std::fs::read_to_string(&off_path).unwrap_or_default().lines().map(str::to_string).filter(|l| !l.is_empty()).collect();
-        let mut x = Adblock { dir: dir.into(), off_path, off, ..Default::default() };
-        for (i, (name, _)) in LISTS.iter().enumerate() { if let Ok(t) = std::fs::read_to_string(dir.join(name)) { x.list(&t, i as u32); } }
+        let mut x = Adblock { dir: dir.into(), own, off_path, off, ..Default::default() };
+        for (i, (name, _)) in LISTS.iter().enumerate() { match std::fs::read_to_string(dir.join(name)) { Ok(t) => x.list(&t, i as u32), Err(_) => x.list(std::str::from_utf8(own[i]).unwrap_or(""), i as u32) } }
         for v in [&mut x.hosts, &mut x.hosts3, &mut x.names] { v.sort_unstable(); v.dedup(); v.shrink_to_fit(); } x.by_host.sort_unstable(); x.by_host.shrink_to_fit(); for r in [&mut x.block, &mut x.allow, &mut x.page] { r.seal(); } x.complex.shrink_to_fit(); x
     }
     fn list(&mut self, t: &str, file: u32) {
@@ -168,14 +172,14 @@ impl Adblock {
     fn read(&self, at: &[u32]) -> Vec<String> {
         let mut o = vec![];
         for (i, (name, _)) in LISTS.iter().enumerate() {
-            let mut it = at.iter().filter(|&&a| (a & 1) as usize == i).peekable(); if it.peek().is_none() { continue; } let Ok(f) = File::open(self.dir.join(name)) else { continue }; let mut f = BufReader::with_capacity(1024, f);
-            for a in it { let mut l = vec![]; if f.seek(SeekFrom::Start((a >> 1) as u64)).is_ok() && f.read_until(b'\n', &mut l).is_ok() { o.push(l.trim_ascii().text()); } }
+            let mut it = at.iter().filter(|&&a| (a & 1) as usize == i).peekable(); if it.peek().is_none() { continue; } let mut f = File::open(self.dir.join(name)).ok().map(|f| BufReader::with_capacity(1024, f));
+            for a in it { let mut l = vec![]; let Some(f) = &mut f else { if let Some(l) = self.own[i].get((a >> 1) as usize..) { o.push(l.split(|&c| c == b'\n').next().unwrap_or(b"").trim_ascii().text()); } continue }; if f.seek(SeekFrom::Start((a >> 1) as u64)).is_ok() && f.read_until(b'\n', &mut l).is_ok() { o.push(l.trim_ascii().text()); } }
         }
         o
     }
     /// Guarda una lista recién descargada; false si no parece una lista.
     pub fn save(&self, i: usize, body: &[u8]) -> bool {
-        let old = std::fs::metadata(self.dir.join(LISTS[i].0)).map_or(0, |m| m.len() as usize); if !body.starts_with(b"[Adblock Plus") || body.len() < old / 2 || std::str::from_utf8(body).is_err() { return false; }
+        let old = std::fs::metadata(self.dir.join(LISTS[i].0)).map_or(self.own[i].len(), |m| m.len() as usize); if !body.starts_with(b"[Adblock Plus") || body.len() < old / 2 || std::str::from_utf8(body).is_err() { return false; }
         crate::kept::write(&self.dir.join(LISTS[i].0), Some(body))
     }
     pub fn bytes(&self) -> usize { (self.hosts.len() + self.hosts3.len() + self.names.len() + self.by_host.len()) * 8 + self.complex.len() + [&self.block, &self.allow, &self.page].iter().map(|r| r.text.len() + r.by_word.len() * 12).sum::<usize>() }

@@ -23,7 +23,8 @@ final class Hilo {
         // Quién dice ser: la cadena entera y el nombre, comprobados por el sistema.
         sec_protocol_options_set_verify_block(o, { [weak self] _, t, done in
             let t = sec_trust_copy_ref(t).takeRetainedValue()
-            SecTrustSetPolicies(t, SecPolicyCreateSSL(true, host as CFString))
+            // Si el sistema no puede poner la regla del nombre, no entra nadie: sin ella daría por bueno el certificado de otra web.
+            guard SecTrustSetPolicies(t, SecPolicyCreateSSL(true, host as CFString)) == errSecSuccess else { self?.apunta { $0.falso = true }; return done(false) }
             SecTrustEvaluateAsyncWithError(t, cola) { _, ok, _ in
                 if !ok { self?.apunta { $0.falso = true } }
                 done(ok)

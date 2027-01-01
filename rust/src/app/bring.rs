@@ -4,7 +4,9 @@ use super::past::{FOLD, mark_of};
 use std::io::Read;
 
 /// Qué se espera del cuadro de elegir archivos cuando no lo pide una web.
-pub(super) const OWN: u32 = u32::MAX; pub(super) const STARS: Id = 1; pub(super) const KEYS: Id = 2;
+pub(super) const OWN: u32 = u32::MAX; pub(super) const STARS: Id = 1; pub(super) const KEYS: Id = 2; pub(super) const EXT: Id = 3;
+/// ¿Se añaden las extensiones eligiendo su archivo? Donde la ventana va encerrada y solo puede leer, no: se copia su carpeta.
+pub(super) const BY_FILE: bool = cfg!(not(any(windows, target_os = "linux")));
 const BIG: u64 = 64 << 20; const MOST: usize = 10_000;
 
 /// Favoritos de un HTML de los de siempre: dirección y nombre, con su carpeta delante.
@@ -34,10 +36,10 @@ fn count(n: usize, one: &str, many: &str) -> String { format!("{n} {}", loc(if n
 
 impl App {
     /// Pregunta por el archivo.
-    pub(super) fn bring(&mut self, what: Id) { self.page_picks((0, 0, OWN), what, if what == STARS { ".html,.htm" } else { ".csv" }, false, ""); }
+    pub(super) fn bring(&mut self, what: Id) { self.page_picks((0, 0, OWN), what, match what { STARS => ".html,.htm", EXT => ".zip,.crx", _ => ".csv" }, false, ""); }
     /// Ya lo ha elegido.
     pub(super) fn brought(&mut self, what: Id, l: Vec<wire::Chosen>) {
-        let Some(f) = l.into_iter().next().and_then(|(h, _, len, _)| plat::given(h).filter(|_| len <= BIG)) else { return }; let mut b = vec![]; if f.take(BIG).read_to_end(&mut b).is_err() { return; } let Some(k) = &self.kept else { return };
+        let Some((name, f)) = l.into_iter().next().and_then(|(h, n, len, _)| Some((n, plat::given(h).filter(|_| len <= BIG)?))) else { return }; let mut b = vec![]; if f.take(BIG).read_to_end(&mut b).is_err() { return; } if what == EXT { self.told = match self.guard.exts.add_file(&name, &b) { Some(n) => format!("Añadida: {n}. Mira lo que pide y, si te parece bien, actívala."), None => "Ese archivo no es una extensión.".into() }; self.ext_sync(); return self.repaint("about:extensiones"); } let Some(k) = &self.kept else { return };
         let (page, told) = if what == STARS {
             let (all, now) = (stars(&b), &mut self.log.stars); let n = all.len(); let l: Vec<_> = all.into_iter().filter(|s| !now.iter().any(|x| x.0 == s.0)).collect(); for (u, s) in &l { k.star(u, Some(s.clone())); } let had = n - l.len(); let new = l.len(); now.extend(l); k.now();
             ("about:favoritos", if n == 0 { "En ese archivo no hay favoritos. Tiene que ser el HTML que sale al exportarlos.".into() } else { format!("Hecho: {}{}", count(new, "favorito nuevo", "favoritos nuevos"), if had > 0 { loc(&format!(", y {} que ya tenías.", had)).into_owned() } else { ".".into() }) })
@@ -45,8 +47,12 @@ impl App {
             let (all, now) = (keys(&String::from_utf8_lossy(&b)), k.keys()); let n = all.len(); let l: Vec<_> = all.into_iter().filter(|s| !now.iter().any(|x| (&x.0, &x.1) == (&s.0, &s.1))).collect(); let (new, had) = (l.len(), n - l.len()); k.keys_in(l);
             ("about:claves", if n == 0 { "En ese archivo no hay contraseñas. Tiene que ser el CSV que sale al exportarlas.".into() } else { format!("Hecho: {}{} Ahora borra ese archivo, y vacía la papelera: lleva tus contraseñas sin cifrar.", count(new, "contraseña nueva", "contraseñas nuevas"), if had > 0 { loc(&format!(", y {} que ya estaban y no he tocado.", had)).into_owned() } else { ".".into() }) })
         };
-        self.told = told; for i in 0..self.tabs.len() { if self.tabs[i].url == page { self.navigate(i, page, vec![], false); break; } } self.cmd(Cmd::Chrome);
+        self.told = told; self.repaint(page);
     }
+    /// Vuelve a pintar esa página propia, si está abierta.
+    fn repaint(&mut self, page: &str) { for i in 0..self.tabs.len() { if self.tabs[i].url == page { self.navigate(i, page, vec![], false); break; } } self.cmd(Cmd::Chrome); }
+    /// Lo que se pulsa en about:extensiones.
+    pub(super) fn exts_go(&mut self, arg: &str) { if BY_FILE && arg == "traer" { return self.bring(EXT); } if let Some(id) = arg.strip_prefix("quitar=").filter(|_| BY_FILE) { if self.guard.exts.list.iter().any(|e| e.id == id && e.on) { self.guard.exts.toggle(id); self.ext_sync(); } self.guard.exts.remove(id); } else { self.guard.exts.toggle(arg); } self.ext_sync(); }
     /// El aviso de lo que se acaba de hacer: sale una vez.
     pub(super) fn say_told(&mut self) -> String { let t = std::mem::take(&mut self.told); if t.is_empty() { t } else { format!("<p class=e>{}</p>", escape_html(&t)) } }
 
