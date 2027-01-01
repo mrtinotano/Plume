@@ -6,7 +6,8 @@ import Security
 private let cola = DispatchQueue(label: "plume.red", attributes: .concurrent)
 
 final class Hilo {
-    private let con: NWConnection, hay = NSCondition()
+    private var con: NWConnection!
+    private let hay = NSCondition()
     private var lista = false, fallo: Int32 = 0, llegado = Data(), pedido = false, fin = false, falso = false
 
     init?(ip: Data, puerto: Int32, de host: String, ms: Int32) {
@@ -16,7 +17,6 @@ final class Hilo {
         let tls = NWProtocolTLS.Options(), tcp = NWProtocolTCP.Options(), o = tls.securityProtocolOptions
         tcp.noDelay = true
         tcp.connectionTimeout = max(1, Int(ms / 1000))
-        con = NWConnection(host: a, port: p, using: NWParameters(tls: tls, tcp: tcp))
         if IPv4Address(host) == nil && IPv6Address(host) == nil { sec_protocol_options_set_tls_server_name(o, host) }
         sec_protocol_options_set_min_tls_protocol_version(o, .TLSv12)
         sec_protocol_options_add_tls_application_protocol(o, "http/1.1")
@@ -29,7 +29,12 @@ final class Hilo {
                 done(ok)
             }
         }, cola)
+        // Después de todo lo anterior: se queda con una copia de las opciones.
+        con = NWConnection(host: a, port: p, using: NWParameters(tls: tls, tcp: tcp))
         con.stateUpdateHandler = { [weak self] e in
+            #if LAB
+            fputs("red \(host) \(a) \(e)\n", stderr)
+            #endif
             switch e {
             case .ready: self?.apunta { $0.lista = true }
             case .failed(let e), .waiting(let e): self?.apunta { $0.fallo = $0.falso ? -3 : Hilo.que(e) }
@@ -37,7 +42,7 @@ final class Hilo {
             default: break
             }
         }
-        con.start(queue: cola)
+        con.start(queue: DispatchQueue(label: "plume.hilo", target: cola))   // de una en una: los avisos, en orden
         hay.lock(); defer { hay.unlock() }
         let t = Date(timeIntervalSinceNow: Double(ms) / 1000)
         while !lista && fallo == 0 { if !hay.wait(until: t) { fallo = -2 } }
@@ -53,7 +58,11 @@ final class Hilo {
         hay.lock(); defer { hay.unlock() }
         if llegado.isEmpty && !fin && !pedido {
             pedido = true
-            con.receive(minimumIncompleteLength: 1, maximumLength: 1 << 18) { [weak self] d, _, ya, e in self?.apunta { h in h.pedido = false; if let d { h.llegado.append(d) }; if ya || e != nil { h.fin = true } } }
+            con.receive(minimumIncompleteLength: 1, maximumLength: 1 << 18) { [weak self] d, _, ya, e in #if LAB
+                if let e { fputs("red lee \(e)\n", stderr) }
+                #endif
+                self?.apunta { h in h.pedido = false; if let d { h.llegado.append(d) }; if ya || e != nil { h.fin = true } }
+            }
         }
         let t = Date(timeIntervalSinceNow: Double(ms) / 1000)
         while llegado.isEmpty && !fin { if !hay.wait(until: t) { return -2 } }

@@ -101,8 +101,8 @@ impl Fonts {
     }
     /// El archivo más parecido de una familia, y lo que le falta: engordar o inclinar.
     fn open(&mut self, fam: Atom, w: u16, it: bool) -> Option<(Rc<Face>, u8)> {
-        let &(path, at, (lo, hi), fit) = self.book().get(&fam)?.iter().min_by_key(|s| (s.3 != it, far(w.clamp(s.2.0, s.2.1), w)))?; let fw = w.clamp(lo, hi); let key = exact(path.as_bytes()) ^ ((at as u64) << 16 | if lo < hi { fw as u64 } else { 0 }).wrapping_mul(0x9E37_79B9_7F4A_7C15); let fake = (w >= 600 && fw < 600) as u8 | ((it && !fit) as u8) << 1;
-        let i = match self.open.get(&key) { Some(&i) => i, None => { let i = plat::map(Path::new(path)).and_then(|b| self.add(|i| Face::new(Blob::Here(b), at, i).map(|f| if lo < hi { f.weigh(fw) } else { f }))).unwrap_or(HOLE); self.open.insert(key, i); i } }; Some((self.faces.get(i as usize)?.clone()?, fake))
+        let &(path, at, (lo, hi), fit) = self.book().get(&fam)?.iter().min_by_key(|s| (s.3 != it, far(w.clamp(s.2.0, s.2.1), w)))?; let fw = w.clamp(lo, hi); let key = exact(path.as_bytes()) ^ ((at as u64) << 16 | fw as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15); let fake = (w >= 600 && fw < 600) as u8 | ((it && !fit) as u8) << 1;
+        let i = match self.open.get(&key) { Some(&i) => i, None => { let i = plat::map(Path::new(path)).and_then(|b| self.add(|i| Face::new(Blob::Here(b), at, i).map(|f| f.weigh(fw)))).unwrap_or(HOLE); self.open.insert(key, i); i } }; Some((self.faces.get(i as usize)?.clone()?, fake))
     }
     /// Un archivo que tenga todos esos signos: el de la fuente, uno pensado para esa escritura o cualquiera de los de repuesto.
     fn cover(&mut self, font: &Font, l: &[char]) -> Option<(Rc<Face>, u8)> {

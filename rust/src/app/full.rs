@@ -14,7 +14,7 @@ impl App {
     // ---------- la ventana ----------
     /// F11.
     pub(super) fn full_key(&mut self) { let was = self.whole(); if was { self.full_.hand = false; self.full_.note = None; self.full_off(); self.cmd(Cmd::View); } else { self.full_.hand = true; self.full_note("Pantalla completa".into(), "F11"); } if was != self.whole() { self.cmd(Cmd::Full(!was, false)); } }
-    fn full_note(&mut self, s: String, key: &str) { self.full_.note = Some((format!("{} · {}", loc(&s), loc(&format!("Pulsa {key} para salir"))), Instant::now())); self.cmd(Cmd::View); }
+    fn full_note(&mut self, s: String, key: &str) { self.full_.note = Some((format!("{} · {}", loc(&s), if hands::touch() { loc("Vuelve atrás para salir") } else { loc(&format!("Pulsa {key} para salir")) }), Instant::now())); self.cmd(Cmd::View); }
     /// Una página la pide, o la deja. Solo la que está delante, y si la persona acaba de tocar algo en ella.
     pub(super) fn full_ask(&mut self, me: (u32, u32), on: bool, ok: bool) {
         if !on { if self.full_.by.is_some_and(|b| self.full_way(b).iter().any(|w| w.0 == me)) { self.full_off(); } return; }

@@ -26,6 +26,28 @@ foto @/6_github.png
 web https://www.bbc.com/
 espera 9
 foto @/7_bbc.png
+web http://127.0.0.1:8765/apple/prueba/mas.html
+espera 5
+toca 45 214
+espera 1
+toca 215 214
+espera 3
+foto @/8_mas.png
+web http://127.0.0.1:8765/apple/prueba/hoja.pdf
+espera 3
+foto @/9_pdf.png
+web https://wrong.host.badssl.com/
+espera 5
+foto @/a_nombre.png
+web https://self-signed.badssl.com/
+espera 5
+foto @/b_propio.png
+web https://expired.badssl.com/
+espera 5
+foto @/c_caducado.png
+web https://untrusted-root.badssl.com/
+espera 5
+foto @/d_raiz.png
 tecla 17 1048576
 espera 2
 di se acabó

@@ -19,5 +19,23 @@ espera 12
 desliza 300 400 200 300
 espera 4
 foto @/4_mapa.png
+web http://127.0.0.1:8765/apple/prueba/mas.html
+espera 6
+foto @/5_mas.png
+web http://127.0.0.1:8765/apple/prueba/hoja.pdf
+espera 4
+foto @/6_pdf.png
+web https://wrong.host.badssl.com/
+espera 5
+foto @/a_nombre.png
+web https://self-signed.badssl.com/
+espera 5
+foto @/b_propio.png
+web https://expired.badssl.com/
+espera 5
+foto @/c_caducado.png
+web https://untrusted-root.badssl.com/
+espera 5
+foto @/d_raiz.png
 di se acabó
 espera 20
