@@ -19,8 +19,8 @@ pub fn map(p: &Path) -> Option<&'static [u8]> {
     if p == Path::new(OWN[0]) { return Some(ICON_FILE); } let f = letter(p)?; let n = size(&f)?; if n == 0 { return None; }
     unsafe { let a = mmap(std::ptr::null_mut(), n, 1, 2, f.as_raw_fd(), 0); (a as isize != -1).then(|| std::slice::from_raw_parts(a as *const u8, n)) }
 }
-/// Cuánto mide, yendo al final: `metadata` en un Linux de antes de 2024 (glibc 2.38) usa una llamada que dentro de la caja de una web no se puede.
-fn size(mut f: &std::fs::File) -> Option<usize> { use std::io::Seek; Some(f.seek(std::io::SeekFrom::End(0)).ok()? as usize) }
+/// Cuánto mide. Dentro de la caja de una web en Linux no se puede preguntar, y se mira dónde acaba; en los sistemas de Apple es al revés: la memoria compartida no tiene «final».
+fn size(mut f: &std::fs::File) -> Option<usize> { use std::io::Seek; f.metadata().map(|m| m.len()).or_else(|_| f.seek(std::io::SeekFrom::End(0))).ok().map(|n| n as usize) }
 fn letter(p: &Path) -> Option<std::fs::File> { match nest::letter(p) { Some(f) => f, None => std::fs::File::open(p).ok() } }   // una web, desde su caja, se las pide al lanzador
 
 // ---------- memoria ----------

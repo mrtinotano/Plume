@@ -14,4 +14,7 @@ else
   for i in $(seq 24); do sleep 8; xcrun simctl io "$id" screenshot "$F/pantalla_$i.png" > /dev/null 2>&1; grep -q "se acabó" "$F/dicho.txt" && break; done
   xcrun simctl spawn "$id" launchctl list | grep -i plume >> "$F/dicho.txt"
 fi
-cp ~/Library/Logs/DiagnosticReports/*.ips "$F/" 2>/dev/null; cat "$F/dicho.txt"; head -c 6000 "$F"/*.ips 2>/dev/null; cat "$F/memoria.txt" "$F/cajas.txt" 2>/dev/null; rm -rf "$F/casa"; ls -la "$F"; grep -q "se acabó" "$F/dicho.txt"
+cp ~/Library/Logs/DiagnosticReports/*.ips "$F/" 2>/dev/null; cat "$F/dicho.txt"; head -c 6000 "$F"/*.ips 2>/dev/null; cat "$F/memoria.txt" "$F/cajas.txt" 2>/dev/null; rm -rf "$F/casa"; ls -la "$F"
+# una página en blanco pesa 63 kB
+[ "$(stat -f %z "$F/3_wikipedia.png")" -gt 120000 ] || { echo "Wikipedia en blanco"; exit 1; }
+grep -q "se acabó" "$F/dicho.txt"
