@@ -18,7 +18,7 @@ jobs:
       - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
       - uses: actions/cache@v4
         with: { path: rust/target, key: "exam-${{ github.sha }}", restore-keys: exam- }
-      - run: cd rust && cargo test --no-run
-      - run: python3 tools/exam.py test262 "$(ls -t rust/target/debug/deps/plume-* | grep -v '\.' | head -1)" failures.txt
+      - run: cd rust && cargo test --no-run 2>&1 | tee ../built.txt
+      - run: python3 tools/exam.py test262 "rust/$(sed -n 's/.*Executable unittests.*(\(.*\))$/\1/p' built.txt)" failures.txt
       - uses: actions/upload-artifact@v4
         with: { name: javascript, path: failures.txt }

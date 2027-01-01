@@ -31,6 +31,7 @@ def main():
     n = int(os.environ.get('JOBS') or os.cpu_count() or 2); lines = []; t = time.time(); th = [threading.Thread(target=part, args=(prog, root, only, k, n, lines)) for k in range(n)]
     for x in th: x.start()
     for x in th: x.join()
+    if not lines: sys.exit('no test has run')
     files = {}; why = []; slow = []
     for l in lines:
         head, _, msg = l.partition('\t'); ok, mode, path, ms = head.split(' '); files[path] = files.get(path, True) and ok == '+'
