@@ -32,6 +32,7 @@ jobs:
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml); mkdir -p out/Plume; cp rust/target/release/plume LICENSE NOTICE.md out/Plume/; tar -C out -czf out/Plume-$v-linux-${{ matrix.name }}.tar.gz Plume
           ldd out/Plume/plume; objdump -T out/Plume/plume | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1; sudo apt-get install -y xvfb imagemagick > /dev/null
           Xvfb :9 -screen 0 1280x900x24 & sleep 2; export DISPLAY=:9; out/Plume/plume https://es.wikipedia.org/wiki/Pluma & sleep 12; import -window root out/linux.png; ps -eo pid,rss,args | grep "[P]lume/plume"; pkill plume; rm -r out/Plume; ls -l out; sha256sum out/*.gz
+          c=$(identify -format %k out/linux.png); echo "colors in the picture: $c"; [ "$c" -gt 2000 ] # a blank page has about 500
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "linux-${{ matrix.name }}", path: out }

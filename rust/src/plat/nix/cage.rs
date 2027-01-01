@@ -12,13 +12,13 @@ use Rule::{If, No, Yes};
 const fn nr(x86: i32, arm: i32) -> i32 { if cfg!(target_arch = "x86_64") { x86 } else { arm } }
 const AUDIT: u32 = if cfg!(target_arch = "x86_64") { 0xC000_003E } else { 0xC000_00B7 };
 fn rules(k: Kind) -> Vec<(i32, Rule)> {
-    let mut l: Vec<(i32, Rule)> = [(202, 98), (0, 63), (1, 64), (7, -1), (271, 73), (47, 212), (46, 211), (45, 207), (44, 206), (19, 65), (20, 66), (228, 113), (11, 215), (12, 214), (25, 216), (28, 233), (3, 57), (5, 80), (8, 62), (17, 67), (18, 68), (35, 101), (230, 115), (229, 114), (96, 169), (13, 134), (14, 135), (15, 139), (131, 132), (39, 172), (186, 178), (60, 93), (231, 94), (273, 99), (334, 293), (24, 124), (204, 123), (318, 278), (48, 210), (324, 283), (219, 128), (63, 160), (102, 174), (107, 175), (104, 176), (108, 177), (99, 179), (32, 23)].iter().map(|&(a, b)| (nr(a, b), Yes)).collect();
+    let mut l: Vec<(i32, Rule)> = [(202, 98), (0, 63), (1, 64), (7, -1), (271, 73), (47, 212), (46, 211), (45, 207), (44, 206), (19, 65), (20, 66), (228, 113), (11, 215), (12, 214), (25, 216), (28, 233), (3, 57), (8, 62), (17, 67), (18, 68), (35, 101), (230, 115), (229, 114), (96, 169), (13, 134), (14, 135), (15, 139), (131, 132), (39, 172), (186, 178), (60, 93), (231, 94), (273, 99), (334, 293), (24, 124), (204, 123), (318, 278), (48, 210), (324, 283), (219, 128), (63, 160), (102, 174), (107, 175), (104, 176), (108, 177), (99, 179), (32, 23)].iter().map(|&(a, b)| (nr(a, b), Yes)).collect();
     // memoria: nunca que se pueda ejecutar, salvo las bibliotecas que cargan al usarlas la red y el sonido, y esas no se pueden escribir
     let libs = matches!(k, Kind::Net | Kind::Voice); for (a, b) in [(9, 222), (10, 226)] { l.push((nr(a, b), if libs { If(2, 6, vec![0, 2, 4]) } else { If(2, 4, vec![0]) })); }
     l.push((nr(56, 220), If(0, 0x1_0000, vec![0x1_0000]))); l.push((435, No(38)));   // hilos sí, procesos no; lo nuevo para crearlos «no existe», y así se usa lo de siempre
     l.push((nr(157, 167), If(0, !0, vec![15, 0x5356_4D41]))); l.push((nr(72, 25), If(1, !0, vec![1, 2, 3, 4, 1030]))); l.push((nr(234, 131), If(0, !0, vec![std::process::id()])));   // el nombre de un hilo; lo suyo de cada tubo; y pararse a sí mismo
-    if k == Kind::Web { return l; }
-    for (a, b) in [(262, 79), (332, 291), (4, -1), (6, -1), (21, -1), (269, 48), (439, 439), (89, -1), (267, 78), (217, 61), (79, 17), (137, 43), (138, 44), (16, 29)] { l.push((nr(a, b), Yes)); }
+    if k == Kind::Web { return l; }   // ni siquiera `fstat`: cada glibc usa una llamada distinta, y así falla igual en todos los Linux, también donde se prueba
+    for (a, b) in [(5, 80), (262, 79), (332, 291), (4, -1), (6, -1), (21, -1), (269, 48), (439, 439), (89, -1), (267, 78), (217, 61), (79, 17), (137, 43), (138, 44), (16, 29)] { l.push((nr(a, b), Yes)); }
     let write = 0x40_0000 | 0x40 | 0x200 | 0x400; let ways = if k == Kind::Voice { vec![0, 2] } else { vec![0] }; l.push((nr(257, 56), If(2, write | 3, ways.clone()))); l.push((nr(2, -1), If(1, write | 3, ways)));   // leer archivos; escribir o crearlos, no
     for (a, b) in [(302, 261), (97, 163)] { l.push((nr(a, b), Yes)); } if k == Kind::Window { return l; }
     for (a, b) in [(42, 203), (49, 200), (51, 204), (52, 205), (55, 209), (54, 208), (299, 243), (307, 269), (290, 19), (291, 20), (233, 21), (232, -1), (281, 22), (293, 59)] { l.push((nr(a, b), Yes)); }

@@ -16,9 +16,11 @@ pub const ICONS: &[u8] = b"plume icons"; pub const LCD: bool = false;
 static ICON_FILE: &[u8] = include_bytes!("../datos/iconos.ttf"); /** así se llaman en la lista de letras, que por lo demás son archivos */ pub const OWN: &[&str] = &["/plume/iconos.ttf"];
 /// Un archivo de letras entero, sin copiarlo: el sistema trae cada trozo cuando se mira.
 pub fn map(p: &Path) -> Option<&'static [u8]> {
-    if p == Path::new(OWN[0]) { return Some(ICON_FILE); } let f = letter(p)?; let n = f.metadata().ok()?.len() as usize; if n == 0 { return None; }
+    if p == Path::new(OWN[0]) { return Some(ICON_FILE); } let f = letter(p)?; let n = size(&f)?; if n == 0 { return None; }
     unsafe { let a = mmap(std::ptr::null_mut(), n, 1, 2, f.as_raw_fd(), 0); (a as isize != -1).then(|| std::slice::from_raw_parts(a as *const u8, n)) }
 }
+/// Cuánto mide, yendo al final: `metadata` en un Linux de antes de 2024 (glibc 2.38) usa una llamada que dentro de la caja de una web no se puede.
+fn size(mut f: &std::fs::File) -> Option<usize> { use std::io::Seek; Some(f.seek(std::io::SeekFrom::End(0)).ok()? as usize) }
 fn letter(p: &Path) -> Option<std::fs::File> { match nest::letter(p) { Some(f) => f, None => std::fs::File::open(p).ok() } }   // una web, desde su caja, se las pide al lanzador
 
 // ---------- memoria ----------
@@ -33,7 +35,7 @@ pub struct Sheet { pub(super) p: *mut u32, pub(super) n: usize }
 unsafe impl Send for Sheet {}
 impl Sheet {
     /// `code` es el descriptor con el que la conoce este proceso; `n`, cuántos píxeles.
-    pub fn open(code: u64, n: usize, write: bool) -> Option<Sheet> { if code == 0 || n == 0 { return None; } let f = given(code)?; if (f.metadata().ok()?.len() as usize) < n * 4 { return None; } let p = unsafe { mmap(std::ptr::null_mut(), n * 4, if write { 3 } else { 1 }, 1, f.as_raw_fd(), 0) }; (p as isize != -1).then_some(Sheet { p: p as *mut u32, n }) }
+    pub fn open(code: u64, n: usize, write: bool) -> Option<Sheet> { if code == 0 || n == 0 { return None; } let f = given(code)?; if size(&f)? < n * 4 { return None; } let p = unsafe { mmap(std::ptr::null_mut(), n * 4, if write { 3 } else { 1 }, 1, f.as_raw_fd(), 0) }; (p as isize != -1).then_some(Sheet { p: p as *mut u32, n }) }
     #[cfg(test)] pub fn pair(n: usize) -> (u64, u64) { use std::os::fd::IntoRawFd; let f = shared(n * 4).unwrap(); (f.try_clone().unwrap().into_raw_fd() as u64, f.into_raw_fd() as u64) }
 }
 impl Drop for Sheet { fn drop(&mut self) { unsafe { munmap(self.p as *mut c_void, self.n * 4); } } }

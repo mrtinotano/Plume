@@ -12,10 +12,12 @@ web https://es.wikipedia.org/wiki/Pluma
 espera 10
 desliza 200 600 200 200
 espera 3
+foto @/3a_wikipedia.png
+espera 10
 foto @/3_wikipedia.png
 espera 6
 web https://www.openstreetmap.org/
-espera 12
+espera 30
 foto @/4a_mapa.png
 desliza 300 400 200 300
 espera 4
