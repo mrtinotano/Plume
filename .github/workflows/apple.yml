@@ -28,13 +28,6 @@ jobs:
       - name: Bad certificates are refused
         if: always()
         run: cd apple && xcrun swiftc -parse-as-library -swift-version 5 -D LAB -import-objc-header plume.h Red.swift prueba/certificados.swift -o /tmp/certificados && /tmp/certificados && /tmp/certificados "$(python3 prueba/caja.py)"
-      - name: What the box needs
-        if: always()
-        run: |
-          cd apple; xcrun swiftc -parse-as-library -swift-version 5 prueba/politica.swift -o /tmp/politica; security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain | openssl x509 -outform der > /tmp/c.der; b="$(python3 prueba/caja.py)"
-          /tmp/politica fuera "(version 1)(allow default)" < /tmp/c.der; /tmp/politica caja "$b" < /tmp/c.der; /tmp/politica antes "$b" < /tmp/c.der
-          for m in "file-read*" "file-read-metadata" "file-read-data" "mach-lookup" "process-info*" "user-preference-read" "file-map-executable" "ipc-posix-shm*" "process-exec*" "process*" "system*" "mach*" "file*" "signal" "iokit*"; do /tmp/politica mas "$b(allow $m)" "$m" < /tmp/c.der; done
-          log show --last 2m --style compact --predicate 'eventMessage CONTAINS "politica" AND eventMessage CONTAINS "deny"' | sed 's/.*deny/deny/' | sort | uniq -c | sort -rn | head -40
   mac:
     runs-on: macos-26
     steps:

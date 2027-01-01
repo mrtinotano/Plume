@@ -214,7 +214,7 @@ impl App {
         self.split.seen = true; let mut wait = Some(Duration::ZERO);
         while !l.shut.get() {
             let mut m = l.next(wait);
-            while let Some((tab, g, x)) = m { let after = l.next(Some(Duration::ZERO)); if !(matches!(x, In::Move(_)) && matches!(after, Some((_, _, In::Move(_))))) { let _ = catch_unwind(AssertUnwindSafe(|| self.hear(&l, tab, g, x))); self.flush(&l); } m = after; }   // del ratón, solo dónde está ahora
+            while let Some((tab, g, x)) = m { let mut after = l.next(Some(Duration::ZERO)); if !skips((tab, &x), &mut after) { let _ = catch_unwind(AssertUnwindSafe(|| self.hear(&l, tab, g, x))); self.flush(&l); } m = after; }
             wait = catch_unwind(AssertUnwindSafe(|| self.run())).unwrap_or(None); self.report(&l); self.flush(&l); self.wishes(&l); self.grow(&l); self.draw(&l); self.flush(&l);
         }
     }
@@ -285,3 +285,13 @@ impl App {
 fn lasting(shelf: &str) -> bool { web(shelf) && !shelf.contains(' ') }
 /// Lo que hay debajo del botón derecho, como lo cuentan las extensiones. El texto de la web va siempre entre comillas.
 pub(super) fn spot_info(link: &Option<String>, img: &Option<String>, text: bool, sel: &str, url: &str) -> String { let mut o = String::new(); if !sel.is_empty() { o += &format!(",\"selectionText\":{}", quote(sel)); } if let Some(u) = link { o += &format!(",\"linkUrl\":{}", quote(u)); } if let Some(u) = img { o += &format!(",\"mediaType\":\"image\",\"srcUrl\":{}", quote(u)); } o + &format!(",\"pageUrl\":{},\"frameId\":0,\"editable\":{text}", quote(url)) }
+/// Del ratón y de los dedos, a una página que va con retraso solo se le dice dónde están ahora: si le llegaran todos los pasos juntos, creería que van rapidísimo. Lo que movía el que se salta pasa al siguiente.
+fn skips((tab, x): (u32, &In), after: &mut Option<(u32, u32, In)>) -> bool {
+    match (x, after) { (In::Move(_), Some((_, _, In::Move(_)))) => true, (In::Finger((b, _, _, d, m)), Some((t, _, In::Finger((b2, _, _, d2, m2))))) if tab == *t && b == b2 && b & 15 == hands::MOVE && (m.shift == m2.shift || *d == 0.) => { *d2 += d; true } _ => false }
+}
+#[cfg(test)] #[test] fn dedos_con_retraso() {
+    let side = Mods { shift: true, ..Default::default() }; let f = |how: u8, id: u8, d: f32, m: Mods| In::Finger((how | id << 4, 1, 2, d, m)); let none = Mods::default();
+    let go = |x: In, y: In| { let mut a = Some((7, 1, y)); let s = skips((7, &x), &mut a); (s, match a { Some((_, _, In::Finger((_, _, _, d, _)))) => d, _ => 0. }) };
+    assert_eq!(go(f(hands::MOVE, 0, 3., none), f(hands::MOVE, 0, 4., none)), (true, 7.)); assert_eq!(go(f(hands::MOVE, 0, 0., none), f(hands::MOVE, 0, 4., side)), (true, 4.)); assert!(go(In::Move((1, 1)), In::Move((2, 2))).0);
+    for (x, y) in [(f(hands::MOVE, 0, 3., none), f(hands::MOVE, 1, 4., none)), (f(hands::MOVE, 0, 3., none), f(hands::MOVE, 0, 4., side)), (f(hands::DOWN, 0, 0., none), f(hands::DOWN, 0, 0., none)), (f(hands::MOVE, 0, 3., none), f(hands::LIFT, 0, 0., none)), (f(hands::COAST, 0, 3., none), f(hands::COAST, 0, 3., none))] { assert!(!go(x, y).0); } assert!(!skips((1, &f(hands::MOVE, 0, 3., none)), &mut Some((2, 1, f(hands::MOVE, 0, 3., none)))) && !skips((1, &In::Move((1, 1))), &mut None));
+}

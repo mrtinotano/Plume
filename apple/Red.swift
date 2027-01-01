@@ -3,6 +3,9 @@ import Foundation
 import Network
 import Security
 
+/// Antes de encerrarse: la primera regla de un certificado necesita mirar cosas del sistema que luego ya no se ven, y las demás no.
+func preparaRed() { _ = SecPolicyCreateSSL(true, "plume" as CFString) }
+
 private let cola = DispatchQueue(label: "plume.red", attributes: .concurrent)
 
 final class Hilo {
