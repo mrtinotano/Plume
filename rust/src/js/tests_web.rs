@@ -10,7 +10,8 @@ use crate::util::{Id, NONE};
 use std::time::{Duration, Instant};
 
 pub type Slot = Option<Box<Page>>;
-pub fn load(html: &str) -> Slot { let mut p = Some(Box::new(Page::new("https://prueba.test/dir/pag.html?a=1#x", html.as_bytes().to_vec(), Env { s: 1., vw: 800., vh: 600., rem: 0., paper: false, cq: [0.; 2] }))); Page::boot(&mut p, vec![]); Page::js(&mut p, |v| v.d.live = true); p }
+pub fn load(html: &str) -> Slot { load_at("https://prueba.test/dir/pag.html?a=1#x", html) }
+pub fn load_at(url: &str, html: &str) -> Slot { let mut p = Some(Box::new(Page::new(url, html.as_bytes().to_vec(), Env { s: 1., vw: 800., vh: 600., rem: 0., paper: false, cq: [0.; 2] }))); Page::boot(&mut p, vec![]); Page::js(&mut p, |v| v.d.live = true); p }
 /// Hace andar la página hasta que no le quede nada que hacer (o pase el tiempo). Devuelve lo que ha pedido, resumido.
 fn drive(p: &mut Slot, net: &[(&str, &str)], ms: u64) -> String {
     let (t0, mut asked) = (Instant::now(), vec![]);

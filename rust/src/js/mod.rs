@@ -19,6 +19,7 @@ pub mod wasm;
 pub mod web;
 #[cfg(test)] pub mod tests;
 #[cfg(test)] pub mod tests_web;
+#[cfg(test)] mod tests_262;
 use crate::util::Map;
 use heap::*;
 use parse::Script;

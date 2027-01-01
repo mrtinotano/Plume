@@ -248,6 +248,8 @@ fn run_module(vm: &mut Vm, i: usize) {
     for (_, j) in vm.mods[i].to.clone() { let V::Obj(q) = vm.mods[j].done else { continue }; let Kind::Promise(x) = vm.h.k(q) else { continue }; let (st, v) = (x.state, x.v); if st == 2 { vm.reject(done, v); return; } if st == 0 && ((vm.mods[j].state == 4 && vm.mods[j].m.tla) || vm.mods[j].state == 5) { vm.mods[i].state = 5; let f = vm.data(|vm, _, _| { if let V::Num(i) = vm.slot(0) { vm.d.tasks.push_back(Task::Mod(i as usize)); } Ok(V::Undef) }, vec![V::from(i)]); vm.then(q, f, f, Cap::None); return; } }
     let m = &mut vm.mods[i]; m.state = 4; let Some(s) = m.s.clone() else { return }; let fid = m.id; let free = s.free(fid); let ups: Box<[C]> = free.iter().filter_map(|k| m.env.get(&k.0).copied()).collect(); let f = vm.program_fn(s, fid, ups); vm.cont = Cap::Prom(done); vm.start(f, V::Undef, &[]);
 }
+/// Para el examen: lee y ejecuta un módulo, y avisa de cómo ha ido.
+#[cfg(test)] pub fn examine(vm: &mut Vm, url: &str, src: Vec<u8>, ok: V, no: V) { let i = new_module(vm, url, false); parse_module(vm, i, src); let p = vm.new_promise(); vm.d.waits.push((i, p)); vm.then(p, ok, no, Cap::None); }
 impl Vm {
     /// `import()`.
     pub fn import(&mut self, spec: V, func: O) -> R {

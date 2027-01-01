@@ -1,0 +1,24 @@
+# How much of the web Plume understands, by the official tests. Runs when the message of the commit has [exam].
+name: Exam
+on:
+  push: { branches: [systems] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: exam, cancel-in-progress: true }
+env: { RUST: 1.101.0 }
+jobs:
+  javascript:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[exam]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: tc39/test262, path: test262 }
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - uses: actions/cache@v4
+        with: { path: rust/target, key: "exam-${{ github.sha }}", restore-keys: exam- }
+      - run: cd rust && cargo test --no-run
+      - run: python3 tools/exam.py test262 "$(ls -t rust/target/debug/deps/plume-* | grep -v '\.' | head -1)" failures.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: javascript, path: failures.txt }
