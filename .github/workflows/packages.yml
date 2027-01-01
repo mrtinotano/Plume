@@ -1,0 +1,42 @@
+# Builds what is published for Mac, iPhone and Linux, and tries it. The iPhone one is not signed: iOS will not run it until it is (see apple/build.py).
+name: Packages
+on:
+  push: { branches: [systems], tags: ["v*"] }
+permissions: { contents: read }
+concurrency: { group: packages, cancel-in-progress: true }
+env: { RUST: 1.101.0 }
+jobs:
+  apple:
+    if: startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[packages]')
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST && rustup target add x86_64-apple-darwin aarch64-apple-ios
+      - run: python3 apple/build.py mac & python3 apple/build.py ios; wait $!
+      - name: Open it from its disk image
+        run: |
+          mkdir -p out; hdiutil attach -quiet -nobrowse -mountpoint /tmp/disk apple/out/mac/Plume-*.dmg; cp -R /tmp/disk/Plume.app /tmp/; hdiutil detach -quiet /tmp/disk; codesign --verify --deep --strict --verbose=2 /tmp/Plume.app; lipo -archs /tmp/Plume.app/Contents/MacOS/Plume
+          /tmp/Plume.app/Contents/MacOS/Plume https://es.wikipedia.org/wiki/Pluma & p=$!; sleep 12; screencapture -x out/mac.png; ps -axo pid,rss,command | grep "[P]lume.app"; for i in $(pgrep -f Plume.app); do footprint $i 2>/dev/null | grep -m1 -i "footprint:"; done; kill $p
+          cp apple/out/mac/Plume-*.dmg apple/out/ios/Plume-*.ipa out/; ls -l out; cd out && shasum -a 256 *.dmg *.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: apple, path: out }
+  linux:
+    if: startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[packages]')
+    strategy: { matrix: { include: [{ on: ubuntu-22.04, name: x64 }, { on: ubuntu-22.04-arm, name: arm64 }] } }
+    runs-on: ${{ matrix.on }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST && cd rust && cargo build --release
+      - name: Pack it and open it
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml); mkdir -p out/Plume; cp rust/target/release/plume LICENSE NOTICE.md out/Plume/; tar -C out -czf out/Plume-$v-linux-${{ matrix.name }}.tar.gz Plume
+          ldd out/Plume/plume; objdump -T out/Plume/plume | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1; sudo apt-get install -y xvfb imagemagick > /dev/null
+          Xvfb :9 -screen 0 1280x900x24 & sleep 2; export DISPLAY=:9; out/Plume/plume https://es.wikipedia.org/wiki/Pluma & sleep 12; import -window root out/linux.png; ps -eo pid,rss,args | grep "[P]lume/plume"; pkill plume; rm -r out/Plume; ls -l out; sha256sum out/*.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: linux-${{ matrix.name }}, path: out }
+      - name: Tests, in four parts at once
+        run: |
+          cd rust; export NAV_LAB=1 NAV_MUDO=1 RUST_MIN_STACK=33554432; b=$(cargo test --no-run 2>&1 | grep -oE 'target/[^)]*' | tail -1); "$b" --list | sed -n 's/: test$//p' > all.txt; wc -l all.txt
+          for k in 0 1 2 3; do (awk "NR%4==$k" all.txt | xargs timeout 240 "$b" --exact --test-threads=1 > part$k.txt 2>&1; echo "end $?" >> part$k.txt) & done; wait
+          for k in 0 1 2 3; do grep -vE "\.\.\. ok$|^$|RUST_BACKTRACE" part$k.txt; done; ! grep -L "^end 0" part?.txt | grep .

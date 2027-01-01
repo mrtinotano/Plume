@@ -138,7 +138,7 @@ fn unpack(b: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     for _ in 0..n {
         if b.get(at..at + 4)? != b"PK\x01\x02" || le16(b, at + 8)? & 1 > 0 { return None; } let (how, sum, packed, full, long) = (le16(b, at + 10)?, le32(b, at + 16)?, le32(b, at + 20)?, le32(b, at + 24)?, le16(b, at + 28)?);
         let name = String::from_utf8_lossy(b.get(at + 46..at + 46 + long)?).into_owned(); let head = base.checked_add(le32(b, at + 42)?)?; at += 46 + long + le16(b, at + 30)? + le16(b, at + 32)?;
-        if name.ends_with('/') || !safe(&name) || name.contains('\\') || name.split('/').any(|p| p.is_empty() || p.starts_with('.')) || name.chars().any(char::is_control) { continue; }
+        if name.contains(['\\', ':']) || name.split('/').any(|p| p.is_empty() || p.starts_with('.')) || name.chars().any(char::is_control) { continue; }
         if b.get(head..head + 4)? != b"PK\x03\x04" { return None; } let from = head + 30 + le16(b, head + 26)? + le16(b, head + 28)?; let d = b.get(from..from.checked_add(packed)?)?;
         let d = match how { 0 => d.to_vec(), 8 => unzip(d, "deflate-raw", left.min(full))?, _ => return None }; if d.len() != full || crc(&d) as usize != sum { return None; } left = left.checked_sub(d.len())?; o.push((name, d));
     } Some(o)
@@ -152,11 +152,11 @@ impl Exts {
         let name = match name.strip_prefix("__MSG_").and_then(|s| s.strip_suffix("__")) { None => name.to_string(), Some(k) => match of(&format!("_locales/{}/messages.json", m.get("default_locale").str())) { Some(J::Obj(o)) => o.into_iter().find(|e| e.0.eq_ignore_ascii_case(k)).map(|e| e.1.get("message").str().to_string()), _ => None }.unwrap_or_else(|| file.rsplit_once('.').map_or(file, |f| f.0).into()) };
         let id = crate::save::tidy(&name.replace(['/', '.'], " ")); let (old, d) = (self.dir.join(&id), self.dir.join(".nueva")); let _ = std::fs::remove_dir_all(&d);
         let ok = all.iter().filter_map(|f| Some((f.0.strip_prefix(&root[..])?, &f.1))).all(|(p, b)| { let f = d.join(p); f.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok()) && std::fs::write(f, b).is_ok() }) && { let _ = std::fs::remove_dir_all(&old); std::fs::rename(&d, &old).is_ok() };
-        if !ok { let _ = std::fs::remove_dir_all(&d); return None; } *self = Exts::load(&self.dir.clone()); Some(name)
+        if !ok { let _ = std::fs::remove_dir_all(&d); return None; } *self = Exts::load(&self.dir); Some(name)
     }
     /// La quita, con lo que tenía guardado.
     pub fn remove(&mut self, id: &str) {
-        let Some(e) = self.list.iter().find(|e| e.id == id) else { return }; let _ = std::fs::remove_dir_all(&e.dir); let kept = format!("{id}."); if let Some(d) = self.passes().parent() { for f in std::fs::read_dir(d).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with(&kept) { crate::kept::write(&f.path(), None); } } } *self = Exts::load(&self.dir.clone());
+        let Some(e) = self.list.iter().find(|e| e.id == id) else { return }; let _ = std::fs::remove_dir_all(&e.dir); let kept = format!("{id}."); if let Some(d) = self.passes().parent() { for f in std::fs::read_dir(d).into_iter().flatten().flatten() { if f.file_name().to_string_lossy().starts_with(&kept) { crate::kept::write(&f.path(), None); } } } *self = Exts::load(&self.dir);
     }
     pub fn load(dir: &Path) -> Exts {
         let mut x = Exts { dir: dir.into(), ..Default::default() }; let f = x.passes(); if !f.exists() && x.dir.join("bloqueador").exists() { crate::kept::write(&f, Some(x.pass("bloqueador").as_bytes())); }   // la que viene con el navegador empieza encendida
@@ -201,7 +201,7 @@ impl Exts {
     }
     pub fn toggle(&mut self, id: &str) {
         let Some(e) = self.list.iter().find(|e| e.id == id) else { return }; let f = self.passes(); let mut l: Vec<String> = std::fs::read_to_string(&f).unwrap_or_default().lines().filter(|l| l.split_once(' ').is_none_or(|l| l.1 != id)).map(str::to_string).collect(); if !e.on { l.push(self.pass(id)); }
-        crate::kept::write(&f, Some(l.join("\n").as_bytes())); *self = Exts::load(&self.dir.clone());
+        crate::kept::write(&f, Some(l.join("\n").as_bytes())); *self = Exts::load(&self.dir);
     }
     pub fn blocked(&self, url: &str, u: &Url, page_host: &str, k: Kind) -> bool {
         if self.rules.is_empty() { return false; } let third = site(&u.host) != site(page_host); let inside = |v: &[String], h: &str| v.iter().any(|d| under(h, d)); let (mut best, mut block) = (0, false);
