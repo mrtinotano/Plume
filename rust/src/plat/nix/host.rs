@@ -57,6 +57,8 @@ impl Glass for View {
     fn copy(&mut self, t: &str, secret: bool) { super::ask(if secret { ask::SECRET } else { ask::COPY }, 0, t); } fn paste(&mut self) { super::ask(ask::PASTE, 0, ""); } fn full(&mut self, on: bool) { super::ask(ask::FULL, on as i32, ""); } fn tie(&mut self, on: bool) { super::ask(ask::TIE, on as i32, ""); } fn flash(&mut self) { super::ask(ask::FLASH, 0, ""); }
     fn keyboard(&mut self, k: Option<bool>) { super::ask(ask::KEYS, k.map_or(0, |s| 1 + s as i32), ""); } fn caret(&mut self, [x, y, w, h]: [i32; 4]) { super::ask(ask::CARET, 0, &format!("{x} {y} {w} {h}")); } fn leave(&mut self) { super::ask(ask::LEAVE, 0, ""); }
 }
+/// ¿Viene detrás otro igual, más al día? Si la ventana va con retraso, de los pasos de un dedo o del ratón solo importa dónde están ahora: dichos todos de golpe, parecería que van rapidísimo.
+fn late(e: &Ev, next: Option<&Ev>) -> bool { match (e, next) { (Ev::Move(..), Some(Ev::Move(..))) => true, (Ev::Touch(1, a, ..), Some(Ev::Touch(1, b, ..))) => a == b, _ => false } }
 /// Arranca el navegador en su hilo, aparte del que atiende a la persona, y vuelve.
 pub fn start(dir: PathBuf, touch: bool, private: bool, open: Option<String>) -> bool { let (tx, rx) = channel(); *EVS.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx); std::thread::Builder::new().name("plume".into()).stack_size(16 << 20).spawn(move || live(dir, touch, private, open, rx)).is_ok() }
 fn live(dir: PathBuf, touch: bool, private: bool, open: Option<String>, rx: Receiver<Ev>) -> Option<()> {
@@ -64,6 +66,6 @@ fn live(dir: PathBuf, touch: bool, private: bool, open: Option<String>, rx: Rece
     std::thread::Builder::new().stack_size(1 << 20).spawn(move || nest::attend(&at, a, loan)).ok()?; let mut hand = nest::Hand::new(b)?; crate::kept::by(hand.scribe(&dir)); *crate::net::LENDER.lock().unwrap() = Some(hand.lender()); crate::paint::keep_index(&dir);
     let mut app = App::new(&dir, false); if private { app.go_private(); } app.split_by(Box::new(hand)); let first = loop { match rx.recv().ok()? { Ev::Size(w, h, d) if w > 0 && h > 0 => break Ev::Size(w, h, d), _ => {} } };
     let mut d = Desk::new(app, Box::new(View::default()), touch); d.on(first); d.act(|a| a.begin(open.as_deref())); let mut next = d.run(); d.act(App::warm);
-    while !d.gone { let on = super::wait(&[ring], next); while let Ok(e) = rx.try_recv() { d.on(e); if d.gone { break; } } if on[0] && super::rung(&bell) { d.on(Ev::Net); } next = d.run().map(|t| t.min(Duration::from_secs(3600))); }
+    while !d.gone { let on = super::wait(&[ring], next); let mut m = rx.try_recv().ok(); while let Some(e) = m { m = rx.try_recv().ok(); if !late(&e, m.as_ref()) { d.on(e); if d.gone { break; } } } if on[0] && super::rung(&bell) { d.on(Ev::Net); } next = d.run().map(|t| t.min(Duration::from_secs(3600))); }
     d.act(App::bye); super::ask(ask::QUIT, 0, ""); Some(())
 }
