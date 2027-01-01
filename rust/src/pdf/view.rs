@@ -144,7 +144,7 @@ impl View {
         while let Some(n) = self.late.pop_front().or_else(|| self.rx.try_recv().ok()) { match n {
             News::Open(l, title) => {
                 self.busy = None; if !title.is_empty() { p.title = title; } self.widest = l.iter().fold(1., |a, s| s[0].max(a)); let s: String = l.iter().map(|s| format!("<div class=h style=\"width:{:.2}em;height:{:.2}em\"></div>", s[0], s[1])).collect(); let ids = self.fill(p, self.doc, &s);
-                self.fill(p, self.all_, &format!("de {}", l.len())); self.style(p, self.bar, ""); self.l = ids.into_iter().zip(l).map(|(n, size)| Leaf { n, size, art: None, at: (0, 0), text: None, hits: 0 }).collect(); o.open = true;
+                self.fill(p, self.all_, &format!("/ {}", l.len())); self.style(p, self.bar, ""); self.l = ids.into_iter().zip(l).map(|(n, size)| Leaf { n, size, art: None, at: (0, 0), text: None, hits: 0 }).collect(); o.open = true;
             }
             News::Shut(b) => {
                 self.busy = None; self.locked = b == Bad::Locked; let again = p.dom.text_of(self.doc).len() > 1; self.fill(p, self.doc, &crate::say::page(match b { Bad::Locked if again => "<form class=m>Esa contraseña no es. Prueba otra vez.<br><br><input id=k type=password> <button name=abrir>Abrir</button></form>", Bad::Locked => "<form class=m>Este PDF está protegido con una contraseña.<br><br><input id=k type=password> <button name=abrir>Abrir</button></form>", Bad::Strange => "<div class=m>Este PDF está cifrado de una forma que el navegador no conoce. Puedes guardarlo y abrirlo con otro programa.</div>", Bad::Broken => "<div class=m>Este archivo está dañado, o no es un PDF, y no se puede leer.</div>" }.into())); o.paint = true;

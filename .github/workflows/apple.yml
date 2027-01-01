@@ -25,6 +25,9 @@ jobs:
           xcrun swiftc $f -sdk "$mac" -target arm64-apple-macosx12.0 Red.swift nido.swift || e=1
           xcrun swiftc $f -sdk "$sim" -target arm64-apple-ios17.0-simulator Comun.swift Red.swift iOS.swift || e=1
           exit $e
+      - name: Bad certificates are refused
+        if: always()
+        run: cd apple && xcrun swiftc -parse-as-library -swift-version 5 -D LAB -import-objc-header plume.h Red.swift prueba/certificados.swift -o /tmp/certificados && /tmp/certificados
   mac:
     runs-on: macos-26
     steps:

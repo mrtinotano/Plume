@@ -31,6 +31,7 @@ pub fn mark(c: char) -> bool { matches!(c as u32, 0x300..=0x36F | 0x483..=0x489 
 pub fn shape(f: &Face, s: &str) -> Vec<G> {
     let (tag, old, kind) = script(s.chars().map(|c| c as u32).find(|&c| c > 0x2FF && !mark(char::from_u32(c).unwrap_or(' ')) && c != 0x200C && c != 0x200D).unwrap_or(0)); let back = s.chars().any(rtl);
     let mut v: Vec<G> = Vec::with_capacity(s.len()); for c in s.chars() { for c in split(c).into_iter().filter(|&c| c != 0 && !(0xFE00..0xFE10).contains(&c)) { v.push(G { g: char::from_u32(c).map_or(0, |c| f.gid(c)), c, mask: ALL, ..Default::default() }); } }
+    if f.gsub == 0 && f.morx != 0 { apple(&f.b, f.morx, back, &mut v); }
     let tags = [tag, old, b"DFLT", b"latn"]; let sub = Ot::new(f, f.gsub, false, &tags); let run = |v: &mut Vec<G>, l: &[&[(Tag, u32)]]| for s in l { sub.stage(v, s); }; let all = |l: &[Tag]| l.iter().map(|&t| (t, ALL)).collect::<Vec<_>>();
     match kind {
         Kind::Arab => { join(&mut v); run(&mut v, &[&all(&[b"ccmp", b"locl"]), &[(b"isol", ISOL)], &[(b"fina", FINA)], &[(b"medi", MEDI)], &[(b"init", INIT)], &all(&[b"rlig"]), &all(&[b"calt"]), &all(&[b"liga", b"clig", b"mset"])]); }
@@ -123,6 +124,47 @@ pub fn names(f: &Face) -> bool {
     (0..200).any(|n| { let (l, ..) = o.look(n); l != 0 && (0..b2(b, l + 4).min(20)).any(|i| { let s = l + b2(b, l + 6 + i * 2); let s = match b2(b, l) { 4 => s, 7 if b2(b, s + 2) == 4 => s + b4(b, s + 4), _ => return false }; (0..b2(b, s + 4).min(60)).any(|j| { let s = s + b2(b, s + 6 + j * 2); (0..b2(b, s).min(30)).any(|k| b2(b, s + b2(b, s + 2 + k * 2) + 2) >= 6) }) }) })
 }
 
+// ---------- las tablas de Apple ----------
+const GONE: u16 = 0xFFFF;
+/// Lo que dice de un signo una de sus listas, en cualquiera de los formatos.
+fn value(b: &[u8], o: usize, g: u16) -> Option<usize> {
+    let g = g as usize; let (size, n) = (b2(b, o + 2), b2(b, o + 4)); let r = |i: usize| o + 12 + i * size; let find = || seek(n, g, |i| b2(b, r(i)));
+    match b2(b, o) {
+        0 => Some(b2(b, o + 2 + g * 2)), 6 => find().filter(|&i| b2(b, r(i)) == g).map(|i| b2(b, r(i) + 2)), 8 => g.checked_sub(size).filter(|&k| k < n).map(|k| b2(b, o + 6 + k * 2)),
+        f @ (2 | 4) => find().filter(|&i| b2(b, r(i) + 2) <= g).map(|i| { let x = b2(b, r(i) + 4); if f == 2 { x } else { b2(b, o + x + (g - b2(b, r(i) + 2)) * 2) } }), _ => None,
+    }
+}
+/// La tabla `morx`, que llevan los archivos de Apple en vez de GSUB: cambiar un signo por otro, según los de al lado o no, y unir varios. Así salen las banderas y las familias de sus emojis.
+/// límite: ni mueve signos de sitio ni mete nuevos (los tipos 0 y 5), que son cosa de sus letras antiguas de la India.
+fn apple(b: &[u8], t: usize, back: bool, v: &mut Vec<G>) {
+    let (mut c, mut fuel) = (t + 8, v.len() * 200 + 20_000);
+    for _ in 0..b4(b, t + 4).min(100) {
+        let mut s = c + 16 + b4(b, c + 8) * 12;
+        for _ in 0..b4(b, c + 12).min(500) {
+            let (len, how) = (b4(b, s), b4(b, s + 4)); if len < 12 { break; } let turn = (how >> 30 & 1 != 0) != (back && how >> 28 & 1 == 0);
+            if b4(b, c) & b4(b, s + 8) != 0 && (how >> 31 == 0 || how >> 29 & 1 != 0) { if turn { v.reverse(); } walk(b, s + 12, how & 0xFF, v, &mut fuel); if turn { v.reverse(); } } s += len;
+        }
+        let len = b4(b, c + 4); if len < 16 { break; } c += len;
+    } v.retain(|g| g.g != GONE);
+}
+/// Recorre los signos con una de sus máquinas de estados: cada signo es de una clase, y el estado y la clase dicen qué hacer y cuál es el estado siguiente.
+fn walk(b: &[u8], o: usize, ty: usize, v: &mut [G], fuel: &mut usize) {
+    if ty == 4 { for g in v.iter_mut().filter(|g| g.g != GONE) { if let Some(n) = value(b, o, g.g) { g.g = n as u16; } } } if ty != 1 && ty != 2 || v.is_empty() { return; }
+    let at = |k: usize| o + b4(b, o + k * 4); let wide = b4(b, o); let (mut st, mut i, mut mark, mut held) = (0, 0, None, vec![]);
+    while *fuel > 0 {
+        *fuel -= 1; let k = match v.get(i) { None => 0, Some(g) if g.g == GONE => 2, Some(g) => value(b, at(1), g.g).filter(|&k| k < wide).unwrap_or(1) };
+        let e = at(3) + b2(b, at(2) + (st * wide + k) * 2) * if ty == 1 { 8 } else { 6 }; let fl = b2(b, e + 2);
+        if ty == 1 {
+            if i < v.len() || mark.is_some() { for (x, p) in [(b2(b, e + 4), mark.unwrap_or(0)), (b2(b, e + 6), i.min(v.len() - 1))] { if x != 0xFFFF && let Some(n) = value(b, at(4) + b4(b, at(4) + x * 4), v[p].g) { v[p].g = n as u16; } } } if fl & 0x8000 != 0 { mark = Some(i.min(v.len() - 1)); }
+        } else {
+            if fl & 0x8000 != 0 && held.last() != Some(&i) { held.push(i); }
+            // de la última a la primera: entre todas dicen qué dibujo sale, que se queda en el sitio de la primera
+            if fl & 0x2000 != 0 && i < v.len() { let (mut a, mut n) = (b2(b, e + 4), 0); let mut top = held.len(); while top > 0 { top -= 1; let p = held[top]; let act = b4(b, at(4) + a * 4) as u32; n += usize::try_from(at(5) as i64 + (v[p].g as i64 + ((act << 2) as i32 >> 2) as i64) * 2).map_or(0, |q| b2(b, q)); if act >> 30 != 0 { v[p].g = b2(b, at(6) + n * 2) as u16; for &x in &held[top + 1..] { v[x].g = GONE; } held.truncate(top + 1); } if act >> 31 != 0 { break; } if top == 0 { held.clear(); } a += 1; } }
+        }
+        if i >= v.len() { return; } st = b2(b, e); if fl & 0x4000 == 0 { i += 1; }
+    }
+}
+
 // ---------- las tablas ----------
 struct Ot<'a> { f: &'a Face, b: &'a [u8], t: usize, pos: bool, lang: usize }
 impl<'a> Ot<'a> {
@@ -200,4 +242,14 @@ impl<'a> Ot<'a> {
             } _ => None,
         }
     }
+}
+
+/// Una tabla `morx` hecha a mano: la D pasa a ser una A; la B detrás de una C, una X; y A B y A B C se unen en uno. Lleva además un cambio apagado.
+#[cfg(test)] #[test] fn letras_morx() {
+    let h = "0002000000000001000000010000014e00000000000000040000001400000004000000020008000100010007000000140000000400000001000800060001000100000072000000010000000100000006000000140000001e000000420000005a0008000200020005000400000000000000000001000000000000000000000001000000000000000000000001000200000000ffffffff00020000ffffffff00000000ffff0000000000040008000200010007000000a40000000200000001000000070000001c000000280000006000000080000000900000009400080001000300040005000600000000000000000001000000000000000000000000000100000000000000000002000000010003000000000000000000000001000000040000000000000002800000000002000000000003a00000020000a000000000003ffffffefffffffc3ffffffeffffffff0000000100040005";
+    let b: Vec<u8> = (0..h.len() / 2).map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).unwrap()).collect(); let (a, bb, c, ab, abc, d, x) = (1, 2, 3, 4, 5, 6, 7);
+    let see = |b: &[u8], l: &[u16]| { let mut v: Vec<G> = l.iter().map(|&g| G { g, ..Default::default() }).collect(); apple(b, 0, false, &mut v); v.iter().map(|g| g.g).collect::<Vec<_>>() };
+    for (l, r) in [(vec![a], vec![a]), (vec![a, bb], vec![ab]), (vec![d, bb, c, a, bb], vec![abc, ab]), (vec![a, c, bb], vec![a, c, x]), (vec![c, a, bb, a], vec![c, ab, a]), (vec![], vec![])] { assert_eq!(see(&b, &l), r, "{l:?}"); }
+    // rota por cualquier sitio, ni se cuelga ni se sale
+    for i in 0..b.len() { for n in [0, 0x7F, 0xFF] { let mut b = b.clone(); b[i] = n; see(&b, &[a, bb, c, d, 9]); } see(&b[..i], &[a, bb, c]); }
 }

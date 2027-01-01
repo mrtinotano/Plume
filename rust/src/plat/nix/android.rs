@@ -18,6 +18,8 @@ pub const INSIDE: bool = true;
 /** cada web, en un proceso suyo */ pub const ALONE: bool = false;
 unsafe extern "C" { fn mallopt(k: c_int, v: c_int) -> c_int; }
 pub fn trim() { unsafe { mallopt(-101, 0); } }
+/// Que lo que se suelta espere un segundo antes de volver al sistema: si no, cada imagen de una animación pide su memoria de nuevo.
+fn hold() { unsafe { mallopt(-100, 1); } }
 pub(super) fn tls_ready() {} pub(super) fn sound_ready() {}
 /// Dónde ha dejado Android los programas de la aplicación.
 static LIBS: OnceLock<PathBuf> = OnceLock::new();
@@ -56,7 +58,7 @@ unsafe fn given(e: Env, o: Obj) -> Vec<u8> { if o.is_null() { return vec![]; } u
 fn path(b: Vec<u8>) -> PathBuf { String::from_utf8_lossy(&b).into_owned().into() }
 /// Java abre la ventana: dónde guardar, dónde están los programas, en qué idioma habla la persona y qué quiere ver. Una sola vez en cada proceso.
 #[unsafe(no_mangle)] extern "system" fn Java_io_github_mrtinotano_plume_Nexo_empieza(e: Env, class: Obj, dir: Obj, libs: Obj, tongue: Obj, open: Obj, private: u8) {
-    unsafe {
+    hold(); unsafe {
         let mut vm = std::ptr::null_mut(); let f: extern "C" fn(Env, *mut *mut *const [*const c_void; 8]) -> i32 = std::mem::transmute((**e)[219]); f(e, &mut vm); VM.store(vm, Relaxed); let keep: extern "C" fn(Env, Obj) -> Obj = std::mem::transmute((**e)[21]); let find: extern "C" fn(Env, Obj, *const c_char, *const c_char) -> Obj = std::mem::transmute((**e)[113]); let m = |n: &std::ffi::CStr, t: &std::ffi::CStr| find(e, class, n.as_ptr(), t.as_ptr());
         let _ = CALLS.set(Calls { class: keep(e, class), ask: m(c"haz", c"(II[B)I"), open: m(c"abre", c"([BI[BI)I"), read: m(c"lee", c"(I[BI)I"), write: m(c"escribe", c"(I[B)I"), cut: m(c"corta", c"(I)I"), main: m(c"predeterminado", c"()I") });
         if !lent::LAB { std::panic::set_hook(Box::new(|_| {})); } else { std::panic::set_hook(Box::new(|i| log(&i.to_string()))); }
@@ -68,7 +70,7 @@ fn path(b: Vec<u8>) -> PathBuf { String::from_utf8_lossy(&b).into_owned().into()
 fn log(s: &str) { #[link(name = "log")] unsafe extern "C" { fn __android_log_write(p: c_int, tag: *const c_char, s: *const c_char) -> c_int; } if let Ok(s) = std::ffi::CString::new(s.replace('\0', " ")) { unsafe { __android_log_write(5, c"plume".as_ptr(), s.as_ptr()); } } }
 /// Lo que hace cada proceso que no es la ventana. Lo llama `nido.rs`, que es el programa que arranca el lanzador.
 #[unsafe(no_mangle)] extern "C" fn plume_nido(n: c_int, v: *const *const c_char) -> c_int {
-    let args: Vec<String> = (0..n as usize).map(|i| unsafe { std::ffi::CStr::from_ptr(*v.add(i)) }.to_string_lossy().into_owned()).collect(); if !lent::LAB { std::panic::set_hook(Box::new(|_| {})); } else { std::panic::set_hook(Box::new(|i| log(&i.to_string()))); } if let Ok(l) = std::env::var("NAV_IDIOMA") { crate::say::set(&l); } nest::role(&args); 0
+    hold(); let args: Vec<String> = (0..n as usize).map(|i| unsafe { std::ffi::CStr::from_ptr(*v.add(i)) }.to_string_lossy().into_owned()).collect(); if !lent::LAB { std::panic::set_hook(Box::new(|_| {})); } else { std::panic::set_hook(Box::new(|i| log(&i.to_string()))); } if let Ok(l) = std::env::var("NAV_IDIOMA") { crate::say::set(&l); } nest::role(&args); 0
 }
 pub fn main() {}
 
