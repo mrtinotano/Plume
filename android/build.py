@@ -30,13 +30,13 @@ def native(abi):
     lib = OUT / 'lib' / abi; lib.mkdir(parents=True, exist_ok=True); t = ABIS[abi]; env = dict(os.environ, CARGO_PKG_VERSION=version)
     link = ['-C', f'linker={clang}', '-C', f'link-arg=--target={t}{API}', '-C', 'link-arg=-Wl,-z,max-page-size=16384']
     how = ['-C', 'opt-level=2', '-C', 'codegen-units=64', '-C', f'incremental={OUT / "inc" / abi}', '-C', 'strip=symbols'] if debug else ['-C', 'opt-level=3', '-C', 'lto=fat', '-C', 'codegen-units=1', '-C', 'strip=symbols']
-    run('rustc', '--edition', '2024', '--crate-name', 'plume', '--crate-type', 'cdylib', '--target', t, *how, *link, '-C', 'link-arg=-Wl,-soname,libplume.so', '-A', 'dead_code', '-o', lib / 'libplume.so', ROOT / 'rust/src/main.rs', env=env)
+    run('rustc', '--edition', '2024', '--crate-name', 'plume', '--crate-type', 'cdylib', '--target', t, *how, *link, '--remap-path-prefix', f'{ROOT}=.', '-C', 'link-arg=-Wl,-soname,libplume.so', '-A', 'dead_code', '-o', lib / 'libplume.so', ROOT / 'rust/src/main.rs', env=env)
     run('rustc', '--edition', '2024', '--crate-name', 'nido', '--target', t, '-C', 'panic=abort', '-C', 'opt-level=s', '-C', 'strip=symbols', *link, '-L', lib, '-l', 'dylib=plume', '-C', 'link-arg=-lc', '-C', 'link-arg=-Wl,-rpath,$ORIGIN', '-o', lib / 'libnido.so', HERE / 'nido.rs')
 
 
 def pack(proto):
     z = OUT / 'res.zip'; base = OUT / ('base.pb.apk' if proto else 'base.apk'); run(tool('aapt2', '.exe'), 'compile', '--dir', HERE / 'res', '-o', z)
-    run(tool('aapt2', '.exe'), 'link', *(['--proto-format'] if proto else []), '-I', jar, '--manifest', HERE / 'AndroidManifest.xml', '--version-code', code, '--version-name', version, *(['--debug-mode'] if debug else []), '--auto-add-overlay', '-o', base, z); return base
+    run(tool('aapt2', '.exe'), 'link', *(['--proto-format', '--exclude-sources'] if proto else []), '-I', jar, '--manifest', HERE / 'AndroidManifest.xml', '--version-code', code, '--version-name', version, *(['--debug-mode'] if debug else []), '--auto-add-overlay', '-o', base, z); return base
 
 
 def main():

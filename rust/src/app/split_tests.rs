@@ -225,6 +225,12 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     a.mouse_move(60, 50); a.wheel(-60., Mods::default()); until(&mut a, "la rueda", |a| a.tabs[0].title.starts_with('y')); tap(&mut a, 400, 300); assert_eq!(a.split.kids.focus, 0);
 }
 
+/// El puntero cambia aunque el ratón no se mueva: la página se desplaza debajo de él, o llegó cuando ella aún se estaba colocando.
+#[test] fn puntero_quieto() {
+    let mut a = app("puntero_quieto", Some(Box::new(Good::default()))); land(&mut a, "https://uno.example/", false, "<!doctype html><title>U</title><style>body{margin:0}p,a{display:block;margin:0;height:300px}a{height:3000px;background:#0f0}</style><p></p><a href=/x></a>");
+    titled(&mut a, "U"); color(&mut a, 50, 400, 0x00FF00); a.mouse_move(50, 50); for _ in 0..60 { step(&mut a); } assert_eq!(a.cursor, Cursor::Arrow); a.wheel(-300., Mods::default()); color(&mut a, 50, 50, 0x00FF00); until(&mut a, "la mano", |a| a.cursor == Cursor::Hand);
+}
+
 /// Una web que no quiere estar dentro de otra no se enseña; y lo que se prohíbe al marco, prohibido queda.
 #[test] fn marco_con_permisos() {
     let page = |t: &str, s: &str| format!("<!doctype html><title>{t}</title><style>body{{margin:0}}iframe{{display:block;border:0}}</style>{s}<script>onmessage=e=>document.title=e.origin+' '+e.data</script>"); let green = "<!doctype html><style>body{margin:0;background:#0f0}</style><script>parent.postMessage(origin+[document.cookie].length+navigator.cookieEnabled,'*')</script>"; let mut a = app("marco_permisos", Some(Box::new(Good::default()))); let url = "https://dos.example/x";

@@ -817,7 +817,7 @@ impl App {
             self.paint_hint(&mut c, y, n); self.paint_bar_tip(&mut c, y, n); self.paint_pick(&mut c, y, n); self.paint_pop(&mut c, y, n); self.paint_cards(&mut c, y, n); self.paint_find(&mut c, y, n); self.paint_offer(&mut c, y, n); self.paint_talk(&mut c, y, n); self.paint_tips(&mut c, y, n); self.paint_full(&mut c, y, n); blit(&c, y, n); y += n;
         } c.h = SH; self.painted();
         self.in_pop(|a| { a.want_images(); if let Some(p) = &mut a.t().page { p.fresh = false; } }); if self.strip.is_none() { self.strip = Some(c); } if ok { self.want_images(); let much = crate::page::PIXELS.load(std::sync::atomic::Ordering::Relaxed) > crate::page::PIXELS_MAX / 3; if let Some(p) = &mut self.t().page { p.fresh &= on[0] > 0 || on[1] < h; if much { p.im.shed(); } } self.js_all(self.cur, web::looked); }
-        if let Some((x, y)) = self.late.take() { self.mouse_move(x, y); } self.paint_at = Instant::now() + (t0.elapsed() * 3).max(Duration::from_millis(12));   // los cambios de un script no ocupan más de una cuarta parte del tiempo en pintar
+        if let Some((x, y)) = self.late.take() { let c = self.mouse_move(x, y); self.cmd(Cmd::Shape(c)); } self.paint_at = Instant::now() + (t0.elapsed() * 3).max(Duration::from_millis(12));   // los cambios de un script no ocupan más de una cuarta parte del tiempo en pintar
     }
 
     /// navegador --shot <url> <salida.bmp> [ancho] [alto] [desplazamiento]: captura sin ventana, para pruebas.
