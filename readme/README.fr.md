@@ -61,7 +61,9 @@
 - **Android** (11 ou ultérieur) : ouvrez le fichier [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) sur le téléphone et autorisez son installation.
 - **iPhone et iPad** (iOS 17 ou ultérieur) : il n'est pas sur l'App Store. Le fichier [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) n'est pas signé, et il faut un compte développeur Apple pour le signer et le mettre sur vos propres appareils.
 
-Dans les réglages, vous pouvez en faire votre navigateur par défaut, sauf sur iPhone et iPad. Les programmes ne sont pas signés numériquement : le système peut vous avertir ou les bloquer la première fois ; sur Mac, autorisez-le dans Réglages Système › Confidentialité et sécurité. Téléchargez-les uniquement depuis ce dépôt : chaque version indique le SHA-256 de ses fichiers pour que vous puissiez les vérifier.
+Plume vous prévient quand il y a une nouvelle version : dites oui et il la télécharge, vérifie son authenticité et l'installe, en gardant vos onglets, mots de passe et réglages. Sur iPhone et iPad, il prévient seulement. Pour le savoir, il interroge GitHub une fois par jour ; vous pouvez le désactiver dans les réglages.
+
+Dans les réglages, vous pouvez en faire votre navigateur par défaut, sauf sur iPhone et iPad. L'app pour Mac est signée et notarisée par Apple. Sous Windows et Android, le système peut vous avertir la première fois. Téléchargez Plume uniquement depuis ce dépôt : chaque version indique le SHA-256 de ses fichiers pour que vous puissiez les vérifier.
 
 ## En chiffres
 | | |

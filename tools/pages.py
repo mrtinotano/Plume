@@ -89,6 +89,8 @@ def readme(i):
 ## {t("h_inst")}
 {chr(10).join("- " + re.sub("</?b>", "**", re.sub("</?code>", "`", re.sub(FILE, r"[`\1`](%s)" % REL, T["i%d" % n][i]))) for n in range(1, 6))}
 
+{t("i_up")}
+
 {t("i6")} {t("i_note")}
 
 ## {t("h_num")}
@@ -179,7 +181,7 @@ def site(i, logo):
 <div class="go"><a class="btn" href="{REL}">{t("dl")}</a><a href="{REPO}">GitHub</a><a href="{KOFI}">{t("donate")}</a></div></div>
 <img class="shot" src="{up}img/{code}.png" width="1076" height="637" alt="{a("shot")}">
 <section><h2>{t("h_feat")}</h2><div class="feats">{feats}</div></section>
-<section class="split"><div><h2>{t("h_inst")}</h2><ul>{how}</ul><p class="soft">{t("i6")} {t("i_note")}</p></div>
+<section class="split"><div><h2>{t("h_inst")}</h2><ul>{how}</ul><p class="soft">{t("i_up")}</p><p class="soft">{t("i6")} {t("i_note")}</p></div>
 <div><h2>{t("h_num")}</h2><table>{nums}</table><p class="soft">{t("n_note")}</p></div></section>
 <section class="split"><div><h2>{t("h_lim")}</h2><ul>{lims}</ul><p><a href="{ISS}">{t("report")}</a></p></div>
 <div><h2>{t("h_sup")}</h2><p>{t("sup").replace("<a>", '<a href="%s">' % KOFI)}</p></div></section>

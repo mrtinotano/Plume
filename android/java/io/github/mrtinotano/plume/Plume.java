@@ -171,7 +171,7 @@ public class Plume extends Activity implements SurfaceHolder.Callback {
                     s.commit(PendingIntent.getBroadcast(this, 0, new Intent(this, Pone.class), PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
                 }
                 avisa(21, n, 0, 0, 0, "");
-            } catch (IOException | RuntimeException e) { avisa(21, n, 0, 0, 0, "mal"); }
+            } catch (IOException | RuntimeException e) { android.util.Log.w("Plume", e); avisa(21, n, 0, 0, 0, "mal"); }
         }).start();
     }
     /** Lo que contesta Android: que falta que la persona diga que sí. Cómo ha ido lo enseña él. */

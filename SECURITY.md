@@ -9,8 +9,12 @@ Only the latest release is supported: a fix goes into the next one.
 ## Getting Plume
 - The only official download is this repository's [Releases](https://github.com/mrtinotano/Plume/releases/latest) page.
   A copy from anywhere else cannot be told from the real one.
-- The programs are not digitally signed. Each release lists the SHA-256 of its files; to check yours, `Get-FileHash Plume.zip` on Windows,
-  `shasum -a 256` on a Mac and `sha256sum` on Linux.
+- The Mac app is signed and notarized by Apple, and the Android one is always signed with the same key. The Windows and Linux programs have no certificate that the
+  system knows. Each release lists the SHA-256 of its files; to check yours, `Get-FileHash Plume.zip` on Windows, `shasum -a 256` on a Mac and `sha256sum` on Linux.
+- **Updates.** Once a day, and when you ask in Settings, Plume downloads from the latest release a short text with its version and the SHA-256 of its files.
+  GitHub gets what any request tells: your IP address and that it is Plume, without cookies. You can turn it off in Settings.
+  The text is signed with a key that is not on GitHub, and Plume only takes a file that is in it, whole and newer than itself. On a computer,
+  the launcher checks it again before replacing the program; on Android the system installs it and asks you. A copy from a store is updated by the store.
 
 ## How it is built
 Everywhere:

@@ -370,18 +370,30 @@ Nas configurações você pode torná-lo seu navegador padrão, exceto no iPhone
 설정에서 기본 브라우저로 지정할 수 있습니다(iPhone과 iPad 제외).
 可以在设置中把它设为默认浏览器（iPhone 和 iPad 除外）。
 可以在設定中把它設為預設瀏覽器（iPhone 和 iPad 除外）。
+# i_up
+Plume tells you when there is a new version: say yes and it downloads it, checks that it is genuine and installs it, keeping your tabs, passwords and settings. On iPhone and iPad it only tells you. To know, it asks GitHub once a day; you can turn that off in Settings.
+Plume te avisa cuando hay una versión nueva: di que sí y la descarga, comprueba que es auténtica y la instala, sin tocar tus pestañas, contraseñas ni ajustes. En iPhone y iPad solo avisa. Para saberlo pregunta a GitHub una vez al día; puedes quitarlo en Ajustes.
+Plume vous prévient quand il y a une nouvelle version : dites oui et il la télécharge, vérifie son authenticité et l'installe, en gardant vos onglets, mots de passe et réglages. Sur iPhone et iPad, il prévient seulement. Pour le savoir, il interroge GitHub une fois par jour ; vous pouvez le désactiver dans les réglages.
+Plume sagt dir, wenn es eine neue Version gibt: Sag ja, und er lädt sie, prüft ihre Echtheit und installiert sie; Tabs, Passwörter und Einstellungen bleiben. Auf iPhone und iPad sagt er nur Bescheid. Dafür fragt er einmal am Tag bei GitHub nach; in den Einstellungen kannst du das abschalten.
+Plume ti avvisa quando c'è una nuova versione: di' di sì e la scarica, verifica che sia autentica e la installa, mantenendo schede, password e impostazioni. Su iPhone e iPad avvisa soltanto. Per saperlo chiede a GitHub una volta al giorno; puoi disattivarlo nelle impostazioni.
+O Plume avisa quando há uma nova versão: diga que sim e ele a baixa, confere se é autêntica e a instala, mantendo suas guias, senhas e ajustes. No iPhone e no iPad ele só avisa. Para saber, pergunta ao GitHub uma vez por dia; você pode desativar isso nas configurações.
+Plume сообщает о новой версии: согласитесь, и он загрузит её, проверит подлинность и установит, сохранив вкладки, пароли и настройки. На iPhone и iPad он только сообщает. Для этого он раз в день обращается к GitHub; это можно отключить в настройках.
+新しいバージョンが出ると Plume が知らせます。承諾すると、ダウンロードして本物であることを確認し、タブやパスワード、設定を残したままインストールします。iPhone と iPad ではお知らせだけです。確認のため 1 日に 1 回 GitHub に問い合わせますが、設定でオフにできます。
+새 버전이 나오면 Plume이 알려 줍니다. 승낙하면 내려받아 진짜인지 확인하고 설치하며, 탭과 비밀번호, 설정은 그대로 둡니다. iPhone과 iPad에서는 알려 주기만 합니다. 이를 위해 하루에 한 번 GitHub에 확인하며, 설정에서 끌 수 있습니다.
+有新版本时 Plume 会告诉你：点同意，它就会下载、验证真伪并安装，标签页、密码和设置都会保留。在 iPhone 和 iPad 上只会通知。为此它每天向 GitHub 查询一次，可以在设置中关闭。
+有新版本時 Plume 會告訴你：按同意，它就會下載、驗證真偽並安裝，分頁、密碼和設定都會保留。在 iPhone 和 iPad 上只會通知。為此它每天向 GitHub 查詢一次，可以在設定中關閉。
 # i_note
-The programs are not digitally signed, so the system may warn you or stop them the first time; on a Mac, allow it in System Settings › Privacy & Security. Download them only from this repository: each release lists the SHA-256 of its files so you can check them.
-Los programas no llevan firma digital, así que el sistema puede avisarte o pararlos la primera vez; en un Mac, permítelo en Ajustes del Sistema › Privacidad y seguridad. Descárgalos solo de este repositorio: cada versión trae el SHA-256 de sus archivos para que lo compruebes.
-Les programmes ne sont pas signés numériquement : le système peut vous avertir ou les bloquer la première fois ; sur Mac, autorisez-le dans Réglages Système › Confidentialité et sécurité. Téléchargez-les uniquement depuis ce dépôt : chaque version indique le SHA-256 de ses fichiers pour que vous puissiez les vérifier.
-Die Programme sind nicht digital signiert; das System kann beim ersten Mal warnen oder sie aufhalten. Erlaube es auf einem Mac unter Systemeinstellungen › Datenschutz & Sicherheit. Lade sie nur aus diesem Repository: Jede Version nennt den SHA-256 ihrer Dateien, damit du sie prüfen kannst.
-I programmi non hanno una firma digitale, quindi il sistema può avvisarti o bloccarli la prima volta; su un Mac, consentilo in Impostazioni di Sistema › Privacy e sicurezza. Scaricali solo da questo repository: ogni versione riporta lo SHA-256 dei suoi file, così puoi verificarli.
-Os programas não têm assinatura digital, então o sistema pode avisar ou bloqueá-los na primeira vez; em um Mac, permita em Ajustes do Sistema › Privacidade e Segurança. Baixe-os só deste repositório: cada versão traz o SHA-256 dos seus arquivos para você conferir.
-У программ нет цифровой подписи, поэтому в первый раз система может предупредить или остановить их; на Mac разрешите запуск в «Системные настройки» › «Конфиденциальность и безопасность». Скачивайте их только из этого репозитория: для каждой версии указаны SHA-256 её файлов, чтобы их можно было проверить.
-プログラムにはデジタル署名がないため、初回はシステムが警告したり止めたりすることがあります。Mac では「システム設定」›「プライバシーとセキュリティ」で許可してください。ダウンロードは必ずこのリポジトリから。確認できるよう、各リリースにファイルの SHA-256 を載せています。
-프로그램에 디지털 서명이 없어 처음에는 시스템이 경고하거나 막을 수 있습니다. Mac에서는 시스템 설정 › 개인정보 보호 및 보안에서 허용하세요. 반드시 이 저장소에서만 내려받으세요. 확인할 수 있도록 각 릴리스에 파일의 SHA-256을 적어 둡니다.
-程序没有数字签名，第一次打开时系统可能会警告或阻止；在 Mac 上，请到“系统设置”›“隐私与安全性”中允许。请只从本仓库下载：每个版本都列出文件的 SHA-256，方便你核对。
-程式沒有數位簽章，第一次開啟時系統可能會警告或阻止；在 Mac 上，請到「系統設定」›「隱私權與安全性」中允許。請只從本儲存庫下載：每個版本都列出檔案的 SHA-256，方便你核對。
+The Mac app is signed and notarized by Apple. On Windows and Android the system may warn you the first time. Download Plume only from this repository: each release lists the SHA-256 of its files so you can check them.
+La app de Mac va firmada y comprobada por Apple. En Windows y Android el sistema puede avisarte la primera vez. Descarga Plume solo de este repositorio: cada versión trae el SHA-256 de sus archivos para que lo compruebes.
+L'app pour Mac est signée et notarisée par Apple. Sous Windows et Android, le système peut vous avertir la première fois. Téléchargez Plume uniquement depuis ce dépôt : chaque version indique le SHA-256 de ses fichiers pour que vous puissiez les vérifier.
+Die Mac-App ist signiert und von Apple notariell beglaubigt. Unter Windows und Android kann das System beim ersten Mal warnen. Lade Plume nur aus diesem Repository: Jede Version nennt den SHA-256 ihrer Dateien, damit du sie prüfen kannst.
+L'app per Mac è firmata e autenticata da Apple. Su Windows e Android il sistema può avvisarti la prima volta. Scarica Plume solo da questo repository: ogni versione riporta lo SHA-256 dei suoi file, così puoi verificarli.
+O app para Mac é assinado e autenticado pela Apple. No Windows e no Android, o sistema pode avisar na primeira vez. Baixe o Plume só deste repositório: cada versão traz o SHA-256 dos seus arquivos para você conferir.
+Приложение для Mac подписано и заверено Apple. В Windows и Android система может предупредить в первый раз. Скачивайте Plume только из этого репозитория: в каждом выпуске указан SHA-256 файлов, чтобы вы могли их проверить.
+Mac 用アプリは署名され、Apple の公証を受けています。Windows と Android では初回にシステムが警告することがあります。ダウンロードは必ずこのリポジトリから。確認できるよう、各リリースにファイルの SHA-256 を載せています。
+Mac 앱은 서명되고 Apple의 공증을 받았습니다. Windows와 Android에서는 처음에 시스템이 경고할 수 있습니다. 반드시 이 저장소에서만 내려받으세요. 확인할 수 있도록 각 릴리스에 파일의 SHA-256을 적어 둡니다.
+Mac 应用已签名并经 Apple 公证。在 Windows 和 Android 上，第一次打开时系统可能会警告。请只从本仓库下载 Plume：每个版本都列出文件的 SHA-256，方便你核对。
+Mac 應用程式已簽署並經 Apple 公證。在 Windows 和 Android 上，第一次開啟時系統可能會警告。請只從本儲存庫下載 Plume：每個版本都列出檔案的 SHA-256，方便你核對。
 # h_lim
 What it can't do yet
 Lo que aún no hace

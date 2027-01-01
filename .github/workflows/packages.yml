@@ -26,7 +26,8 @@ jobs:
       - run: python3 apple/build.py mac ${SIGN:+--sign "$SIGN"}
       - name: iPhone
         env: { TESTFLIGHT: "${{ contains(github.event.head_commit.message, '[testflight]') && '1' || '' }}" }
-        run: python3 apple/build.py ios
+        # without secrets it goes as far as it can: Xcode has to take the archive and only miss the account
+        run: if [ -n "$TEAM" ]; then python3 apple/build.py ios; else TEAM=0000000000 python3 apple/build.py ios || ls apple/out/ios/Plume-*.ipa; fi
       - name: Open it from its disk image
         run: |
           mkdir -p out; hdiutil attach -quiet -nobrowse -mountpoint /tmp/disk apple/out/mac/Plume-*.dmg; cp -R /tmp/disk/Plume.app /tmp/; hdiutil detach -quiet /tmp/disk; if [ -n "$SIGN" ]; then xcrun stapler validate apple/out/mac/Plume-*.dmg; xcrun stapler validate apple/out/mac/Plume.app; spctl -a -vv /tmp/Plume.app; fi; codesign --verify --deep --strict --verbose=2 /tmp/Plume.app; lipo -archs /tmp/Plume.app/Contents/MacOS/Plume
@@ -38,7 +39,7 @@ jobs:
         with: { name: apple, path: out }
   linux:
     if: startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[packages]')
-    strategy: { matrix: { include: [{ box: ubuntu-22.04, name: x64 }, { box: ubuntu-22.04-arm, name: arm64 }] } }
+    strategy: { fail-fast: false, matrix: { include: [{ box: ubuntu-22.04, name: x64 }, { box: ubuntu-22.04-arm, name: arm64 }] } }
     runs-on: ${{ matrix.box }}
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +54,7 @@ jobs:
         if: always()
         with: { name: "linux-${{ matrix.name }}", path: out }
       - name: Let it update itself
-        run: cd rust && NAV_LAB=1 CARGO_TARGET_DIR=/tmp/lab cargo build && cd .. && DISPLAY=:9 python3 tools/try_update.py /tmp/lab/debug/plume
+        run: cd rust && NAV_LAB=1 CARGO_TARGET_DIR=/tmp/lab cargo build --config profile.dev.opt-level=2 --config profile.dev.debug=false --config profile.dev.codegen-units=64 && cd .. && DISPLAY=:9 python3 tools/try_update.py /tmp/lab/debug/plume
       - name: Tests, in four parts at once
         run: |
           cd rust; export NAV_LAB=1 NAV_MUDO=1 RUST_MIN_STACK=33554432; b=$(cargo test --no-run 2>&1 | grep -oE 'target/[^)]*' | tail -1); "$b" --list | sed -n 's/: test$//p' > all.txt; wc -l all.txt

@@ -88,10 +88,10 @@ def notarize(f):
 
 def export(ipa):
     """Signs the iPhone app with the certificate that Apple keeps, the way Xcode does: from an archive."""
-    a = OUT / 'Plume.xcarchive'; shutil.rmtree(a, ignore_errors=True); (a / 'Products/Applications').mkdir(parents=True); run('ditto', app, a / 'Products/Applications/Plume.app'); key = dict(zip(*[iter(shlex.split(os.environ.get('NOTARY', '')))] * 2)); to = OUT / 'export'; shutil.rmtree(to, ignore_errors=True)
+    a = OUT / 'Plume.xcarchive'; shutil.rmtree(a, ignore_errors=True); (a / 'Products/Applications').mkdir(parents=True); run('ditto', app, a / 'Products/Applications/Plume.app'); key = dict(zip(*[iter(shlex.split(os.environ.get('NOTARY', '')))] * 2)); who = ['-authenticationKeyPath', key['--key'], '-authenticationKeyID', key['--key-id'], '-authenticationKeyIssuerID', key['--issuer']] if key else []; to = OUT / 'export'; shutil.rmtree(to, ignore_errors=True)
     (a / 'Info.plist').write_bytes(plistlib.dumps({'ArchiveVersion': 2, 'CreationDate': datetime.datetime.now(), 'Name': 'Plume', 'SchemeName': 'Plume', 'ApplicationProperties': {'ApplicationPath': 'Applications/Plume.app', 'Architectures': ['arm64'], 'CFBundleIdentifier': ID, 'CFBundleShortVersionString': version, 'CFBundleVersion': code, 'SigningIdentity': '', 'Team': os.environ['TEAM']}}))
     o = OUT / 'export.plist'; o.write_bytes(plistlib.dumps({'method': 'app-store-connect', 'destination': 'upload' if os.environ.get('TESTFLIGHT') else 'export', 'signingStyle': 'automatic', 'teamID': os.environ['TEAM'], 'testFlightInternalTestingOnly': True, 'manageAppVersionAndBuildNumber': False}))
-    run('xcodebuild', '-exportArchive', '-archivePath', a, '-exportPath', to, '-exportOptionsPlist', o, '-allowProvisioningUpdates', '-authenticationKeyPath', key.get('--key', ''), '-authenticationKeyID', key.get('--key-id', ''), '-authenticationKeyIssuerID', key.get('--issuer', ''))
+    run('xcodebuild', '-exportArchive', '-archivePath', a, '-exportPath', to, '-exportOptionsPlist', o, '-allowProvisioningUpdates', *who)
     if not os.environ.get('TESTFLIGHT'): shutil.copy(next(to.glob('*.ipa')), ipa)
 
 

@@ -61,7 +61,9 @@
 - **Android**（11 或更新版本）：在手機上開啟 [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) 檔案並允許安裝。
 - **iPhone 和 iPad**（iOS 17 或更新版本）：不在 App Store 中。[`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) 檔案沒有簽署，需要 Apple 開發者帳號才能簽署並裝到你自己的裝置上。
 
-可以在設定中把它設為預設瀏覽器（iPhone 和 iPad 除外）。 程式沒有數位簽章，第一次開啟時系統可能會警告或阻止；在 Mac 上，請到「系統設定」›「隱私權與安全性」中允許。請只從本儲存庫下載：每個版本都列出檔案的 SHA-256，方便你核對。
+有新版本時 Plume 會告訴你：按同意，它就會下載、驗證真偽並安裝，分頁、密碼和設定都會保留。在 iPhone 和 iPad 上只會通知。為此它每天向 GitHub 查詢一次，可以在設定中關閉。
+
+可以在設定中把它設為預設瀏覽器（iPhone 和 iPad 除外）。 Mac 應用程式已簽署並經 Apple 公證。在 Windows 和 Android 上，第一次開啟時系統可能會警告。請只從本儲存庫下載 Plume：每個版本都列出檔案的 SHA-256，方便你核對。
 
 ## 數據一覽
 | | |

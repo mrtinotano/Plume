@@ -61,7 +61,9 @@
 - **Android** (ab 11): Öffne die [`.apk`](https://github.com/mrtinotano/Plume/releases/latest)-Datei auf dem Handy und erlaube die Installation.
 - **iPhone und iPad** (ab iOS 17): nicht im App Store. Die [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest)-Datei ist nicht signiert; um sie zu signieren und auf deine eigenen Geräte zu bringen, brauchst du ein Apple-Entwicklerkonto.
 
-In den Einstellungen kannst du ihn zum Standardbrowser machen, außer auf iPhone und iPad. Die Programme sind nicht digital signiert; das System kann beim ersten Mal warnen oder sie aufhalten. Erlaube es auf einem Mac unter Systemeinstellungen › Datenschutz & Sicherheit. Lade sie nur aus diesem Repository: Jede Version nennt den SHA-256 ihrer Dateien, damit du sie prüfen kannst.
+Plume sagt dir, wenn es eine neue Version gibt: Sag ja, und er lädt sie, prüft ihre Echtheit und installiert sie; Tabs, Passwörter und Einstellungen bleiben. Auf iPhone und iPad sagt er nur Bescheid. Dafür fragt er einmal am Tag bei GitHub nach; in den Einstellungen kannst du das abschalten.
+
+In den Einstellungen kannst du ihn zum Standardbrowser machen, außer auf iPhone und iPad. Die Mac-App ist signiert und von Apple notariell beglaubigt. Unter Windows und Android kann das System beim ersten Mal warnen. Lade Plume nur aus diesem Repository: Jede Version nennt den SHA-256 ihrer Dateien, damit du sie prüfen kannst.
 
 ## In Zahlen
 | | |

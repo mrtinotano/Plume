@@ -61,7 +61,9 @@
 - **Android**（11 或更高版本）：在手机上打开 [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) 文件并允许安装。
 - **iPhone 和 iPad**（iOS 17 或更高版本）：不在 App Store 中。[`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) 文件没有签名，需要 Apple 开发者账号才能签名并装到你自己的设备上。
 
-可以在设置中把它设为默认浏览器（iPhone 和 iPad 除外）。 程序没有数字签名，第一次打开时系统可能会警告或阻止；在 Mac 上，请到“系统设置”›“隐私与安全性”中允许。请只从本仓库下载：每个版本都列出文件的 SHA-256，方便你核对。
+有新版本时 Plume 会告诉你：点同意，它就会下载、验证真伪并安装，标签页、密码和设置都会保留。在 iPhone 和 iPad 上只会通知。为此它每天向 GitHub 查询一次，可以在设置中关闭。
+
+可以在设置中把它设为默认浏览器（iPhone 和 iPad 除外）。 Mac 应用已签名并经 Apple 公证。在 Windows 和 Android 上，第一次打开时系统可能会警告。请只从本仓库下载 Plume：每个版本都列出文件的 SHA-256，方便你核对。
 
 ## 数据一览
 | | |
