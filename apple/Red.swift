@@ -23,11 +23,14 @@ final class Hilo {
         if IPv4Address(host) == nil && IPv6Address(host) == nil { sec_protocol_options_set_tls_server_name(o, host) }
         sec_protocol_options_set_min_tls_protocol_version(o, .TLSv12)
         sec_protocol_options_add_tls_application_protocol(o, "http/1.1")
+        #if LAB
+        let nace = Date()
+        #endif
         // Quién dice ser: la cadena entera y el nombre, comprobados por el sistema.
         sec_protocol_options_set_verify_block(o, { [weak self] _, t, done in
             let t = sec_trust_copy_ref(t).takeRetainedValue(); self?.apunta { $0.contesta = true }
             #if LAB
-            fputs("red \(host) \(a) certificado\n", stderr)
+            fputs("red \(host) \(a) certificado \(Int(Date().timeIntervalSince(nace) * 1000)) ms\n", stderr)
             #endif
             // Si el sistema no puede poner la regla del nombre, no entra nadie: sin ella daría por bueno el certificado de otra web.
             guard SecTrustSetPolicies(t, SecPolicyCreateSSL(true, host as CFString)) == errSecSuccess else { self?.apunta { $0.falso = true }; return done(false) }
@@ -40,7 +43,7 @@ final class Hilo {
         con = NWConnection(host: a, port: p, using: NWParameters(tls: tls, tcp: tcp))
         con.stateUpdateHandler = { [weak self] e in
             #if LAB
-            fputs("red \(host) \(a) \(e)\n", stderr)
+            fputs("red \(host) \(a) \(e) \(Int(Date().timeIntervalSince(nace) * 1000)) ms\n", stderr)
             #endif
             switch e {
             case .ready: self?.apunta { $0.lista = true }

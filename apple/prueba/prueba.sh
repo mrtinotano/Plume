@@ -10,6 +10,8 @@ if [ "$que" = mac ]; then
   log show --last 5m --style compact --predicate 'eventMessage CONTAINS "Sandbox" AND (eventMessage CONTAINS "Plume" OR eventMessage CONTAINS "nido")' 2>/dev/null | cut -c1-260 | tail -60 > "$F/cajas.txt"
 else
   id=$(xcrun simctl list devices available | grep -oE "iPhone 1[67][^(]*\([0-9A-F-]{36}\)" | head -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null; xcrun simctl install "$id" out/sim/Plume.app
+  # recién encendido va tan cargado que ni él responde: hasta que una foto tarde lo normal
+  for i in $(seq 30); do t=$(date +%s); xcrun simctl io "$id" screenshot "$F/pantalla_0.png" > /dev/null 2>&1; t=$(($(date +%s) - t)); echo "foto en $t s; carga $(uptime | sed 's/.*averages*: //')"; [ $t -le 2 ] && [ $i -gt 3 ] && break; sleep 8; done
   SIMCTL_CHILD_NAV_GUION=$F/guion.txt SIMCTL_CHILD_NAV_MUDO=1 xcrun simctl launch --stdout="$F/dicho.txt" --stderr="$F/fallos.txt" "$id" io.github.mrtinotano.plume
   for i in $(seq 24); do sleep 8; xcrun simctl io "$id" screenshot "$F/pantalla_$i.png" > /dev/null 2>&1; grep -q "se acabó" "$F/dicho.txt" && break; done
   xcrun simctl spawn "$id" launchctl list | grep -i plume >> "$F/dicho.txt"
