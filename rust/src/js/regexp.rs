@@ -132,6 +132,8 @@ impl Gen {
 }
 fn nullable(n: &N) -> bool { match n { N::Op(o) => !matches!(o, Op::Char(_) | Op::CharI(_) | Op::Any | Op::Dot | Op::Set(_)), N::Seq(l) => l.iter().all(nullable), N::Alt(l) => l.iter().any(nullable), N::Cap(_, n) => nullable(n), N::Rep { n, min, .. } => *min == 0 || nullable(n), _ => true } }
 pub struct Compiled { p: Prog, reps: Vec<Reps> }
+/// ¿Es un patrón bien escrito? Si no, el mensaje del error.
+pub fn valid(src: &str, flags: &str) -> Result<(), String> { let Some(f) = parse_flags(flags) else { return Err("Invalid regular expression flags".into()) }; match compile(src, f) { Err(e) if f & VV == 0 && !matches!(e, "Invalid property name" | "Regular expression too large") => Err(format!("Invalid regular expression: /{src}/{flags}: {e}")), _ => Ok(()) } }
 pub fn parse_flags(s: &str) -> Option<u16> { let mut f = 0; for c in s.chars() { let b = FLAGS.iter().find(|x| x.0 == c)?.1; if f & b != 0 { return None; } f |= b; } (f & (U | VV) != U | VV).then_some(f) }
 fn compile(src: &str, flags: u16) -> E<Compiled> {
     let u = flags & (U | VV) != 0; let s: Vec<u32> = if u { src.chars().map(|c| c as u32).collect() } else { src.encode_utf16().map(|c| c as u32).collect() }; let mut p = P { s: &s, i: 0, fl: flags, u, cap: 0, total: 0, named: false, names: vec![], sets: vec![], depth: 0 }; p.count(); let n = p.alt()?; if p.i < s.len() { return Err("Unmatched ')'"); }

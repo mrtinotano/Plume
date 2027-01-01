@@ -73,7 +73,9 @@ D' ==> ABCD
     var ob = {}; ({ a: ob.x, b: ob['y'] } = { a: 1, b: 2 }); ob ==> {"x":1,"y":2}
     function fact(n) { return n < 2 ? 1 : n * fact(n - 1) } fact(20) ==> 2432902008176640000
     (function () { return arguments.length + arguments[1] })(1, 2, 3) ==> 5
-    (function (a) { arguments[0] = 9; return a })(1) ==> 1
+    (function (a) { arguments[0] = 9; return a })(1) ==> 9
+    (function (a) { 'use strict'; arguments[0] = 9; return a })(1) ==> 1
+    (function (a) { a = 5; return arguments[0] + arguments.length })(1, 2) ==> 7
     function F() { if (!new.target) return 'no'; this.x = 1 } [F(), new F().x] ==> ["no",1]
     F.prototype.y = 2; var f1 = new F; [f1.y, f1 instanceof F, f1.constructor === F] ==> [2,true,true]
     [].concat.apply([1], [[2], 3]) ==> [1,2,3]
@@ -306,7 +308,7 @@ D' ==> ABCD
     var i = 5n; i++; i -= 2n; [i, -i, i * i].join() ==> 4,-4,16
     (() => { var o = { a: 1, f() { return this.a } }, b = 'b'; with (o) { a += 4; b = 'c'; return a + b + f() + o.a + typeof nada } })() ==> 5c55undefined
     (() => { var r = ''; with ({ x: 'X', l: [1, 2] }) l.forEach(function (i) { r += x + i }); return r })() ==> X1X2
-    (() => { with ([1, 2]) return typeof values + length })() ==> function2
+    (() => { with ([1, 2]) return typeof values + length })() ==> undefined2
     new Function('"use strict"; with (a) {}') ==> !SyntaxError: Strict mode code may not include a with statement
     new Function('o', 'with (o) { return a + b }')({ a: 1, b: 2 }) ==> 3
     var d = new Date(2024, 1, 3); d.setYear(99); d.getFullYear() + ',' + d.getYear() ==> 1999,99

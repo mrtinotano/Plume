@@ -14,7 +14,7 @@ pub enum Op {
     This, ThisG, NewT, Home, Callee, Glob(K, u16), GlobT(K), SetG(K, u16), InitG(K), DeclV(K), DeclF(K), DeclL(K, bool),
     Dot(K, u16), /** o → f o */ Dot2(K, u16), /** o v → v */ SetDot(K, u16), Idx, Idx2, SetIdx, DelDot(K), DelIdx, /** casa this clave → v */ SupGet, /** this [clave] v casa → v */ SupSet(K), PrivGet, PrivGet2, PrivSet, PrivIn, PrivSym(K),
     Obj, Arr(u32), Push, PushHole, Spread, /** o fuente → o */ CopyObj, /** fuente claves... → o */ ObjRest(u32), /** o v → o */ Prop(K, u16), PropK, Proto, /** o clave f → o */ DefO(u8), Fn(u32), /** padre f → f prototipo */ Class, /** C P clave v → C P */ DefM(u8, bool), Statics, InitF, SupCall(u32), SupCallA,
-    /** f this args → r */ Call(u32), CallA, New(u32), NewA, Ret, RetD, Throw, ThrowK(K), Sub(u32), RetSub(u32), Tpl(u32), Tag(u32), ToKey, ToNum, /** f this args cierre → f this args: si es el `eval` de verdad, `f` pasa a ser su texto ya compilado */ Eval(u32), /** ¿tiene esa propiedad el objeto de arriba? (para `with`) */ HasW(K), /** `+x`, que no admite BigInt */ Plus, Big(K), NeedObj, Import, Meta,
+    /** f this args → r */ Call(u32), CallA, New(u32), NewA, Ret, RetD, Throw, ThrowK(K), Sub(u32), RetSub(u32), Tpl(u32), Tag(u32), ToKey, ToNum, /** f this args cierre → f this args: si es el `eval` de verdad, `f` pasa a ser su texto ya compilado */ Eval(u32), /** ¿tiene esa propiedad el objeto de arriba? (para `with`) */ HasW(K), /** enlaza `arguments` con las cajas de los parámetros */ LinkArgs, /** `+x`, que no admite BigInt */ Plus, Big(K), NeedObj, Import, Meta,
     Jmp(u32), Jt(u32), Jf(u32), /** saltan dejando el valor; si no, lo quitan */ Jtk(u32), Jfk(u32), Jnn(u32), /** salta si no es undefined */ Jdef(u32), /** si es nulo lo quita y salta */ Jnul(u32), Jnul2(u32), JLt(u32), JGe(u32),
     Not, Neg, BitNot, Typeof, Inc, Dec, Add, Sub_, Mul, Div, Mod, Exp, Shl, Shr, UShr, And, Or, Xor, Lt, Gt, Le, Ge, Eq, Ne, SEq, SNe, In, InstOf,
     /** 0 claves, 1 valores, 2 asíncrono */ Iter(u8), ForOf(u16, u32), NextV(u32), RestV(u32), IterClose(u32), IterCloseQ(u32), NextA(u32), ResDone(u32), Gen, Yield, YieldS(u32), Await, /** un rato de un programa de WebAssembly */ Wasm,
@@ -41,7 +41,10 @@ pub fn func(h: &mut Heap, s: &Script, id: u32, lim: usize) -> P<Rc<Code>> {
     else {
         let ast = g.p.one(id)?; g.fl = g.p.fl; let ps: Vec<Nid> = g.p.ls[g.p.l(ast.params)].to_vec(); npar = ps.len() as u32; g.slot = npar; g.max = npar;
         for (i, &x) in ps.iter().enumerate() { let (x, r) = match g.p.n[x as usize].k { N::Rest(t) => { rest = i as u32; (t, true) } _ => (x, false) }; if let N::Id(_, v) = g.p.n[x as usize].k { g.p.vars[v as usize].slot = i as u32; } if r { break; } }
-        g.enter_fn(ast.sc, &mut args)?;
+        // en las funciones de antes, `arguments[0]` y el primer parámetro son lo mismo: cada parámetro va en su caja
+        let link = fl & (STRICT | ARROW) == 0 && g.fl & STRICT == 0 && ast.sc != NIL && ps.iter().all(|&x| matches!(g.p.n[x as usize].k, N::Id(..))) && g.p.l(g.p.scs[ast.sc as usize].0).any(|i| g.p.vars[g.p.ls[i] as usize].kind == Vk::Args);
+        if link { g.fl |= LINKED; for i in g.p.l(g.p.scs[ast.sc as usize].0) { let v = g.p.ls[i] as usize; if g.p.vars[v].kind == Vk::Param { g.p.vars[v].cap = true; } } }
+        g.enter_fn(ast.sc, &mut args)?; if link && npar > 0 && args != NIL { g.emit(Op::LinkArgs); }
         for (i, &x) in ps.iter().enumerate() { let x = match g.p.n[x as usize].k { N::Rest(t) => t, _ => x }; if !matches!(g.p.n[x as usize].k, N::Id(..)) { g.emit(Op::Get(i as u32)); g.pat(x, Bk::Init)?; } }
         if fl & GEN != 0 { g.emit(Op::Gen); } if fl & (CTOR | DERIVED) == CTOR { g.emit(Op::InitF); } g.fns(ast.sc)?;
         if g.fl & EXPR != 0 { let e = g.p.ls[ast.body.s as usize]; g.ex(e)?; g.emit(Op::Ret); } else { g.stmts(ast.body)?; g.end_ret()?; }

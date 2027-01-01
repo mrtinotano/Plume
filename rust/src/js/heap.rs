@@ -121,11 +121,11 @@ pub const NOEXT: u8 = 1; pub const FROZEN: u8 = 2; pub const SEALED: u8 = 4; pub
 pub type Nf = fn(&mut super::Vm, V, super::A) -> R;
 pub struct Obj { pub shape: u32, pub fl: u8, mark: bool, /** `length` de una función del sistema */ pub len: u8, pub slots: Vals, pub k: Kind }
 pub enum Kind {
-    Plain, Free, Array(Vals), Args, Error, Date(f64), Prim(V),
+    Plain, Free, Array(Vals), /** un array raro: cuánto mide y si se puede cambiar; sus elementos son propiedades corrientes (ver `Vm::slow`) */ Slow(u32, bool), /** `arguments`; en las funciones de antes, cada elemento enlazado con su parámetro */ Args(Box<[Option<C>]>), Error, Date(f64), Prim(V),
     Func(Box<Fun>), Native { f: Nf, name: K, magic: K }, Bound(Box<(V, V, Vec<V>)>), /** función del sistema con datos propios */ Data(Box<(Nf, Box<[V]>)>),
     /** captador y definidor de una propiedad */ Acc(P, P),
     Re(Box<super::regexp::Re>), Map(Box<Table>), Set(Box<Table>), Weak(K), WRef(V), Promise(Box<super::promise::Prom>), Co(Box<super::run::Co>), Iter(Box<Iter>), Proxy(P, P),
-    Buf(Box<Vec<u8>>), Typed { buf: O, ty: u8, off: u32, len: u32 }, Node(Id), Host(Box<super::dom::Host>), /** el contexto de un lienzo, un trayecto o un tinte */ Draw(Box<super::draw::Draw>), /** un mezclador de sonido, una pieza suya o un sonido */ Snd(Box<super::tune::Snd>), /** se expone como lista de solo lectura, calculada al leerla */ Live(Box<super::dom::Live>), Wasm(Box<super::wasm::W>),
+    Buf(Box<super::bytes::Block>), Typed { buf: O, ty: u8, off: u32, len: u32 }, Node(Id), Host(Box<super::dom::Host>), /** el contexto de un lienzo, un trayecto o un tinte */ Draw(Box<super::draw::Draw>), /** un mezclador de sonido, una pieza suya o un sonido */ Snd(Box<super::tune::Snd>), /** se expone como lista de solo lectura, calculada al leerla */ Live(Box<super::dom::Live>), Wasm(Box<super::wasm::W>),
 }
 pub fn accessor(g: V, s: V) -> Kind { Kind::Acc(P::new(g), P::new(s)) }
 pub fn proxied(t: V, h: V) -> Kind { Kind::Proxy(P::new(t), P::new(h)) }
@@ -155,7 +155,7 @@ pub struct Heap {
     /// Lo creado por funciones del sistema en curso: no se recoge hasta que terminan.
     pub temps: Vec<V>, pub native: bool,
     /// Cambia cuando una propiedad ya memorizada puede haber dejado de valer.
-    pub epoch: u32, grey: Vec<V>, pub gcs: u32, /** pruebas: cuántas veces más se recoge en el primer sitio posible */ #[cfg(test)] pub stress: u32,
+    pub epoch: u32, /** alguien ha puesto un elemento numerado en los prototipos de todo: escribir en un array deja de ser directo */ pub spiky: bool, grey: Vec<V>, pub gcs: u32, /** pruebas: cuántas veces más se recoge en el primer sitio posible */ #[cfg(test)] pub stress: u32,
 }
 
 /// Nombres que usa el propio motor: `k::length` es una constante. Los primeros son palabras reservadas.
@@ -169,7 +169,7 @@ atoms! {
     instanceof "instanceof" new "new" null "null" return_ "return" super_ "super" switch "switch" this "this" throw "throw" true_ "true" try_ "try" typeof_ "typeof" var "var" void "void" while_ "while" with "with"
     /* hasta aquí, reservadas */ yield_ "yield" let_ "let" static_ "static" async_ "async" await_ "await" of "of" get "get" set "set" from "from" as_ "as" target "target" meta "meta" use_strict "use strict"
     empty "" new_target "new.target" home "%home" callee_ "%callee" def_ "*default*" arguments "arguments" constructor "constructor" prototype "prototype" proto "__proto__" length "length" name "name" message "message" stack "stack" cause "cause" errors "errors" value "value" done "done" next "next" raw "raw" undefined "undefined" NaN "NaN" Infinity "Infinity" eval "eval"
-    toString "toString" valueOf "valueOf" toJSON "toJSON" writable "writable" enumerable "enumerable" configurable "configurable" index "index" input "input" groups "groups" indices "indices" lastIndex "lastIndex" source "source" flags "flags" then "then" resolve "resolve" reject "reject" promise "promise" status "status" reason "reason" join "join" exec "exec" add "add" has "has" size "size" callee "callee"
+    toString "toString" valueOf "valueOf" toJSON "toJSON" writable "writable" enumerable "enumerable" configurable "configurable" index "index" input "input" groups "groups" indices "indices" lastIndex "lastIndex" implements "implements" interface "interface" package "package" private "private" protected "protected" public "public" source "source" flags "flags" then "then" resolve "resolve" reject "reject" promise "promise" status "status" reason "reason" join "join" exec "exec" add "add" has "has" size "size" callee "callee"
     apply "apply" call "call" construct "construct" defineProperty "defineProperty" deleteProperty "deleteProperty" getOwnPropertyDescriptor "getOwnPropertyDescriptor" getPrototypeOf "getPrototypeOf" isExtensible "isExtensible" ownKeys "ownKeys" preventExtensions "preventExtensions" setPrototypeOf "setPrototypeOf"
     object "object" string "string" number "number" boolean "boolean" symbol "symbol" bigint "bigint" global "global" ignoreCase "ignoreCase" multiline "multiline" dotAll "dotAll" unicode "unicode" sticky "sticky" hasIndices "hasIndices" unicodeSets "unicodeSets"
     s_iterator "Symbol.iterator" s_asyncIterator "Symbol.asyncIterator" s_hasInstance "Symbol.hasInstance" s_toPrimitive "Symbol.toPrimitive" s_toStringTag "Symbol.toStringTag" s_species "Symbol.species" s_unscopables "Symbol.unscopables" s_isConcatSpreadable "Symbol.isConcatSpreadable" s_match "Symbol.match" s_matchAll "Symbol.matchAll" s_replace "Symbol.replace" s_search "Symbol.search" s_split "Symbol.split" s_last_ "%"
@@ -184,7 +184,7 @@ const SYM0: u32 = Ix::s_iterator as u32; const SYM1: u32 = Ix::s_last_ as u32;
 const OBJ_SZ: usize = size_of::<Obj>(); const STR_SZ: usize = size_of::<StrC>(); const VSZ: usize = size_of::<P>();
 impl Heap {
     pub fn new(max: usize) -> Heap {
-        let mut h = Heap { objs: vec![], strs: vec![], cells: vec![], shapes: vec![], atoms: Vec::with_capacity(2000), amap: Map::default(), roots: Map::default(), free_o: vec![], free_s: vec![], free_c: vec![], free_h: vec![], chars: vec![], empty: S(0), bytes: 0, big: 0, slack: 1, gc_at: 4 << 20, max, temps: vec![], native: false, epoch: 1, grey: vec![], gcs: 0, #[cfg(test)] stress: 0 };
+        let mut h = Heap { objs: vec![], strs: vec![], cells: vec![], shapes: vec![], atoms: Vec::with_capacity(2000), amap: Map::default(), roots: Map::default(), free_o: vec![], free_s: vec![], free_c: vec![], free_h: vec![], chars: vec![], empty: S(0), bytes: 0, big: 0, slack: 1, gc_at: 4 << 20, max, temps: vec![], native: false, epoch: 1, spiky: false, grey: vec![], gcs: 0, #[cfg(test)] stress: 0 };
         for (i, n) in NAMES.iter().enumerate() { let i = i as u32; if (SYM0..SYM1).contains(&i) { let s = h.lat(n.as_bytes()); h.atoms.push(Atom { s, sym: 1, next: NIL }); } else { let a = h.intern(Sr::L(n.as_bytes())); debug_assert_eq!(a.0, i, "{n}"); } }
         h.empty = h.kstr(k::empty); for c in 0..=255u8 { let s = h.lat(&[c]); h.chars.push(s); } h
     }
@@ -236,6 +236,8 @@ impl Heap {
     }
     /// `kind`: 1 símbolo, 2 nombre privado de clase (invisible).
     pub fn symbol(&mut self, desc: S, kind: u8) -> K { self.atoms.push(Atom { s: desc, sym: kind, next: NIL }); self.bytes += 24; K(self.atoms.len() as u32 - 1) }
+    /// El texto de un nombre, si no es un símbolo ni un índice.
+    pub fn name_of(&self, k: K) -> Option<Sr<'_>> { let a = self.atoms.get(k.0 as usize)?; if a.sym != 0 { return None; } match &self.strs[a.s.0 as usize].s { Str::L(b) => Some(Sr::L(b)), _ => None } }
     pub fn is_sym(&self, k: K) -> bool { k.0 & IDX == 0 && self.atoms[k.0 as usize].sym != 0 }
     pub fn is_priv(&self, k: K) -> bool { k.0 & IDX == 0 && self.atoms[k.0 as usize].sym == 2 }
     pub fn kstr(&mut self, k: K) -> S { match k.idx() { Some(i) => self.lat(i.to_string().as_bytes()), None => self.atoms[k.0 as usize].s } }
@@ -270,7 +272,7 @@ impl Heap {
     pub fn own(&self, o: O, k: K) -> Option<(usize, u8)> { let x = self.o(o); let s = &self.shapes[x.shape as usize]; s.find(k).map(|i| (i, s.keys[i].1)) }
     /// Añade una propiedad que no existe todavía.
     pub fn add(&mut self, o: O, k: K, fl: u8, v: V) {
-        let id = self.o(o).shape; self.bytes += VSZ + 4; let s = &mut self.shapes[id as usize];
+        if o.0 < 3 && k.idx().is_some() { self.spiky = true; } let id = self.o(o).shape; self.bytes += VSZ + 4; let s = &mut self.shapes[id as usize];
         if s.unique { if s.watched { self.epoch += 1; } s.push(k, fl); }
         else if let Some(t) = s.trans.iter().find(|t| t.0 == k && t.1 == fl) { let t = t.2; self.m(o).shape = t; }
         else if s.keys.len() >= 64 || s.trans.len() >= 128 { self.make_unique(o); let i = self.o(o).shape as usize; self.shapes[i].push(k, fl); }
@@ -327,7 +329,7 @@ impl Heap {
             Kind::Bound(b) => { self.mark(b.0); self.mark(b.1); for &x in &b.2 { self.mark(x); } } Kind::Data(d) => for &x in d.1.iter() { self.mark(x); },
             Kind::Map(t) | Kind::Set(t) => for (a, b) in t.iter() { self.mark(a); self.mark(b); }, Kind::Promise(p) => p.each(&mut |v| self.mark(v)), Kind::Co(c) => c.each(&mut |v| self.mark(v)), Kind::Host(h) => h.each(&mut |v| self.mark(v)), Kind::Draw(d) => d.each(&mut |v| self.mark(v)), Kind::Live(l) => l.each(&mut |v| self.mark(v)), Kind::Wasm(w) => w.each(&mut |v| self.mark(v)),
             Kind::Iter(i) => match &**i { Iter::Gen(a, b, _) => { self.mark(*a); self.mark(*b); } Iter::Arr(o, ..) | Iter::Keys(o, ..) | Iter::Tab(o, ..) => self.mark(V::Obj(*o)), Iter::Str(s, _) => self.mark(V::Str(*s)), Iter::Re(o, s, ..) => { self.mark(V::Obj(*o)); self.mark(V::Str(*s)); } Iter::Help(_, a, b, c, _) => { self.mark(*a); self.mark(*b); self.mark(*c); } },
-            Kind::Typed { buf, .. } => self.mark(V::Obj(*buf)), _ => {}
+            Kind::Typed { buf, .. } => self.mark(V::Obj(*buf)), Kind::Args(m) => for c in m.iter().flatten() { self.mark(V::Cell(*c)); }, _ => {}
         }
     }
     pub fn marked(&self, o: O) -> bool { self.objs[o.0 as usize].mark }

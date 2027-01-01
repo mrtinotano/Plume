@@ -1,6 +1,7 @@
 //! Motor de JavaScript propio: intérprete sin generar código máquina, con límites de tiempo y memoria por página.
 pub mod base;
 pub mod big;
+pub mod bytes;
 pub mod comp;
 pub mod date;
 pub mod dom;
@@ -32,8 +33,8 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy)] pub struct A { pub b: u32, pub n: u32 }
 /// Prototipos y piezas que el motor necesita aunque la página cambie los nombres globales.
 pub struct Protos {
-    pub object: O, pub function: O, pub array: O, pub string: O, pub number: O, pub boolean: O, pub symbol: O, pub bigint: O, pub errs: [O; 7], pub aggregate: O, pub gen_: O, pub agen: O, pub genfn: O, pub asyncfn: O, pub agenfn: O, pub iterator: O, pub arr_iter: O, pub promise: O, pub promise_c: V, pub map: O, pub set: O, pub weakmap: O, pub weakset: O, pub regexp: O, pub date: O, pub buf: O, pub typed: Vec<O>,
-    pub has_inst: V, pub arr_values: V, pub arr_next: V, pub gen_next: V, pub obj_shape: u32, pub arr_shape: u32, pub iter_shape: u32,
+    pub object: O, pub function: O, pub array: O, pub string: O, pub number: O, pub boolean: O, pub symbol: O, pub bigint: O, pub errs: [O; 7], pub aggregate: O, pub gen_: O, pub agen: O, pub genfn: O, pub asyncfn: O, pub agenfn: O, pub iterator: O, pub arr_iter: O, pub promise: O, pub promise_c: V, pub map: O, pub set: O, pub weakmap: O, pub weakset: O, pub regexp: O, pub date: O, pub buf: O, pub shared: O, pub buf_c: [V; 2], pub view: O, pub typed: Vec<O>, pub typed_c: Vec<V>, pub typed_base: V, /** el `get` y `set` que siempre fallan */ pub thrower: V, /** las funciones de `lenguaje.js`, si ya se han leído */ pub js: V, /** el `Symbol.species` de cada constructor de datos, para saber si sigue siendo el suyo */ pub specs: Vec<(O, V)>,
+    pub has_inst: V, pub arr_values: V, /** el constructor Array y su `Symbol.species`, para saber si siguen siendo los suyos */ pub arr_ctor: V, pub arr_spec: V, pub arr_next: V, pub gen_next: V, pub obj_shape: u32, pub arr_shape: u32, pub iter_shape: u32,
 }
 pub const MEM: usize = 256 << 20; /// Trazas del laboratorio.
 pub(crate) fn tic() -> bool { option_env!("NAV_LAB").is_some() && std::env::var_os("NAV_TIC").is_some() }
@@ -51,7 +52,7 @@ pub struct Module { pub url: String, pub inline: bool, /** cada módulo que pide
 impl Vm {
     pub fn new(url: &str) -> Vm {
         let mut h = Heap::new(MEM); let z = O(0); let now = Instant::now(); let object = h.alloc(Kind::Plain, None); let function = h.alloc(Kind::Native { f: |_, _, _| Ok(V::Undef), name: NOK, magic: NOK }, Some(object)); let array = h.alloc(Kind::Array(Vals::default()), Some(object)); let gl = h.alloc(Kind::Plain, Some(object));
-        let p = Protos { object, function, array, string: z, number: z, boolean: z, symbol: z, bigint: z, errs: [z; 7], aggregate: z, gen_: z, agen: z, genfn: z, asyncfn: z, agenfn: z, iterator: z, arr_iter: z, promise: z, promise_c: V::Undef, map: z, set: z, weakmap: z, weakset: z, regexp: z, date: z, buf: z, typed: vec![], has_inst: V::Undef, arr_values: V::Undef, arr_next: V::Undef, gen_next: V::Undef, obj_shape: 0, arr_shape: 0, iter_shape: 0 };
+        let p = Protos { object, function, array, string: z, number: z, boolean: z, symbol: z, bigint: z, errs: [z; 7], aggregate: z, gen_: z, agen: z, genfn: z, asyncfn: z, agenfn: z, iterator: z, arr_iter: z, promise: z, promise_c: V::Undef, map: z, set: z, weakmap: z, weakset: z, regexp: z, date: z, buf: z, shared: z, buf_c: [V::Undef; 2], view: z, typed: vec![], typed_c: vec![], typed_base: V::Undef, thrower: V::Undef, js: V::Undef, specs: vec![], has_inst: V::Undef, arr_values: V::Undef, arr_ctor: V::Undef, arr_spec: V::Undef, arr_next: V::Undef, gen_next: V::Undef, obj_shape: 0, arr_shape: 0, iter_shape: 0 };
         let mut vm = Vm { h, st: Vals::default(), fr: vec![], noeval: false, scripts: vec![], gl, glex: Map::default(), p, callee: z, magic: NOK, nt: V::Undef, depth: 0, lim: 0, ticks: 3000, clean: now, slice: now, stop_at: now + TIME, left: TIME, fatal: "", at: String::new(), strikes: 0, lap: 0, dead: false, out: run::Out::Ret, micro: VecDeque::new(), unhandled: vec![], cont: Cap::None, log: vec![], regs: Map::default(), rb: Default::default(), re_exec: V::Undef, re_last: (V::Undef, vec![]), symbols: vec![], rng: seed(), mods: vec![], w: Default::default(), d: dom::Dom_::default() };
         vm.p.obj_shape = vm.h.root(Some(object)); vm.p.arr_shape = vm.h.root(Some(array)); let o = vm.obj(); vm.h.add(o, k::value, WEC, V::Undef); vm.h.add(o, k::done, WEC, V::Undef); vm.p.iter_shape = vm.h.o(o).shape; vm.init_base(); vm.init_promise(); vm.init_regexp(); vm.init_date(); vm.init_big(); vm.lap = 1; let _ = url; vm
     }
@@ -62,7 +63,7 @@ impl Vm {
     pub fn defs(&mut self, o: O, l: &[(&str, u8, Nf)]) {
         self.h.make_unique(o);
         for &(name, len, f) in l {
-            let (kind, n) = match name.split_once(' ') { Some((k @ ("get" | "set"), n)) => (k, n), _ => ("", name) }; let key = if let Some(s) = n.strip_prefix('@') { self.sym(s) } else { self.h.atom(n) }; let f = self.func(&if n.starts_with('@') { format!("[Symbol.{}]", &n[1..]) } else { n.into() }, len, f, false, key);
+            let (kind, n) = match name.split_once(' ') { Some((k @ ("get" | "set"), n)) => (k, n), _ => ("", name) }; let key = if let Some(s) = n.strip_prefix('@') { self.sym(s) } else { self.h.atom(n) }; let nm = if n.starts_with('@') { format!("[Symbol.{}]", &n[1..]) } else { n.into() }; let f = self.func(&if kind.is_empty() { nm } else { format!("{kind} {nm}") }, len, f, false, key);
             let e = if self.lap > 0 && !n.starts_with('@') { E } else { 0 }; if kind.is_empty() { self.h.put(o, key, V::Obj(f), WC | e); continue; } let (g, s) = match self.h.own(o, key) { Some((i, fl)) if fl & ACC != 0 => match self.h.o(o).slots.at(i) { V::Obj(a) => self.h.acc(a).unwrap_or((V::Undef, V::Undef)), _ => (V::Undef, V::Undef) }, _ => (V::Undef, V::Undef) };
             let a = self.h.alloc(if kind == "get" { accessor(V::Obj(f), s) } else { accessor(g, V::Obj(f)) }, None); self.h.put(o, key, V::Obj(a), ACC | CF | e);   // lo propio de JavaScript no sale en `for…in`; lo de la página, sí
         }
@@ -90,8 +91,8 @@ impl Vm {
     pub fn gc(&mut self) {
         let t = Instant::now();
         let h = &mut self.h; let p = &self.p;
-        for o in [p.object, p.function, p.array, p.string, p.number, p.boolean, p.symbol, p.bigint, p.aggregate, p.gen_, p.agen, p.genfn, p.asyncfn, p.agenfn, p.iterator, p.arr_iter, p.promise, p.map, p.set, p.weakmap, p.weakset, p.regexp, p.date, p.buf, self.gl, self.callee].iter().chain(&p.errs).chain(&p.typed).chain(&self.unhandled) { h.mark(V::Obj(*o)); }
-        for v in [p.promise_c, p.has_inst, p.arr_values, p.arr_next, p.gen_next, self.nt, self.re_exec, self.re_last.0] { h.mark(v); } for s in [p.obj_shape, p.arr_shape, p.iter_shape] { h.keep_shape(s); } for v in self.st.iter() { h.mark(v); } for f in &self.fr { f.each(&mut |v| h.mark(v)); } for c in self.glex.values() { h.mark(V::Cell(c.0)); }
+        for o in [p.object, p.function, p.array, p.string, p.number, p.boolean, p.symbol, p.bigint, p.aggregate, p.gen_, p.agen, p.genfn, p.asyncfn, p.agenfn, p.iterator, p.arr_iter, p.promise, p.map, p.set, p.weakmap, p.weakset, p.regexp, p.date, p.buf, p.shared, p.view, self.gl, self.callee].iter().chain(&p.errs).chain(&p.typed).chain(&self.unhandled) { h.mark(V::Obj(*o)); } for v in p.typed_c.iter().chain(&p.buf_c) { h.mark(*v); } for (o, v) in &p.specs { h.mark(V::Obj(*o)); h.mark(*v); }
+        for v in [p.promise_c, p.typed_base, p.thrower, p.js, p.has_inst, p.arr_values, p.arr_ctor, p.arr_spec, p.arr_next, p.gen_next, self.nt, self.re_exec, self.re_last.0] { h.mark(v); } for s in [p.obj_shape, p.arr_shape, p.iter_shape] { h.keep_shape(s); } for v in self.st.iter() { h.mark(v); } for f in &self.fr { f.each(&mut |v| h.mark(v)); } for c in self.glex.values() { h.mark(V::Cell(c.0)); }
         for j in &self.micro { j.each(&mut |v| h.mark(v)); } self.cont.each(&mut |v| h.mark(v)); for i in 0..h.temps.len() { let v = h.temps[i]; h.mark(v); } for m in &self.mods { h.mark(m.ns); h.mark(m.done); h.mark(m.err); for &c in m.env.values() { h.mark(V::Cell(c)); } } for s in &self.symbols { h.mark(V::Str(s.0)); }
         self.scripts.retain(|s| Rc::strong_count(s) > 1); for s in &self.scripts { for f in s.fns.borrow().iter() { if let Some(c) = &f.code { for &v in c.tpc.borrow().iter() { h.mark(v); } } } } self.d.each(&mut |v| h.mark(v)); self.w.each(h); h.trace(); web::keep_nodes(self); self.h.sweep(); web::drop_nodes(self);
         let (gap, now) = (t.duration_since(self.clean), Instant::now()); self.clean = now; let h = &mut self.h; h.slack = if gap > Duration::from_secs(1) { 1 } else if (now - t) * 8 > gap { (h.slack + 1).min(3) } else { (h.slack - 1).max(1) }; h.plan(h.bytes);   // si no da tiempo a otra cosa que recoger, se recoge menos

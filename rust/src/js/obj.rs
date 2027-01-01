@@ -2,6 +2,7 @@
 use super::comp::Ic;
 use super::heap::*;
 use super::{A, Vm, num};
+use super::bytes::{VIEW, count, numeric_key};
 use super::parse::{ARROW, ASYNC, CTOR, GEN, METHOD};
 use std::cell::Cell;
 
@@ -10,6 +11,8 @@ use std::cell::Cell;
 impl Desc { pub fn data(v: V, fl: u8) -> Desc { Desc { v: Some(v), w: Some(fl & W != 0), e: Some(fl & E != 0), c: Some(fl & CF != 0), ..Default::default() } } }
 /// Marcas dentro de una memoria de acceso: propiedad con `get`, propiedad nueva.
 pub const IC_ACC: u32 = 1 << 31; pub const IC_ADD: u32 = 1 << 30; const NOPROTO: u32 = NIL;
+/// Huecos seguidos que se guardan de verdad; a partir de ahí, el array pasa a ser de los raros.
+const GAP: usize = 8_000_000;
 
 impl Vm {
     // ---------- errores ----------
@@ -30,7 +33,7 @@ impl Vm {
     pub fn show(&mut self, v: V) -> String {
         match v { V::Str(s) => self.h.text(s), V::Undef | V::Empty | V::Cell(_) => "undefined".into(), V::Null => "null".into(), V::Bool(b) => b.to_string(), V::Num(n) => num::to_str(n, 10), V::Big(s) => self.big(s).text(10) + "n", V::Sym(k) => format!("Symbol({})", self.h.ktext(k)),
             V::Obj(o) => match self.h.k(o) { Kind::Error => match self.h.own(o, k::stack).map(|x| self.h.o(o).slots.at(x.0)) { Some(V::Str(s)) => self.h.text(s), _ => "Error".into() }, Kind::Func(_) | Kind::Native { .. } | Kind::Bound(_) | Kind::Data(..) => "function".into(), Kind::Wasm(w) => match **w { super::wasm::W::Func(..) => "function", super::wasm::W::Exn(..) => "[object WebAssembly.Exception]", _ => "[object]" }.into(), Kind::Array(v) => { let v: Vec<V> = v.iter().take(50).collect(); if self.depth > 60 { return "[…]".into(); } self.depth += 20; let r = format!("[{}]", v.into_iter().map(|x| self.show(x)).collect::<Vec<_>>().join(", ")); self.depth -= 20; r }
-                Kind::Plain => { if self.depth > 60 { return "{…}".into(); } self.depth += 20; let ks: Vec<(K, V)> = { let ob = self.h.o(o); self.h.shapes[ob.shape as usize].keys.iter().zip(ob.slots.iter()).filter(|(k, _)| k.0 != NOK && k.1 & (E | ACC) == E).take(20).map(|(k, v)| (k.0, v)).collect() }; let r = format!("{{{}}}", ks.into_iter().map(|(k, v)| format!("{}: {}", self.h.ktext(k), self.show(v))).collect::<Vec<_>>().join(", ")); self.depth -= 20; r } _ => "[object]".into() } }
+                Kind::Slow(n, _) => format!("[{n} elementos]"), Kind::Plain => { if self.depth > 60 { return "{…}".into(); } self.depth += 20; let ks: Vec<(K, V)> = { let ob = self.h.o(o); self.h.shapes[ob.shape as usize].keys.iter().zip(ob.slots.iter()).filter(|(k, _)| k.0 != NOK && k.1 & (E | ACC) == E).take(20).map(|(k, v)| (k.0, v)).collect() }; let r = format!("{{{}}}", ks.into_iter().map(|(k, v)| format!("{}: {}", self.h.ktext(k), self.show(v))).collect::<Vec<_>>().join(", ")); self.depth -= 20; r } _ => "[object]".into() } }
     }
 
     // ---------- conversiones ----------
@@ -82,7 +85,9 @@ impl Vm {
     // ---------- leer ----------
     pub fn callable(&self, v: V) -> bool { let V::Obj(o) = v else { return false }; match self.h.k(o) { Kind::Func(_) | Kind::Native { .. } | Kind::Bound(_) | Kind::Data(..) => true, Kind::Wasm(w) => matches!(**w, super::wasm::W::Func(..)), Kind::Proxy(t, _) => self.callable(t.v()), _ => false } }
     pub fn is_ctor(&self, v: V) -> bool { let V::Obj(o) = v else { return false }; match self.h.k(o) { Kind::Func(f) => { let fl = f.s.fns.borrow()[f.id as usize].fl; fl & CTOR != 0 || fl & (ARROW | METHOD | ASYNC | GEN) == 0 } Kind::Native { .. } => self.h.o(o).fl & NEWS != 0, Kind::Bound(b) => self.is_ctor(b.0), Kind::Proxy(t, _) => self.is_ctor(t.v()), _ => false } }
-    pub fn is_array(&self, v: V) -> bool { match v { V::Obj(o) => match self.h.k(o) { Kind::Array(_) => self.h.o(o).fl & LIST == 0, Kind::Proxy(t, _) => self.is_array(t.v()), _ => false }, _ => false } }
+    pub fn is_array(&self, v: V) -> bool { match v { V::Obj(o) => match self.h.k(o) { Kind::Array(_) => self.h.o(o).fl & LIST == 0, Kind::Slow(..) => true, Kind::Proxy(t, _) => self.is_array(t.v()), _ => false }, _ => false } }
+    /// Lo mismo, pero un `Proxy` ya anulado es un fallo.
+    pub fn is_arr(&mut self, v: V) -> R<bool> { let mut v = v; while let V::Obj(o) = v { let Some((t, h)) = self.h.proxy(o) else { break }; if h == V::Null { return self.te("Cannot perform operation on a proxy that has been revoked"); } v = t; } Ok(self.is_array(v)) }
     /// Crea `name`, `length` y `prototype` de una función la primera vez que alguien los mira.
     pub fn ripen(&mut self, o: O) {
         if self.h.o(o).fl & LAZY == 0 { return; } self.h.m(o).fl &= !LAZY; let (name, len, proto) = match self.h.k(o) { Kind::Func(f) => { let i = &f.s.fns.borrow()[f.id as usize]; (i.name, i.len as f64, if i.fl & GEN != 0 { 2 } else { (i.fl & (ARROW | METHOD | ASYNC) == 0) as u8 }) } Kind::Native { name, .. } => (*name, self.h.o(o).len as f64, 0), _ => return };
@@ -95,9 +100,9 @@ impl Vm {
         match &ob.k {
             Kind::Plain | Kind::Node(_) => {}
             Kind::Array(v) => { if let Some(i) = k.idx() { return Ok(v.get(i as usize).filter(|v| *v != V::Empty).map(|v| (v, if ob.fl & FROZEN != 0 { E } else if ob.fl & SEALED != 0 { W | E } else { WEC }))); } if k == k::length { return Ok(Some((V::from(v.len()), if ob.fl & FROZEN != 0 { 0 } else { W }))); } }
-            Kind::Prim(V::Str(s)) => { let s = *s; let n = self.h.slen(s); if k == k::length { return Ok(Some((V::from(n), 0))); } if let Some(i) = k.idx().filter(|&i| (i as usize) < n) { return Ok(Some((V::Str(self.h.sub(s, i as usize, i as usize + 1)), E))); } }
+            Kind::Slow(n, w) if k == k::length => return Ok(Some((V::Num(*n as f64), if *w { W } else { 0 }))), Kind::Prim(V::Str(s)) => { let s = *s; let n = self.h.slen(s); if k == k::length { return Ok(Some((V::from(n), 0))); } if let Some(i) = k.idx().filter(|&i| (i as usize) < n) { return Ok(Some((V::Str(self.h.sub(s, i as usize, i as usize + 1)), E))); } }
             Kind::Func(_) | Kind::Native { .. } => if ob.fl & LAZY != 0 && matches!(k, k::name | k::length | k::prototype) { self.ripen(o); },
-            Kind::Typed { .. } => if let Some(i) = k.idx() { return Ok(self.typed_get(o, i as usize).map(|v| (v, WEC))); }, Kind::Host(_) | Kind::Live(_) => if let Some(r) = super::dom::own(self, o, k)? { return Ok(Some(r)); }, Kind::Proxy(..) => return self.proxy_own(o, k), _ => {}
+            Kind::Typed { ty, .. } if *ty < VIEW && numeric_key(self, k) => return Ok(k.idx().and_then(|i| self.typed_get(o, i as usize)).map(|v| (v, WEC))), Kind::Args(m) if !m.is_empty() => if let Some(c) = k.idx().and_then(|i| m.get(i as usize).copied().flatten()) { let v = self.h.cv(c); return Ok(self.h.own(o, k).map(|(_, f)| (v, f))); }, Kind::Host(_) | Kind::Live(_) => if let Some(r) = super::dom::own(self, o, k)? { return Ok(Some(r)); }, Kind::Proxy(..) => return self.proxy_own(o, k), _ => {}
         }
         Ok(self.h.own(o, k).map(|(i, f)| (self.h.o(o).slots.at(i), f)))
     }
@@ -108,7 +113,7 @@ impl Vm {
         let start = match recv { V::Obj(o) => o, V::Str(s) => { let n = self.h.slen(s); if k == k::length { return Ok(V::from(n)); } if let Some(i) = k.idx() { return Ok(if (i as usize) < n { V::Str(self.h.sub(s, i as usize, i as usize + 1)) } else { V::Undef }); } self.p.string } V::Undef | V::Null | V::Empty | V::Cell(_) => { let m = format!("Cannot read properties of {} (reading '{}')", if recv == V::Null { "null" } else { "undefined" }, self.h.ktext(k)); return self.te(m); } _ => self.proto_for(recv) };
         let (mut o, mut cache) = (start, ic.is_some() && matches!(recv, V::Obj(_)));
         loop {
-            match &self.h.o(o).k { Kind::Plain | Kind::Node(_) | Kind::Error => {} Kind::Array(_) | Kind::Func(_) | Kind::Native { .. } | Kind::Prim(_) | Kind::Typed { .. } => if k.idx().is_some() || matches!(k, k::name | k::length | k::prototype) { cache = false; if let Some((v, f)) = self.own(o, k)? { return if f & ACC != 0 { self.getter(v, recv) } else { Ok(v) }; } if k.idx().is_some() && matches!(self.h.k(o), Kind::Typed { .. }) { return Ok(V::Undef); } }
+            match &self.h.o(o).k { Kind::Plain | Kind::Node(_) | Kind::Error => {} Kind::Array(_) | Kind::Slow(..) | Kind::Func(_) | Kind::Native { .. } | Kind::Prim(_) | Kind::Args(_) => if k.idx().is_some() || matches!(k, k::name | k::length | k::prototype) { cache = false; if let Some((v, f)) = self.own(o, k)? { return if f & ACC != 0 { self.getter(v, recv) } else { Ok(v) }; } } Kind::Typed { ty, .. } if *ty < VIEW => if numeric_key(self, k) { return Ok(k.idx().and_then(|i| self.typed_get(o, i as usize)).unwrap_or(V::Undef)); },
                 Kind::Proxy(..) => return self.proxy_get(o, k, recv), Kind::Host(_) | Kind::Live(_) => { cache = false; if let Some((v, f)) = super::dom::own(self, o, k)? { return if f & ACC != 0 { self.getter(v, recv) } else { Ok(v) }; } } _ => {} }
             if let Some((i, f)) = self.h.own(o, k) {
                 let v = self.h.o(o).slots.at(i);
@@ -126,7 +131,7 @@ impl Vm {
     #[inline(always)] pub fn get_fast(&self, o: O, c: Ic) -> Option<V> { let ob = &self.h.objs[o.0 as usize]; if ob.shape != c.shape { return None; } if c.a == NOPROTO { if c.stamp == self.h.gcs && c.b & IC_ACC == 0 { return ob.slots.get(c.b as usize); } } else if c.stamp == self.h.epoch && c.b & IC_ACC == 0 { return self.h.objs[c.a as usize].slots.get(c.b as usize); } None }
     pub fn get_acc(&mut self, o: O, c: Ic) -> Option<R> { if self.h.o(o).shape != c.shape || c.b & IC_ACC == 0 { return None; } let v = if c.a == NOPROTO { if c.stamp != self.h.gcs { return None; } self.h.o(o).slots.at((c.b & !IC_ACC) as usize) } else { if c.stamp != self.h.epoch { return None; } self.h.o(O(c.a)).slots.at((c.b & !IC_ACC) as usize) }; Some(self.getter(v, V::Obj(o))) }
     pub fn has(&mut self, o: O, k: K) -> R<bool> {
-        let mut o = o; loop { if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::has)?; let to = self.to_obj(t)?; if f == V::Undef { return self.has(to, k); } let kv = self.h.kval(k); let r = self.call(f, h, &[t, kv])?; return Ok(self.truthy(r)); } if self.own(o, k)?.is_some() { return Ok(true); } match self.h.proto(o) { Some(p) => o = p, None => return Ok(false) } }
+        let mut o = o; loop { if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::has)?; let to = self.to_obj(t)?; if f == V::Undef { return self.has(to, k); } let kv = self.h.kval(k); let r = self.call(f, h, &[t, kv])?; let r = self.truthy(r); if !r && let Some((_, f)) = self.own(to, k)? && (f & CF == 0 || !self.is_ext(to)?) { return self.broken("has"); } return Ok(r); } if self.own(o, k)?.is_some() { return Ok(true); } if matches!(self.h.k(o), Kind::Typed { ty, .. } if *ty < VIEW) && numeric_key(self, k) { return Ok(false); } match self.h.proto(o) { Some(p) => o = p, None => return Ok(false) } }
     }
 
     // ---------- escribir ----------
@@ -137,10 +142,13 @@ impl Vm {
             let first = p == o;
             match &self.h.o(p).k {
                 Kind::Plain | Kind::Node(_) | Kind::Error => {}
-                Kind::Array(_) if direct && first => if let Some(i) = k.idx() { return self.arr_put(o, i as usize, v); } else if k == k::length { if self.h.o(o).fl & FROZEN != 0 { return Ok(false); } let n = self.to_num(v)?; if n < 0. || n.fract() != 0. || n > 4294967295. { return self.rg("Invalid array length"); } return self.arr_len(o, n as usize).map(|_| true); },
-                Kind::Typed { .. } if first => if let Some(i) = k.idx() { return self.typed_set(o, i as usize, v).map(|_| true); },
+                Kind::Array(a) if direct && first => if let Some(i) = k.idx() { if a.get(i as usize).is_some_and(|v| v != V::Empty) || !self.h.spiky && self.h.proto(o) == Some(self.p.array) { return self.arr_put(o, i as usize, v); } } else if k == k::length { if self.h.o(o).fl & FROZEN != 0 { return Ok(false); } return self.def_len(o, Desc { v: Some(v), ..Default::default() }); },
+                Kind::Slow(_, w) if direct && first && k == k::length => { if !w { return Ok(false); } return self.def_len(o, Desc { v: Some(v), ..Default::default() }); }
+                Kind::Typed { ty, .. } if *ty < VIEW && numeric_key(self, k) => { let i = k.idx().map_or(usize::MAX, |i| i as usize); if recv == V::Obj(p) { return self.typed_set(p, i, v).map(|_| true); } if i >= count(self, p) { return Ok(true); } break; }
+                Kind::Args(m) if direct && first && !m.is_empty() => if let Some(c) = k.idx().and_then(|i| m.get(i as usize).copied().flatten()) { self.h.set_cv(c, v); },
+                Kind::Array(_) | Kind::Slow(..) if k.idx().is_some() || k == k::length => if let Some((_, f)) = self.own(p, k)? && f & ACC == 0 { if f & W == 0 { return Ok(false); } if !(first && direct) { break; } },
                 Kind::Host(_) | Kind::Live(_) if direct && first => if super::dom::set(self, o, k, v)? { return Ok(true); },
-                Kind::Proxy(t, h) => { let (t, h) = (t.v(), h.v()); let f = self.trap(h, k::set)?; let to = self.to_obj(t)?; if f == V::Undef { return self.put(to, k, v, if recv == V::Obj(p) { t } else { recv }, None); } let kv = self.h.kval(k); let r = self.call(f, h, &[t, kv, v, recv])?; return Ok(self.truthy(r)); }
+                Kind::Proxy(t, h) => { let (t, h) = (t.v(), h.v()); let f = self.trap(h, k::set)?; let to = self.to_obj(t)?; if f == V::Undef { return self.put(to, k, v, if recv == V::Obj(p) { t } else { recv }, None); } let kv = self.h.kval(k); let r = self.call(f, h, &[t, kv, v, recv])?; if !self.truthy(r) { return Ok(false); } if let Some((w, f)) = self.own(to, k)? && f & CF == 0 { let bad = if f & ACC != 0 { matches!(w, V::Obj(a) if self.h.acc(a).is_some_and(|a| a.1 == V::Undef)) } else { f & W == 0 && !self.same(v, w) }; if bad { return self.broken("set"); } } return Ok(true); }
                 Kind::Func(_) | Kind::Native { .. } if matches!(k, k::name | k::length | k::prototype) => self.ripen(p), Kind::Prim(V::Str(_)) if first => if k.idx().is_some() || k == k::length { if self.own(o, k)?.is_some() { return Ok(false); } }, _ => {}
             }
             if let Some((i, f)) = self.h.own(p, k) {
@@ -151,7 +159,7 @@ impl Vm {
             match self.h.proto(p) { Some(q) => p = q, None => break }
         }
         let V::Obj(r) = recv else { return Ok(false) }; if !direct { return match self.own(r, k)? { Some((_, f)) if f & ACC != 0 || f & W == 0 => Ok(false), Some(_) => self.define(r, k, Desc { v: Some(v), ..Default::default() }), None => self.define(r, k, Desc::data(v, WEC)) }; }
-        if self.h.o(o).fl & NOEXT != 0 { return Ok(false); } let old = self.h.o(o).shape; self.h.add(o, k, WEC, v);
+        if matches!(self.h.k(o), Kind::Array(_) | Kind::Slow(..)) && self.ix(k).is_some() { return self.define(o, k, Desc::data(v, WEC)); } if self.h.o(o).fl & NOEXT != 0 { return Ok(false); } let old = self.h.o(o).shape; self.h.add(o, k, WEC, v);
         if let Some(ic) = ic { let new = self.h.o(o).shape; if new != old && !self.h.shapes[new as usize].unique && matches!(self.h.k(o), Kind::Plain | Kind::Node(_) | Kind::Error | Kind::Func(_)) { let mut w = self.h.proto(o); while let Some(p) = w { self.h.watch(p); w = self.h.proto(p); } ic.set(Ic { shape: old, stamp: self.h.epoch, a: new, b: self.h.o(o).slots.len() as u32 - 1 | IC_ADD }); } } Ok(true)
     }
     #[inline(always)] pub fn put_fast(&mut self, o: O, c: Ic, v: V) -> bool {
@@ -161,53 +169,88 @@ impl Vm {
         if c.b & IC_ADD != 0 && c.stamp == self.h.epoch && ob.fl & NOEXT == 0 && ob.slots.len() == (c.b & !IC_ADD) as usize { ob.shape = c.a; ob.slots.push(v); self.h.bytes += 20; return true; } false
     }
     pub fn arr_put(&mut self, o: O, i: usize, v: V) -> R<bool> {
-        let ob = self.h.m(o); let fl = ob.fl; let Kind::Array(a) = &mut ob.k else { return Ok(false) }; let n = a.len(); if fl & FROZEN != 0 { return Ok(false); } if i < n { a.set(i, v); return Ok(true); } if fl & NOEXT != 0 { return Ok(false); }
-        if i > n { self.arr_len(o, i)?; } let Kind::Array(a) = &mut self.h.m(o).k else { return Ok(false) }; a.push(v); self.h.bytes += 8; Ok(true)
+        let ob = self.h.m(o); let fl = ob.fl; let Kind::Array(a) = &mut ob.k else { return Ok(false) }; let n = a.len(); if fl & FROZEN != 0 { return Ok(false); } if i < n && (fl & NOEXT == 0 || a.at(i) != V::Empty) { a.set(i, v); if o == self.p.array { self.h.spiky = true; } return Ok(true); } if fl & NOEXT != 0 { return Ok(false); }
+        if o == self.p.array { self.h.spiky = true; } if i > n + GAP { self.slow(o); return self.define(o, K::of(i), Desc::data(v, WEC)); } if i > n { self.arr_len(o, i)?; } let Kind::Array(a) = &mut self.h.m(o).k else { return Ok(false) }; a.push(v); self.h.bytes += 8; Ok(true)
     }
-    /// Cambia el largo; lo nuevo son huecos.
-    pub fn arr_len(&mut self, o: O, n: usize) -> R<()> { let len = self.arr(o).len(); if n > len { if n - len > 50_000_000 { return self.rg("Invalid array length"); } self.room((n - len) * 16)?; self.h.bytes += (n - len) * 16; } if let Kind::Array(a) = &mut self.h.m(o).k { a.resize(n, V::Empty); } Ok(()) }
+    /// Convierte un array normal en uno raro: a partir de ahí cada elemento es una propiedad, con sus permisos. Hace falta para `length` fijo, elementos con `get` o de solo lectura y huecos enormes.
+    pub fn slow(&mut self, o: O) {
+        let n = match self.h.k(o) { Kind::Array(v) => v.len(), _ => return }; let fl = self.h.o(o).fl; let Kind::Array(v) = std::mem::replace(&mut self.h.m(o).k, Kind::Slow(n as u32, fl & FROZEN == 0)) else { return }; self.h.m(o).fl &= !(FROZEN | SEALED); self.h.make_unique(o); let f = if fl & FROZEN != 0 { E } else if fl & SEALED != 0 { W | E } else { WEC };
+        for (i, v) in v.iter().enumerate() { if v != V::Empty { self.h.add(o, K::of(i), f, v); } }
+    }
+    /// El número de elemento que es `k`, también los que no caben en una clave de las cortas.
+    pub fn ix(&self, k: K) -> Option<u32> { if k.0 & IDX != 0 { return k.idx(); } let s = self.h.name_of(k)?; if s.len() != 10 || s.at(0) == 48 || !s.iter().all(|c| (48..58).contains(&c)) { return None; } let n = s.iter().fold(0u64, |n, c| n * 10 + c as u64 - 48); (n < NIL as u64).then_some(n as u32) }
+    /// `length` de un array, con sus permisos: al encoger borra por el final, y se para en lo que no se puede borrar.
+    fn def_len(&mut self, o: O, d: Desc) -> R<bool> {
+        let new = match d.v { Some(v) => { let n = self.to_num(v)?; let u = num::i32_of(n) as u32; let m = if v.obj().is_some() { self.to_num(v)? } else { n }; if u as f64 != m { return self.rg("Invalid array length"); } Some(u) } None => None };
+        let (len, w) = match self.h.k(o) { Kind::Array(v) => (v.len() as u32, self.h.o(o).fl & FROZEN == 0), Kind::Slow(n, w) => (*n, *w), _ => return Ok(false) }; if d.get.is_some() || d.set.is_some() || d.c == Some(true) || d.e == Some(true) || d.w == Some(true) && !w { return Ok(false); } let mut ok = true;
+        if let Some(n) = new && n != len { if !w { return Ok(false); } if n as usize > len as usize + GAP || n < len && self.h.o(o).fl & SEALED != 0 { self.slow(o); } if let Kind::Array(_) = self.h.k(o) { self.arr_len(o, n as usize)?; } else {
+            let mut end = n; if n < len { let sh = self.h.o(o).shape as usize; let mut l: Vec<(u32, K)> = self.h.shapes[sh].keys.iter().filter_map(|k| if k.0 == NOK { None } else { self.ix(k.0).filter(|&i| i >= n).map(|i| (i, k.0)) }).collect(); l.sort_unstable(); for (i, k) in l.into_iter().rev() { let Some((at, f)) = self.h.own(o, k) else { continue }; if f & CF == 0 { (end, ok) = (i + 1, false); break; } self.h.remove(o, at); } } if let Kind::Slow(m, _) = &mut self.h.m(o).k { *m = end; }
+        } } if d.w == Some(false) { self.slow(o); if let Kind::Slow(_, w) = &mut self.h.m(o).k { *w = false; } } Ok(ok)
+    }
+    /// Cambia el largo de un array normal; lo nuevo son huecos.
+    pub fn arr_len(&mut self, o: O, n: usize) -> R<()> { let len = match self.h.k(o) { Kind::Array(v) => v.len(), _ => return self.def_len(o, Desc { v: Some(V::from(n)), ..Default::default() }).map(|_| ()) }; if n > len { if n - len > GAP { self.slow(o); return self.arr_len(o, n); } self.room((n - len) * 16)?; self.h.bytes += (n - len) * 16; } if let Kind::Array(a) = &mut self.h.m(o).k { a.resize(n, V::Empty); } Ok(()) }
     pub fn arr(&self, o: O) -> Vec<V> { if let Kind::Array(v) = self.h.k(o) { v.to_vec() } else { vec![] } }
     /// Crea o cambia una propiedad según una descripción completa o parcial.
     pub fn define(&mut self, o: O, k: K, d: Desc) -> R<bool> {
-        if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::defineProperty)?; let to = self.to_obj(t)?; if f == V::Undef { return self.define(to, k, d); } let kv = self.h.kval(k); let dv = self.desc_obj(d); let r = self.call(f, h, &[t, kv, V::Obj(dv)])?; return Ok(self.truthy(r)); }
+        if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::defineProperty)?; let to = self.to_obj(t)?; if f == V::Undef { return self.define(to, k, d); } let kv = self.h.kval(k); let dv = self.desc_obj(d); let r = self.call(f, h, &[t, kv, V::Obj(dv)])?; if !self.truthy(r) { return Ok(false); } let cur = self.own(to, k)?; let ext = self.is_ext(to)?; let hard = d.c == Some(false); let bad = match cur { None => !ext || hard, Some((_, cf)) => !self.fits(cur, &d, ext) || hard && cf & CF != 0 || cf & (ACC | CF | W) == W && d.w == Some(false) }; if bad { return self.broken("defineProperty"); } return Ok(true); }
+        if matches!(self.h.k(o), Kind::Typed { ty, .. } if *ty < VIEW) && numeric_key(self, k) { let i = k.idx().map_or(usize::MAX, |i| i as usize); if i >= count(self, o) || d.c == Some(false) || d.e == Some(false) || d.w == Some(false) || d.get.is_some() || d.set.is_some() { return Ok(false); } if let Some(v) = d.v { self.typed_set(o, i, v)?; } return Ok(true); }
+        if let Kind::Array(_) | Kind::Slow(..) = self.h.k(o) { if k == k::length { return self.def_len(o, d); } if let Some(i) = self.ix(k) {
+            if let Kind::Array(a) = self.h.k(o) { let here = a.get(i as usize).is_some_and(|v| v != V::Empty); let all = d.get.is_none() && d.set.is_none() && self.h.o(o).fl & (FROZEN | SEALED) == 0 && [d.w, d.e, d.c].iter().all(|b| b.unwrap_or(here)); if all && k.idx().is_some() { return if let Some(v) = d.v.or((!here).then_some(V::Undef)) { self.arr_put(o, i as usize, v) } else { Ok(true) }; } self.slow(o); }
+            if let Kind::Slow(n, w) = *self.h.k(o) && i >= n { if !w || self.h.o(o).fl & NOEXT != 0 { return Ok(false); } if let Kind::Slow(n, _) = &mut self.h.m(o).k { *n = i + 1; } }
+        } }
         let cur = self.own(o, k)?; let bit = |b: Option<bool>, m: u8, c: u8| if b.unwrap_or(c & m != 0) { m } else { 0 }; let acc = d.get.is_some() || d.set.is_some();
         let Some((cv, cf)) = cur else {
             if self.h.o(o).fl & NOEXT != 0 { return Ok(false); } let fl = bit(d.e, E, 0) | bit(d.c, CF, 0);
-            if let (Kind::Array(_), Some(i)) = (self.h.k(o), k.idx()) { if !acc && fl == E | CF && d.w == Some(true) { return self.arr_put(o, i as usize, d.v.unwrap_or(V::Undef)); } if !acc { return self.arr_put(o, i as usize, d.v.unwrap_or(V::Undef)); } }   // límite: los elementos de un array siempre se pueden cambiar uno a uno
             if acc { let a = self.h.alloc(accessor(d.get.unwrap_or(V::Undef), d.set.unwrap_or(V::Undef)), None); self.h.add(o, k, fl | ACC, V::Obj(a)); } else { self.h.add(o, k, fl | bit(d.w, W, 0), d.v.unwrap_or(V::Undef)); } return Ok(true);
         };
-        if cf & CF == 0 { if d.c == Some(true) || d.e.is_some_and(|e| e != (cf & E != 0)) || acc != (cf & ACC != 0) && (acc || d.v.is_some() || d.w.is_some()) { return Ok(false); }
-            if cf & ACC != 0 { if let (V::Obj(a), true) = (cv, acc) { let Some((g, s)) = self.h.acc(a) else { return Ok(false) }; if d.get.is_some_and(|x| x != g) || d.set.is_some_and(|x| x != s) { return Ok(false); } } } else if cf & W == 0 { if d.w == Some(true) { return Ok(false); } if let Some(v) = d.v { if !self.same(v, cv) { return Ok(false); } } } }
-        if let Kind::Array(_) = self.h.k(o) { if let Some(i) = k.idx() { if let Some(v) = d.v { return self.arr_put(o, i as usize, v); } return Ok(true); } if k == k::length { if let Some(v) = d.v { self.set(o, k, v)?; } return Ok(true); } } if matches!(self.h.k(o), Kind::Typed { .. }) && k.idx().is_some() { if let Some(v) = d.v { self.typed_set(o, k.idx().unwrap() as usize, v)?; } return Ok(true); }
+        if !self.fits(cur, &d, true) { return Ok(false); }
+        // `arguments` enlazado: lo que se ponga pasa al parámetro, y al dejar de ser un valor corriente se corta el enlace
+        if let Kind::Args(m) = self.h.k(o) && let Some(i) = k.idx().map(|i| i as usize) && let Some(c) = m.get(i).copied().flatten() { if let Some(v) = d.v { self.h.set_cv(c, v); } let now = self.h.cv(c); if acc || d.w == Some(false) { if let Kind::Args(m) = &mut self.h.m(o).k { m[i] = None; } } if let Some((at, _)) = self.h.own(o, k) { self.h.m(o).slots.set(at, now); } }
         let Some((i, _)) = self.h.own(o, k) else { return if let Some(v) = d.v { self.put(o, k, v, V::Obj(o), None) } else { Ok(true) } }; let fl = bit(d.e, E, cf) | bit(d.c, CF, cf);
         if acc { let (g, s) = match (cf & ACC != 0, cv) { (true, V::Obj(a)) => self.h.acc(a).unwrap_or((V::Undef, V::Undef)), _ => (V::Undef, V::Undef) }; let a = self.h.alloc(accessor(d.get.unwrap_or(g), d.set.unwrap_or(s)), None); self.h.set_flags(o, i, fl | ACC); self.h.m(o).slots.set(i, V::Obj(a)); }
         else { let keep = cf & ACC != 0 && d.v.is_none() && d.w.is_none(); self.h.set_flags(o, i, if keep { fl | ACC } else { fl | bit(d.w, W, if cf & ACC != 0 { 0 } else { cf }) }); if let Some(v) = d.v { self.h.m(o).slots.set(i, v); } else if cf & ACC != 0 && !keep { self.h.m(o).slots.set(i, V::Undef); } } Ok(true)
     }
+    /// ¿Se puede pasar de la propiedad que hay a la que piden?
+    fn fits(&mut self, cur: Option<(V, u8)>, d: &Desc, ext: bool) -> bool {
+        let Some((cv, cf)) = cur else { return ext }; if cf & CF != 0 { return true; } let acc = d.get.is_some() || d.set.is_some(); if d.c == Some(true) || d.e.is_some_and(|e| e != (cf & E != 0)) || acc != (cf & ACC != 0) && (acc || d.v.is_some() || d.w.is_some()) { return false; }
+        if cf & ACC != 0 { let V::Obj(a) = cv else { return false }; let Some((g, s)) = self.h.acc(a) else { return false }; return !(d.get.is_some_and(|x| x != g) || d.set.is_some_and(|x| x != s)); } cf & W != 0 || d.w != Some(true) && d.v.is_none_or(|v| self.same(v, cv))
+    }
+    #[cold] fn broken<T>(&mut self, trap: &str) -> R<T> { self.te(format!("'{trap}' on proxy: the trap's result does not agree with the target")) }
+    pub fn is_ext(&mut self, o: O) -> R<bool> { let Some((t, h)) = self.h.proxy(o) else { return Ok(self.h.o(o).fl & NOEXT == 0) }; let f = self.trap(h, k::isExtensible)?; let to = self.to_obj(t)?; if f == V::Undef { return self.is_ext(to); } let r = self.call(f, h, &[t])?; let r = self.truthy(r); if r != self.is_ext(to)? { return self.broken("isExtensible"); } Ok(r) }
+    /// Impide añadir propiedades a un objeto.
+    pub fn prevent(&mut self, o: O) -> R<bool> {
+        if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::preventExtensions)?; let to = self.to_obj(t)?; if f == V::Undef { return self.prevent(to); } let r = self.call(f, h, &[t])?; let r = self.truthy(r); if r && self.is_ext(to)? { return self.broken("preventExtensions"); } return Ok(r); }
+        if super::bytes::stretchy(self, o) { return Ok(false); } self.ripen(o); self.h.m(o).fl |= NOEXT; Ok(true)
+    }
     pub fn delete(&mut self, o: O, k: K) -> R<bool> {
-        if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::deleteProperty)?; let to = self.to_obj(t)?; if f == V::Undef { return self.delete(to, k); } let kv = self.h.kval(k); let r = self.call(f, h, &[t, kv])?; return Ok(self.truthy(r)); }
-        if matches!(self.h.k(o), Kind::Host(_)) && super::dom::del(self, o, k)? { return Ok(true); } let Some((_, f)) = self.own(o, k)? else { return Ok(true) }; if f & CF == 0 { return Ok(false); } if let (Kind::Array(v), Some(i)) = (&mut self.h.m(o).k, k.idx()) { v.set(i as usize, V::Empty); return Ok(true); } if let Some((i, _)) = self.h.own(o, k) { self.h.remove(o, i); } Ok(true)
+        if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::deleteProperty)?; let to = self.to_obj(t)?; if f == V::Undef { return self.delete(to, k); } let kv = self.h.kval(k); let r = self.call(f, h, &[t, kv])?; if !self.truthy(r) { return Ok(false); } if let Some((_, f)) = self.own(to, k)? && (f & CF == 0 || !self.is_ext(to)?) { return self.broken("deleteProperty"); } return Ok(true); }
+        if matches!(self.h.k(o), Kind::Typed { ty, .. } if *ty < VIEW) && numeric_key(self, k) { return Ok(k.idx().is_none_or(|i| i as usize >= count(self, o))); } if matches!(self.h.k(o), Kind::Host(_)) && super::dom::del(self, o, k)? { return Ok(true); } let Some((_, f)) = self.own(o, k)? else { return Ok(true) }; if f & CF == 0 { return Ok(false); } if let (Kind::Array(v), Some(i)) = (&mut self.h.m(o).k, k.idx()) { v.set(i as usize, V::Empty); return Ok(true); } if let (Kind::Args(m), Some(i)) = (&mut self.h.m(o).k, k.idx()) && let Some(c) = m.get_mut(i as usize) { *c = None; } if let Some((i, _)) = self.h.own(o, k) { self.h.remove(o, i); } Ok(true)
     }
     /// Claves propias en el orden del lenguaje: índices, textos y símbolos.
     pub fn keys(&mut self, o: O) -> R<Vec<K>> {
-        if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::ownKeys)?; let to = self.to_obj(t)?; if f == V::Undef { return self.keys(to); } let r = self.call(f, h, &[t])?; let l = self.list(r)?; let mut ks = vec![]; for v in l { ks.push(self.to_key(v)?); } return Ok(ks); }
-        self.ripen(o); let mut r: Vec<K> = match self.h.k(o) { Kind::Array(v) => (0..v.len()).filter(|&i| v.at(i) != V::Empty).map(K::of).collect(), Kind::Prim(V::Str(s)) => (0..self.h.slen(*s)).map(K::of).collect(), Kind::Typed { len, .. } => (0..*len as usize).map(K::of).collect(), Kind::Host(_) | Kind::Live(_) => super::dom::keys(self, o), _ => vec![] };
-        let sh = &self.h.shapes[self.h.o(o).shape as usize]; let mut ix: Vec<K> = sh.keys.iter().map(|k| k.0).filter(|k| k.idx().is_some()).collect(); ix.sort_unstable(); r.extend(ix); if matches!(self.h.k(o), Kind::Array(_) | Kind::Prim(V::Str(_))) { r.push(k::length); }
-        r.extend(sh.keys.iter().map(|k| k.0).filter(|&k| k != NOK && k.idx().is_none() && !self.h.is_sym(k))); r.extend(sh.keys.iter().map(|k| k.0).filter(|&k| k != NOK && self.h.is_sym(k) && !self.h.is_priv(k))); Ok(r)
+        if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::ownKeys)?; let to = self.to_obj(t)?; if f == V::Undef { return self.keys(to); } let r = self.call(f, h, &[t])?; if r.obj().is_none() { return self.te("CreateListFromArrayLike called on non-object"); } let l = self.list(r)?; let mut ks = vec![]; let mut set = std::collections::HashSet::new(); for v in l { if !matches!(v, V::Str(_) | V::Sym(_)) { return self.te("the result of the 'ownKeys' trap must only contain strings and symbols"); } let k = self.to_key(v)?; if !set.insert(k) { return self.broken("ownKeys"); } ks.push(k); }
+            let ext = self.is_ext(to)?; let mine = self.keys(to)?; let mut all = true; for &k in &mine { let soft = self.own(to, k)?.is_none_or(|x| x.1 & CF != 0); all &= set.contains(&k); if !(soft && ext) && !set.contains(&k) { return self.broken("ownKeys"); } } if !ext && (!all || set.len() != mine.len()) { return self.broken("ownKeys"); } return Ok(ks); }
+        self.ripen(o); let mut r: Vec<K> = match self.h.k(o) { Kind::Array(v) => (0..v.len()).filter(|&i| v.at(i) != V::Empty).map(K::of).collect(), Kind::Prim(V::Str(s)) => (0..self.h.slen(*s)).map(K::of).collect(), Kind::Typed { ty, .. } if *ty < VIEW => (0..count(self, o)).map(K::of).collect(), Kind::Host(_) | Kind::Live(_) => super::dom::keys(self, o), _ => vec![] };
+        let sh = &self.h.shapes[self.h.o(o).shape as usize]; let mut ix: Vec<(u32, K)> = sh.keys.iter().filter_map(|k| if k.0 == NOK { None } else { self.ix(k.0).map(|i| (i, k.0)) }).collect(); ix.sort_unstable(); r.extend(ix.into_iter().map(|x| x.1)); if matches!(self.h.k(o), Kind::Array(_) | Kind::Slow(..) | Kind::Prim(V::Str(_))) { r.push(k::length); }
+        r.extend(sh.keys.iter().map(|k| k.0).filter(|&k| k != NOK && self.ix(k).is_none() && !self.h.is_sym(k))); r.extend(sh.keys.iter().map(|k| k.0).filter(|&k| k != NOK && self.h.is_sym(k) && !self.h.is_priv(k))); Ok(r)
     }
     /// Claves de texto enumerables.
-    pub fn enum_keys(&mut self, o: O) -> R<Vec<K>> { let mut r = vec![]; if let Kind::Plain = self.h.k(o) { let sh = &self.h.shapes[self.h.o(o).shape as usize]; if sh.keys.iter().all(|k| k.0 != NOK && k.0.idx().is_none()) { return Ok(sh.keys.iter().filter(|k| k.1 & E != 0 && !self.h.is_sym(k.0)).map(|k| k.0).collect()); } } for k in self.keys(o)? { if !self.h.is_sym(k) && self.own(o, k)?.is_some_and(|x| x.1 & E != 0) { r.push(k); } } Ok(r) }
-    pub fn proto_of(&mut self, o: O) -> R<Option<O>> { if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::getPrototypeOf)?; if f == V::Undef { let t = self.to_obj(t)?; return self.proto_of(t); } return Ok(self.call(f, h, &[t])?.obj()); } Ok(self.h.proto(o)) }
+    pub fn enum_keys(&mut self, o: O) -> R<Vec<K>> { let mut r = vec![]; if let Kind::Plain = self.h.k(o) { let sh = &self.h.shapes[self.h.o(o).shape as usize]; if sh.keys.iter().all(|k| k.0 != NOK && self.ix(k.0).is_none()) { return Ok(sh.keys.iter().filter(|k| k.1 & E != 0 && !self.h.is_sym(k.0)).map(|k| k.0).collect()); } } for k in self.keys(o)? { if !self.h.is_sym(k) && self.own(o, k)?.is_some_and(|x| x.1 & E != 0) { r.push(k); } } Ok(r) }
+    pub fn proto_of(&mut self, o: O) -> R<Option<O>> { if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::getPrototypeOf)?; if f == V::Undef { let t = self.to_obj(t)?; return self.proto_of(t); } let r = self.call(f, h, &[t])?; if !matches!(r, V::Obj(_) | V::Null) { return self.te("'getPrototypeOf' on proxy: trap returned neither object nor null"); } let to = self.to_obj(t)?; if !self.is_ext(to)? && self.proto_of(to)? != r.obj() { return self.broken("getPrototypeOf"); } return Ok(r.obj()); } Ok(self.h.proto(o)) }
     pub fn set_proto_of(&mut self, o: O, p: Option<O>) -> R<bool> {
-        if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::setPrototypeOf)?; let to = self.to_obj(t)?; if f == V::Undef { return self.set_proto_of(to, p); } let r = self.call(f, h, &[t, p.map_or(V::Null, V::Obj)])?; return Ok(self.truthy(r)); }
-        if self.h.proto(o) == p { return Ok(true); } if self.h.o(o).fl & NOEXT != 0 { return Ok(false); } let mut q = p; while let Some(x) = q { if x == o { return Ok(false); } q = self.h.proto(x); } self.h.set_proto(o, p); Ok(true)
+        if let Some((t, h)) = self.h.proxy(o) { let f = self.trap(h, k::setPrototypeOf)?; let to = self.to_obj(t)?; if f == V::Undef { return self.set_proto_of(to, p); } let r = self.call(f, h, &[t, p.map_or(V::Null, V::Obj)])?; if !self.truthy(r) { return Ok(false); } if !self.is_ext(to)? && self.proto_of(to)? != p { return self.broken("setPrototypeOf"); } return Ok(true); }
+        if self.h.proto(o) == p { return Ok(true); } if self.h.o(o).fl & NOEXT != 0 || o == self.p.object { return Ok(false); } let mut q = p; while let Some(x) = q { if x == o { return Ok(false); } q = self.h.proto(x); } self.h.set_proto(o, p); Ok(true)
     }
 
     // ---------- Proxy ----------
-    pub fn trap(&mut self, h: V, k: K) -> R { if super::parse::here() < self.lim { return self.rg("Maximum call stack size exceeded"); } if h == V::Null { return self.te("Cannot perform operation on a proxy that has been revoked"); } let f = self.get(h, k)?; Ok(if f == V::Null { V::Undef } else { f }) }
-    fn proxy_get(&mut self, o: O, k: K, recv: V) -> R { let Some((t, h)) = self.h.proxy(o) else { return Ok(V::Undef) }; let f = self.trap(h, k::get)?; if f == V::Undef { let to = self.to_obj(t)?; return self.get_from(to, k, if recv == V::Obj(o) { t } else { recv }); } let kv = self.h.kval(k); self.call(f, h, &[t, kv, recv]) }
+    pub fn trap(&mut self, h: V, k: K) -> R { if super::parse::here() < self.lim { return self.rg("Maximum call stack size exceeded"); } if h == V::Null { return self.te("Cannot perform operation on a proxy that has been revoked"); } let f = self.get(h, k)?; if f.nullish() { return Ok(V::Undef); } if !self.callable(f) { let m = format!("{} is not a function", self.h.ktext(k)); return self.te(m); } Ok(f) }
+    fn proxy_get(&mut self, o: O, k: K, recv: V) -> R { let Some((t, h)) = self.h.proxy(o) else { return Ok(V::Undef) }; let f = self.trap(h, k::get)?; if f == V::Undef { let to = self.to_obj(t)?; return self.get_from(to, k, if recv == V::Obj(o) { t } else { recv }); } let kv = self.h.kval(k); let v = self.call(f, h, &[t, kv, recv])?; let to = self.to_obj(t)?; if let Some((w, f)) = self.own(to, k)? && f & CF == 0 { let bad = if f & ACC != 0 { v != V::Undef && matches!(w, V::Obj(a) if self.h.acc(a).is_some_and(|a| a.0 == V::Undef)) } else { f & W == 0 && !self.same(v, w) }; if bad { return self.broken("get"); } } Ok(v) }
     /// Lee de `o` pero con otro `this` para los `get`.
     pub fn get_from(&mut self, o: O, k: K, recv: V) -> R { let mut o = o; loop { if let Kind::Proxy(..) = self.h.k(o) { return self.proxy_get(o, k, recv); } if let Some((v, f)) = self.own(o, k)? { return if f & ACC != 0 { self.getter(v, recv) } else { Ok(v) }; } match self.h.proto(o) { Some(p) => o = p, None => return Ok(V::Undef) } } }
-    fn proxy_own(&mut self, o: O, k: K) -> R<Option<(V, u8)>> { let Some((t, h)) = self.h.proxy(o) else { return Ok(None) }; let f = self.trap(h, k::getOwnPropertyDescriptor)?; let to = self.to_obj(t)?; if f == V::Undef { return self.own(to, k); } let kv = self.h.kval(k); let r = self.call(f, h, &[t, kv])?; if r == V::Undef { return Ok(None); } let d = self.desc_of(r)?; let fl = d.e.unwrap_or(false) as u8 * E | d.c.unwrap_or(false) as u8 * CF; if d.get.is_some() || d.set.is_some() { let a = self.h.alloc(accessor(d.get.unwrap_or(V::Undef), d.set.unwrap_or(V::Undef)), None); return Ok(Some((V::Obj(a), fl | ACC))); } Ok(Some((d.v.unwrap_or(V::Undef), fl | d.w.unwrap_or(false) as u8 * W))) }
+    fn proxy_own(&mut self, o: O, k: K) -> R<Option<(V, u8)>> { let Some((t, h)) = self.h.proxy(o) else { return Ok(None) }; let f = self.trap(h, k::getOwnPropertyDescriptor)?; let to = self.to_obj(t)?; if f == V::Undef { return self.own(to, k); } let kv = self.h.kval(k); let r = self.call(f, h, &[t, kv])?; let cur = self.own(to, k)?;
+        if r == V::Undef { if let Some((_, f)) = cur && (f & CF == 0 || !self.is_ext(to)?) { return self.broken("getOwnPropertyDescriptor"); } return Ok(None); } if r.obj().is_none() { return self.te("'getOwnPropertyDescriptor' on proxy: trap returned neither object nor undefined"); } let ext = self.is_ext(to)?; let d = self.desc_of(r)?; let acc = d.get.is_some() || d.set.is_some(); let all = Desc { v: if acc { None } else { Some(d.v.unwrap_or(V::Undef)) }, w: if acc { None } else { Some(d.w.unwrap_or(false)) }, get: acc.then_some(d.get.unwrap_or(V::Undef)), set: acc.then_some(d.set.unwrap_or(V::Undef)), e: Some(d.e.unwrap_or(false)), c: Some(d.c.unwrap_or(false)) };
+        if !self.fits(cur, &all, ext) || all.c == Some(false) && cur.is_none_or(|(_, f)| f & CF != 0 || all.w == Some(false) && f & W != 0) { return self.broken("getOwnPropertyDescriptor"); } let fl = all.e.unwrap() as u8 * E | all.c.unwrap() as u8 * CF; if acc { let a = self.h.alloc(accessor(all.get.unwrap(), all.set.unwrap()), None); return Ok(Some((V::Obj(a), fl | ACC))); } Ok(Some((all.v.unwrap(), fl | all.w.unwrap() as u8 * W)))
+    }
     pub fn desc_of(&mut self, v: V) -> R<Desc> {
         let V::Obj(o) = v else { return self.te("Property description must be an object") }; let mut d = Desc::default(); let f = |vm: &mut Vm, k: K| -> R<Option<V>> { Ok(if vm.has(o, k)? { Some(vm.geto(o, k)?) } else { None }) };
         let (e, c, v, w, g, s) = (f(self, k::enumerable)?, f(self, k::configurable)?, f(self, k::value)?, f(self, k::writable)?, f(self, k::get)?, f(self, k::set)?); d.e = e.map(|v| self.truthy(v)); d.c = c.map(|v| self.truthy(v)); d.w = w.map(|v| self.truthy(v)); d.v = v; d.get = g; d.set = s;

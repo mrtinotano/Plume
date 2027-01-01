@@ -1,6 +1,7 @@
 // `crypto.subtle`: aquí las reglas y los formatos; las cuentas, en `crypt.rs`. Se compila solo si una página lo pide.
-(function (N, W, { def, own, str, U, KEYS, bin }) {
+(function (N, W, X) {
 'use strict';
+const { def, own, str, U, KEYS, bin } = X;
 const no = (n, m) => { throw new W.DOMException(m, n); }, cat = (...l) => { const o = new Uint8Array(l.reduce((a, b) => a + b.length, 0)); let i = 0; for (const b of l) { o.set(b, i); i += b.length; } return o; };
 const hex = b => { let s = ''; for (const x of b) s += (x < 16 ? '0' : '') + x.toString(16); return s; }, un = s => Uint8Array.from({ length: s.length / 2 }, (_, i) => parseInt(s.substr(i * 2, 2), 16)), big = b => b.length ? BigInt('0x' + hex(b)) : 0n, out = (v, n) => un(v.toString(16).padStart(n * 2, '0')), rev = b => b.slice().reverse(), trim = b => { let i = 0; while (i < b.length - 1 && !b[i]) i++; return b.slice(i); }, mod = (a, n) => (a %= n) < 0n ? a + n : a;
 const inv = (a, n) => { let [x, y, u, v] = [mod(a, n), n, 1n, 0n]; while (x) { const q = y / x; [x, y, u, v] = [y - q * x, x, v - q * u, u]; } return mod(v, n); }, some = n => { const k = big(N.rand(n.toString(16).length / 2 + 9 >>> 0)); return k % (n - 1n) + 1n; };

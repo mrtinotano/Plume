@@ -3,7 +3,7 @@
 use super::comp::{self, Code, Ic, Op};
 use super::heap::*;
 use super::obj::{Desc, Er, IC_ACC};
-use super::parse::{ARROW, ASYNC, CTOR, DERIVED, GEN, NAMED, STRICT, Up, here};
+use super::parse::{ARROW, ASYNC, CTOR, DERIVED, GEN, NAMED, STRICT, Up, here, LINKED};
 use super::{A, Vm, num};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -83,11 +83,16 @@ impl Vm {
         self.st.resize(fp + (code.npar as usize).min(n), V::Undef); self.st.resize(fp + code.nloc as usize, V::Undef);
         if let Some((r, a)) = extra {
             if code.rest != NIL { self.h.bytes += r.len() * 16; let r = self.array(r); self.st.set(fp + code.rest as usize, r); }
-            if code.args != NIL { let o = self.h.alloc(Kind::Args, Some(self.p.object)); let n = a.len(); for (i, v) in a.into_iter().enumerate() { self.h.add(o, K::of(i), WEC, v); } self.h.add(o, k::length, WC, V::from(n)); let it = self.p.arr_values; self.h.add(o, k::s_iterator, WC, it); if fl & STRICT == 0 { self.h.add(o, k::callee, WC, V::Obj(f)); } self.st.set(fp + code.args as usize, V::Obj(o)); }
+            if code.args != NIL { let o = self.h.alloc(Kind::Args(Box::default()), Some(self.p.object)); let n = a.len(); for (i, v) in a.into_iter().enumerate() { self.h.add(o, K::of(i), WEC, v); } self.h.add(o, k::length, WC, V::from(n)); let it = self.p.arr_values; self.h.add(o, k::s_iterator, WC, it); if fl & LINKED != 0 { self.h.add(o, k::callee, WC, V::Obj(f)); } else { let t = self.p.thrower; self.h.add(o, k::callee, ACC, t); } self.st.set(fp + code.args as usize, V::Obj(o)); }
         }
         if fl & (ASYNC | GEN) == ASYNC { k = Fk::Async(self.new_promise(), NIL); } self.fr.push(Frame { code, pc: 0, fp: fp as u32, func: f, nt, k }); Ok(())
     }
 
+    /// Enlaza `arguments` con las cajas de los parámetros que han llegado.
+    fn link_args(&mut self, fp: usize) { let c = self.fr.last().unwrap().code.clone(); let a = self.st.at(fp + c.args as usize); let a = if let V::Cell(x) = a { self.h.cv(x) } else { a }; let V::Obj(o) = a else { return }; let n = self.h.own(o, k::length).map_or(0, |(i, _)| if let V::Num(n) = self.h.o(o).slots.at(i) { n as usize } else { 0 }); let l: Vec<Option<C>> = (0..n.min(c.npar as usize)).map(|i| if let V::Cell(x) = self.st.at(fp + i) { Some(x) } else { None }).collect(); self.h.m(o).k = Kind::Args(l.into()); }
+
+    /// Lo mismo desde una función del sistema que da muchas vueltas, pero sin recoger memoria: puede tener cosas a medias.
+    #[inline] pub fn tick(&mut self) -> R<()> { if self.ticks > 1 { self.ticks -= 1; return Ok(()); } self.ticks = 3000; if self.h.bytes > self.h.max.saturating_mul(2) { self.fatal = "ha usado demasiada memoria"; return Err(V::Empty); } if std::time::Instant::now() > self.stop_at { self.fatal = "ha tardado demasiado"; self.at = self.place(); return Err(V::Empty); } Ok(()) }
     /// Punto seguro: aquí se recoge memoria y se miran los límites. Dice si hay que ceder el paso.
     #[cold] pub(super) fn pause(&mut self) -> R<bool> {
         if self.h.bytes > self.h.gc_at { if super::tic() { eprintln!("recoge {} de {}, faltan {}", self.h.bytes, self.h.gc_at, self.ticks); } self.gc(); if self.h.bytes > self.h.max { self.fatal = "ha usado demasiada memoria"; return Err(V::Empty); } }
@@ -134,14 +139,16 @@ impl Vm {
     fn it(&mut self, i: Iter) -> V { V::Obj(self.h.alloc(Kind::Iter(Box::new(i)), None)) }
     pub fn iter(&mut self, v: V) -> R {
         if let V::Obj(o) = v { if self.plain_iter(o) { return Ok(self.it(Iter::Arr(o, 0, 1))); } if let (Kind::Iter(_), true) = (self.h.k(o), self.pristine()) { return Ok(v); } } let f = self.get(v, k::s_iterator)?; if !self.callable(f) { let s = self.show(v); return self.te(format!("{} is not iterable", if s.len() > 60 { "object" } else { &s })); }
-        let i = self.call(f, v, &[])?; self.root(i); self.wrap_iter(i)
+        self.iter_by(v, f)
     }
+    /// Empieza a recorrer `v` con el método `f`, ya leído.
+    pub fn iter_by(&mut self, v: V, f: V) -> R { let i = self.call(f, v, &[])?; self.root(i); self.wrap_iter(i) }
     pub fn wrap_iter(&mut self, i: V) -> R { let V::Obj(o) = i else { return self.te("Result of the Symbol.iterator method is not an object") }; if let (Kind::Iter(_), true) = (self.h.k(o), self.pristine()) { return Ok(i); } let n = self.get(i, k::next)?; Ok(self.it(Iter::Gen(i, n, false))) }
     /// Siguiente valor, o `None` si se ha acabado.
     pub fn step(&mut self, it: V) -> R<Option<V>> {
         let V::Obj(o) = it else { return Ok(None) }; let Kind::Iter(b) = &mut self.h.m(o).k else { return Ok(None) };
         Ok(match &mut **b {
-            Iter::Arr(a, i, m) => { let (a, i, m) = (*a, *i, *m); if i == usize::MAX { return Ok(None); } let n = match self.h.k(a) { Kind::Array(v) => v.len(), Kind::Typed { len, .. } => *len as usize, _ => { let n = self.geto(a, k::length)?; self.to_len(n)? } }; self.it_set(o, if i < n { i + 1 } else { usize::MAX }); if i >= n { return Ok(None); } let v = if m == 0 { V::Undef } else { match self.h.k(a) { Kind::Array(v) if v.at(i) != V::Empty => v.at(i), _ => self.geto(a, K::of(i))? } }; Some(match m { 0 => V::from(i), 1 => v, _ => self.array(vec![V::from(i), v]) }) }
+            Iter::Arr(a, i, m) => { let (a, i, m) = (*a, *i, *m); if i == usize::MAX { return Ok(None); } let n = match self.h.k(a) { Kind::Array(v) => v.len(), Kind::Typed { .. } => { super::bytes::check(self, V::Obj(a))?; super::bytes::count(self, a) } _ => { let n = self.geto(a, k::length)?; self.to_len(n)? } }; self.it_set(o, if i < n { i + 1 } else { usize::MAX }); if i >= n { return Ok(None); } let v = if m == 0 { V::Undef } else { match self.h.k(a) { Kind::Array(v) if v.at(i) != V::Empty => v.at(i), _ => self.geto(a, K::of(i))? } }; Some(match m { 0 => V::from(i), 1 => v, _ => self.array(vec![V::from(i), v]) }) }
             Iter::Keys(..) => loop { let Kind::Iter(b) = &mut self.h.m(o).k else { return Ok(None) }; let Iter::Keys(t, ks, i) = &mut **b else { return Ok(None) }; let Some(&k) = ks.get(*i) else { return Ok(None) }; *i += 1; let t = *t; if self.has(t, k)? { return Ok(Some(V::Str(self.h.kstr(k)))); } },
             Iter::Tab(t, i, m) => { let (t, mut i, m) = (*t, *i, *m); if i == usize::MAX { return Ok(None); } let r = { let (Kind::Map(tb) | Kind::Set(tb)) = self.h.k(t) else { return Ok(None) }; while tb.at(i).is_some_and(|e| e.0 == V::Empty) { i += 1; } tb.at(i) }; self.it_set(o, if r.is_some() { i + 1 } else { usize::MAX }); r.map(|(a, b)| match m { 0 => a, 1 => b, _ => self.array(vec![a, b]) }) }
             Iter::Str(s, i) => { let (s, at) = (*s, *i); self.h.flat(s); let r = self.h.sr(s); if at >= r.len() { return Ok(None); } let n = r.cp(at).1; self.it_set(o, at + n); Some(V::Str(self.h.sub(s, at, at + n))) }
@@ -276,7 +283,7 @@ impl Vm {
                     Op::CopyC(i) => { if let V::Cell(c) = self.st.at(fp + i as usize) { let v = self.h.cv(c); let c = self.h.cell(v); self.st.set(fp + i as usize, V::Cell(c)); } }
                     Op::GetU(i) => { let Kind::Func(f) = self.h.k(func) else { return Ok(Go::Done(None)) }; let v = self.h.cv(f.ups[i as usize]); if v == V::Empty { t!(Err(self.tdz(None))); } self.st.push(v); }
                     Op::SetU(i) | Op::InitU(i) => { let v = pop!(); let Kind::Func(f) = self.h.k(func) else { return Ok(Go::Done(None)) }; let c = f.ups[i as usize]; if matches!(op, Op::SetU(_)) && self.h.cv(c) == V::Empty { t!(Err(self.tdz(None))); } self.h.set_cv(c, v); }
-                    Op::This => { let v = self.st.at(fp - 1); self.st.push(v); } Op::ThisG => self.st.push(V::Obj(self.gl)), Op::NewT => { let v = self.fr[fi].nt; self.st.push(v); } Op::Callee => self.st.push(V::Obj(func)), Op::Home => { let v = match self.h.k(func) { Kind::Func(f) => f.home.map_or(V::Undef, V::Obj), _ => V::Undef }; self.st.push(v); }
+                    Op::This => { let v = self.st.at(fp - 1); self.st.push(v); } Op::ThisG => self.st.push(V::Obj(self.gl)), Op::NewT => { let v = self.fr[fi].nt; self.st.push(v); } Op::Callee => self.st.push(V::Obj(func)), Op::LinkArgs => self.link_args(fp), Op::Home => { let v = match self.h.k(func) { Kind::Func(f) => f.home.map_or(V::Undef, V::Obj), _ => V::Undef }; self.st.push(v); }
                     Op::Glob(k, i) => { let c = ic!(i).map_or(Ic::default(), |c| c.get()); let v = if c.a == LEX { self.h.cv(C(c.b)) } else if let Some(v) = self.get_fast(self.gl, c) { v } else { t!(self.glob(k, ic!(i), false)) }; self.st.push(v); }
                     Op::GlobT(k) => { let v = t!(self.glob(k, None, true)); self.st.push(v); } Op::SetG(k, i) => { let v = top!(); let c = ic!(i).map_or(Ic { shape: NIL, ..Default::default() }, |c| c.get()); if !(c.a == self.gl.0 && self.put_fast(self.gl, c, v)) { t!(self.set_glob(k, v, ic!(i), strict)); } self.st.pop(); }
                     Op::InitG(k) => { let v = pop!(); if let Some(&(c, _)) = self.glex.get(&k.0) { self.h.set_cv(c, v); } }
@@ -289,7 +296,7 @@ impl Vm {
                     Op::Idx2 => { let i = pop!(); let o = top!(); self.st.push(i); let r = t!(self.index(o, i)); self.st.pop(); put!(r); self.st.push(o); }
                     Op::SetIdx => {
                         let n = self.st.len(); let (o, i, v) = (self.st.at(n - 3), self.st.at(n - 2), self.st.at(n - 1)); let mut done = false;
-                        if let (V::Obj(x), V::Num(d)) = (o, i) { let u = d as usize; let ob = self.h.m(x); if u as f64 == d && ob.fl == 0 { if let Kind::Array(a) = &mut ob.k { if u < a.len() { a.set(u, v); done = true; } else if u == a.len() { a.push(v); self.h.bytes += 8; done = true; } } } }
+                        if let (V::Obj(x), V::Num(d)) = (o, i) { let u = d as usize; let odd = self.h.spiky; let ob = self.h.m(x); if u as f64 == d && ob.fl == 0 && !odd { if let Kind::Array(a) = &mut ob.k { if u < a.len() { a.set(u, v); done = true; } else if u == a.len() { a.push(v); self.h.bytes += 8; done = true; } } } }
                         if !done { self.fr[fi].pc = pc as u32; let V::Obj(x) = o else { if o.nullish() { let k = self.show(i); let m = format!("Cannot set properties of {} (setting '{k}')", if o == V::Null { "null" } else { "undefined" }); return self.te(m); } self.st.truncate(n - 3); self.st.push(v); return Ok(Go::Next(pc)) }; let k = t!(self.to_key(i)); let ok = t!(self.put(x, k, v, o, None)); if !ok && strict { let m = format!("Cannot assign to read only property '{}' of object", self.h.ktext(k)); t!(self.te::<()>(m)); } } self.st.truncate(n - 3); self.st.push(v);
                     }
                     Op::DelDot(k) => { let v = top!(); let o = t!(self.to_obj(v)); let r = t!(self.delete(o, k)); if !r && strict { t!(self.te::<()>("Cannot delete property")); } put!(V::Bool(r)); } Op::DelIdx => { let n = self.st.len(); let (v, i) = (self.st.at(n - 2), self.st.at(n - 1)); let o = t!(self.to_obj(v)); let k = t!(self.to_key(i)); let r = t!(self.delete(o, k)); if !r && strict { t!(self.te::<()>("Cannot delete property")); } self.st.pop(); put!(V::Bool(r)); }

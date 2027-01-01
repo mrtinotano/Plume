@@ -1,7 +1,8 @@
 """Runs the official JavaScript tests (Test262) against the engine of Plume and says what fails.
 
-python tools/exam.py TESTS PROGRAM [OUT] [--only TEXT]
-TESTS: a copy of github.com/tc39/test262. PROGRAM: what `cargo test --no-run` builds. OUT: where to leave every failure.
+python tools/exam.py TESTS PROGRAM OUT [--only TEXT]   runs them (SHARD=k/n: only that share) and leaves every result in OUT
+python tools/exam.py --report FOLDER                   adds up what the shares have left in FOLDER
+TESTS: a copy of github.com/tc39/test262. PROGRAM: what `cargo test --no-run` builds.
 """
 import collections, os, pathlib, re, subprocess, sys, threading, time
 
@@ -24,20 +25,13 @@ def part(prog, root, only, k, n, lines):
         if ended: return
         lines.append(f'! crash {now} 0\tthe program died: {p.returncode}'); print('died in', now, p.returncode, flush=True)
 
-def main():
-    args = [a for a in sys.argv[1:] if not a.startswith('--')]; only = sys.argv[sys.argv.index('--only') + 1] if '--only' in sys.argv else ''
-    if only: args.remove(only)
-    root, prog = pathlib.Path(args[0]).resolve(), str(pathlib.Path(args[1]).resolve()); out = pathlib.Path(args[2]) if len(args) > 2 else None
-    n = int(os.environ.get('JOBS') or os.cpu_count() or 2); lines = []; t = time.time(); th = [threading.Thread(target=part, args=(prog, root, only, k, n, lines)) for k in range(n)]
-    for x in th: x.start()
-    for x in th: x.join()
-    if not lines: sys.exit('no test has run')
+def report(lines):
     files = {}; why = []; slow = []
     for l in lines:
         head, _, msg = l.partition('\t'); ok, mode, path, ms = head.split(' '); files[path] = files.get(path, True) and ok == '+'
         if ok == '!': why.append((path, mode, msg))
         slow.append((int(ms), path))
-    good = sum(files.values()); print(f'\n== {good} of {len(files)} files: {100 * good / max(1, len(files)):.2f} % ({time.time() - t:.0f} s)')
+    good = sum(files.values()); print(f'\n== {good} of {len(files)} files: {100 * good / max(1, len(files)):.2f} %')
     def table(depth, least):
         d = collections.defaultdict(lambda: [0, 0])
         for f, ok in files.items(): k = '/'.join(f.split('/')[1:-1][:depth]); d[k][0] += ok; d[k][1] += 1
@@ -48,5 +42,15 @@ def main():
     c = collections.defaultdict(set); [c[same(m)].add(f) for f, _, m in why]; print('-- by reason')
     for m, f in sorted(c.items(), key=lambda x: -len(x[1]))[:150]: print(f'{len(f):5} {m}   [{min(f, key=len)[5:]}]')
     print('-- slow'); [print(ms, p) for ms, p in sorted(slow, reverse=True)[:12]]
-    if out: out.write_text('\n'.join('\t'.join(w) for w in sorted(why)), encoding='utf8')
+
+def main():
+    if sys.argv[1] == '--report': return report([l for f in sorted(pathlib.Path(sys.argv[2]).rglob('*.txt')) for l in f.read_text(encoding='utf8').split('\n') if l])
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]; only = sys.argv[sys.argv.index('--only') + 1] if '--only' in sys.argv else ''
+    if only: args.remove(only)
+    root, prog = pathlib.Path(args[0]).resolve(), str(pathlib.Path(args[1]).resolve()); k, m = map(int, os.environ.get('SHARD', '0/1').split('/'))
+    n = int(os.environ.get('JOBS') or os.cpu_count() or 2); lines = []; th = [threading.Thread(target=part, args=(prog, root, only, k * n + i, m * n, lines)) for i in range(n)]
+    for x in th: x.start()
+    for x in th: x.join()
+    if not lines: sys.exit('no test has run')
+    pathlib.Path(args[2]).write_text('\n'.join(sorted(lines, key=lambda l: l.split(' ')[2])), encoding='utf8'); report(lines)
 if __name__ == '__main__': sys.stdout.reconfigure(encoding='utf8'); main()
