@@ -59,7 +59,7 @@
 - **Mac** (macOS 12 или новее): откройте файл [`.dmg`](https://github.com/mrtinotano/Plume/releases/latest) и перетащите Plume в «Программы».
 - **Linux** (Ubuntu 22.04, Debian 12 или столь же новый, на Intel, AMD или ARM): распакуйте файл [`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest) и откройте `plume`.
 - **Android** (11 или новее): откройте файл [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) на телефоне и разрешите установку.
-- **iPhone и iPad** (iOS 17 или новее): в App Store его нет. Файл [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) не подписан, и чтобы подписать его и установить на свои устройства, нужна учётная запись разработчика Apple.
+- **iPhone и iPad** (iOS 17 или новее): в App Store его нет, но бесплатной учётной записи Apple достаточно, чтобы установить файл [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) на своё устройство с помощью программы вроде AltStore или Sideloadly, которая подпишет его за вас. Apple требует обновлять подпись каждые 7 дней или раз в год с платной учётной записью разработчика. На настоящем iPhone его ещё не проверяли.
 
 Plume сообщает о новой версии: согласитесь, и он загрузит её, проверит подлинность и установит, сохранив вкладки, пароли и настройки. На iPhone и iPad он только сообщает. Для этого он раз в день обращается к GitHub; это можно отключить в настройках.
 

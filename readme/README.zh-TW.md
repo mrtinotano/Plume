@@ -59,7 +59,7 @@
 - **Mac**（macOS 12 或更新版本）：打開 [`.dmg`](https://github.com/mrtinotano/Plume/releases/latest) 檔案，把 Plume 拖到「應用程式」。
 - **Linux**（Ubuntu 22.04、Debian 12 或同樣新的版本，Intel、AMD 或 ARM）：解壓縮 [`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest) 檔案，開啟 `plume`。
 - **Android**（11 或更新版本）：在手機上開啟 [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) 檔案並允許安裝。
-- **iPhone 和 iPad**（iOS 17 或更新版本）：不在 App Store 中。[`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) 檔案沒有簽署，需要 Apple 開發者帳號才能簽署並裝到你自己的裝置上。
+- **iPhone 和 iPad**（iOS 17 或更新版本）：不在 App Store 中，但只要有免費的 Apple 帳號，就能用 AltStore 或 Sideloadly 這類替你簽署的程式，把 [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) 檔案裝到自己的裝置上。Apple 要求每 7 天續簽一次，付費開發者帳號則每年一次。尚未在真正的 iPhone 上試過。
 
 有新版本時 Plume 會告訴你：按同意，它就會下載、驗證真偽並安裝，分頁、密碼和設定都會保留。在 iPhone 和 iPad 上只會通知。為此它每天向 GitHub 查詢一次，可以在設定中關閉。
 

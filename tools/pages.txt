@@ -347,17 +347,17 @@ Instalar
 <b>Android</b>（11 或更高版本）：在手机上打开 <code>.apk</code> 文件并允许安装。
 <b>Android</b>（11 或更新版本）：在手機上開啟 <code>.apk</code> 檔案並允許安裝。
 # i5
-<b>iPhone and iPad</b> (iOS 17 or later): it is not in the App Store. The <code>.ipa</code> file is not signed, and you need an Apple developer account to sign it and put it on your own devices.
-<b>iPhone y iPad</b> (iOS 17 o posterior): no está en la App Store. El archivo <code>.ipa</code> va sin firmar, y hace falta una cuenta de desarrollador de Apple para firmarlo y ponerlo en tus propios dispositivos.
-<b>iPhone et iPad</b> (iOS 17 ou ultérieur) : il n'est pas sur l'App Store. Le fichier <code>.ipa</code> n'est pas signé, et il faut un compte développeur Apple pour le signer et le mettre sur vos propres appareils.
-<b>iPhone und iPad</b> (ab iOS 17): nicht im App Store. Die <code>.ipa</code>-Datei ist nicht signiert; um sie zu signieren und auf deine eigenen Geräte zu bringen, brauchst du ein Apple-Entwicklerkonto.
-<b>iPhone e iPad</b> (iOS 17 o successivo): non è sull'App Store. Il file <code>.ipa</code> non è firmato, e serve un account sviluppatore Apple per firmarlo e metterlo sui tuoi dispositivi.
-<b>iPhone e iPad</b> (iOS 17 ou posterior): não está na App Store. O arquivo <code>.ipa</code> não é assinado, e é preciso uma conta de desenvolvedor da Apple para assiná-lo e colocá-lo nos seus próprios aparelhos.
-<b>iPhone и iPad</b> (iOS 17 или новее): в App Store его нет. Файл <code>.ipa</code> не подписан, и чтобы подписать его и установить на свои устройства, нужна учётная запись разработчика Apple.
-<b>iPhone と iPad</b>（iOS 17 以降）：App Store にはありません。<code>.ipa</code> ファイルは署名されておらず、署名して自分の端末に入れるには Apple の開発者アカウントが必要です。
-<b>iPhone과 iPad</b>(iOS 17 이상): App Store에는 없습니다. <code>.ipa</code> 파일은 서명되어 있지 않아, 서명해서 자기 기기에 넣으려면 Apple 개발자 계정이 필요합니다.
-<b>iPhone 和 iPad</b>（iOS 17 或更高版本）：不在 App Store 中。<code>.ipa</code> 文件没有签名，需要 Apple 开发者账号才能签名并装到你自己的设备上。
-<b>iPhone 和 iPad</b>（iOS 17 或更新版本）：不在 App Store 中。<code>.ipa</code> 檔案沒有簽署，需要 Apple 開發者帳號才能簽署並裝到你自己的裝置上。
+<b>iPhone and iPad</b> (iOS 17 or later): it is not in the App Store, but a free Apple Account is enough to put the <code>.ipa</code> file on your own device, with a program such as AltStore or Sideloadly that signs it for you. Apple makes you renew it every 7 days, or once a year with a paid developer account. It has not been tried on a real iPhone yet.
+<b>iPhone y iPad</b> (iOS 17 o posterior): no está en la App Store, pero basta una cuenta de Apple gratuita para poner el archivo <code>.ipa</code> en tu propio dispositivo, con un programa como AltStore o Sideloadly que lo firma por ti. Apple obliga a renovarlo cada 7 días, o una vez al año con una cuenta de desarrollador de pago. Aún no se ha probado en un iPhone de verdad.
+<b>iPhone et iPad</b> (iOS 17 ou ultérieur) : il n'est pas sur l'App Store, mais un compte Apple gratuit suffit pour mettre le fichier <code>.ipa</code> sur votre propre appareil, avec un programme comme AltStore ou Sideloadly qui le signe pour vous. Apple oblige à le renouveler tous les 7 jours, ou une fois par an avec un compte développeur payant. Il n'a pas encore été essayé sur un vrai iPhone.
+<b>iPhone und iPad</b> (ab iOS 17): nicht im App Store, aber ein kostenloser Apple Account genügt, um die <code>.ipa</code>-Datei auf dein eigenes Gerät zu bringen, mit einem Programm wie AltStore oder Sideloadly, das sie für dich signiert. Apple verlangt, sie alle 7 Tage zu erneuern, oder einmal im Jahr mit einem bezahlten Entwicklerkonto. Auf einem echten iPhone wurde sie noch nicht ausprobiert.
+<b>iPhone e iPad</b> (iOS 17 o successivo): non è sull'App Store, ma basta un account Apple gratuito per mettere il file <code>.ipa</code> sul tuo dispositivo, con un programma come AltStore o Sideloadly che lo firma per te. Apple obbliga a rinnovarlo ogni 7 giorni, o una volta all'anno con un account sviluppatore a pagamento. Non è ancora stato provato su un vero iPhone.
+<b>iPhone e iPad</b> (iOS 17 ou posterior): não está na App Store, mas basta uma conta Apple gratuita para colocar o arquivo <code>.ipa</code> no seu próprio aparelho, com um programa como AltStore ou Sideloadly, que o assina para você. A Apple obriga a renová-lo a cada 7 dias, ou uma vez por ano com uma conta de desenvolvedor paga. Ainda não foi testado em um iPhone de verdade.
+<b>iPhone и iPad</b> (iOS 17 или новее): в App Store его нет, но бесплатной учётной записи Apple достаточно, чтобы установить файл <code>.ipa</code> на своё устройство с помощью программы вроде AltStore или Sideloadly, которая подпишет его за вас. Apple требует обновлять подпись каждые 7 дней или раз в год с платной учётной записью разработчика. На настоящем iPhone его ещё не проверяли.
+<b>iPhone と iPad</b>（iOS 17 以降）：App Store にはありませんが、無料の Apple Account があれば、署名を代行する AltStore や Sideloadly などのプログラムで <code>.ipa</code> ファイルを自分の端末に入れられます。Apple の決まりで 7 日ごと、有料の開発者アカウントなら年に 1 回の更新が必要です。実機の iPhone ではまだ試していません。
+<b>iPhone과 iPad</b>(iOS 17 이상): App Store에는 없지만, 무료 Apple 계정만 있으면 대신 서명해 주는 AltStore나 Sideloadly 같은 프로그램으로 <code>.ipa</code> 파일을 자기 기기에 넣을 수 있습니다. Apple 규정상 7일마다, 유료 개발자 계정이면 1년에 한 번 갱신해야 합니다. 실제 iPhone에서는 아직 시험하지 않았습니다.
+<b>iPhone 和 iPad</b>（iOS 17 或更高版本）：不在 App Store 中，但只要有免费的 Apple 账户，就能用 AltStore 或 Sideloadly 这类替你签名的程序，把 <code>.ipa</code> 文件装到自己的设备上。Apple 要求每 7 天续签一次，付费开发者账号则每年一次。尚未在真正的 iPhone 上试过。
+<b>iPhone 和 iPad</b>（iOS 17 或更新版本）：不在 App Store 中，但只要有免費的 Apple 帳號，就能用 AltStore 或 Sideloadly 這類替你簽署的程式，把 <code>.ipa</code> 檔案裝到自己的裝置上。Apple 要求每 7 天續簽一次，付費開發者帳號則每年一次。尚未在真正的 iPhone 上試過。
 # i6
 In Settings you can make it your default browser, except on iPhone and iPad.
 En Ajustes puedes hacerlo tu navegador predeterminado, menos en iPhone y iPad.

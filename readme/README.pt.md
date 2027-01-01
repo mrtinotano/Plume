@@ -59,7 +59,7 @@
 - **Mac** (macOS 12 ou posterior): abra o arquivo [`.dmg`](https://github.com/mrtinotano/Plume/releases/latest) e arraste o Plume para Aplicativos.
 - **Linux** (Ubuntu 22.04, Debian 12 ou igualmente recente, com Intel, AMD ou ARM): descompacte o arquivo [`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest) e abra `plume`.
 - **Android** (11 ou posterior): abra o arquivo [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) no celular e permita a instalação.
-- **iPhone e iPad** (iOS 17 ou posterior): não está na App Store. O arquivo [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) não é assinado, e é preciso uma conta de desenvolvedor da Apple para assiná-lo e colocá-lo nos seus próprios aparelhos.
+- **iPhone e iPad** (iOS 17 ou posterior): não está na App Store, mas basta uma conta Apple gratuita para colocar o arquivo [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) no seu próprio aparelho, com um programa como AltStore ou Sideloadly, que o assina para você. A Apple obriga a renová-lo a cada 7 dias, ou uma vez por ano com uma conta de desenvolvedor paga. Ainda não foi testado em um iPhone de verdade.
 
 O Plume avisa quando há uma nova versão: diga que sim e ele a baixa, confere se é autêntica e a instala, mantendo suas guias, senhas e ajustes. No iPhone e no iPad ele só avisa. Para saber, pergunta ao GitHub uma vez por dia; você pode desativar isso nas configurações.
 

@@ -59,7 +59,7 @@
 - **Mac**(macOS 12 이상): [`.dmg`](https://github.com/mrtinotano/Plume/releases/latest) 파일을 열고 Plume을 응용 프로그램으로 끌어다 놓습니다.
 - **Linux**(Ubuntu 22.04, Debian 12 또는 그만큼 최신 버전, Intel·AMD·ARM): [`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest) 파일의 압축을 풀고 `plume`을 엽니다.
 - **Android**(11 이상): 휴대전화에서 [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) 파일을 열고 설치를 허용합니다.
-- **iPhone과 iPad**(iOS 17 이상): App Store에는 없습니다. [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) 파일은 서명되어 있지 않아, 서명해서 자기 기기에 넣으려면 Apple 개발자 계정이 필요합니다.
+- **iPhone과 iPad**(iOS 17 이상): App Store에는 없지만, 무료 Apple 계정만 있으면 대신 서명해 주는 AltStore나 Sideloadly 같은 프로그램으로 [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) 파일을 자기 기기에 넣을 수 있습니다. Apple 규정상 7일마다, 유료 개발자 계정이면 1년에 한 번 갱신해야 합니다. 실제 iPhone에서는 아직 시험하지 않았습니다.
 
 새 버전이 나오면 Plume이 알려 줍니다. 승낙하면 내려받아 진짜인지 확인하고 설치하며, 탭과 비밀번호, 설정은 그대로 둡니다. iPhone과 iPad에서는 알려 주기만 합니다. 이를 위해 하루에 한 번 GitHub에 확인하며, 설정에서 끌 수 있습니다.
 

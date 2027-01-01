@@ -59,7 +59,7 @@
 - **Mac** (macOS 12 or later): open the [`.dmg`](https://github.com/mrtinotano/Plume/releases/latest) file and drag Plume to Applications.
 - **Linux** (Ubuntu 22.04, Debian 12 or as recent, on Intel, AMD or ARM): unpack the [`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest) file and open `plume`.
 - **Android** (11 or later): open the [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) file on the phone and allow installing it.
-- **iPhone and iPad** (iOS 17 or later): it is not in the App Store. The [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) file is not signed, and you need an Apple developer account to sign it and put it on your own devices.
+- **iPhone and iPad** (iOS 17 or later): it is not in the App Store, but a free Apple Account is enough to put the [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) file on your own device, with a program such as AltStore or Sideloadly that signs it for you. Apple makes you renew it every 7 days, or once a year with a paid developer account. It has not been tried on a real iPhone yet.
 
 Plume tells you when there is a new version: say yes and it downloads it, checks that it is genuine and installs it, keeping your tabs, passwords and settings. On iPhone and iPad it only tells you. To know, it asks GitHub once a day; you can turn that off in Settings.
 

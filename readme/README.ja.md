@@ -59,7 +59,7 @@
 - **Mac**（macOS 12 以降）：[`.dmg`](https://github.com/mrtinotano/Plume/releases/latest) ファイルを開き、Plume を「アプリケーション」にドラッグします。
 - **Linux**（Ubuntu 22.04、Debian 12 と同じくらい新しいもの。Intel、AMD、ARM）：[`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest) ファイルを展開し、`plume` を開きます。
 - **Android**（11 以降）：スマートフォンで [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) ファイルを開き、インストールを許可します。
-- **iPhone と iPad**（iOS 17 以降）：App Store にはありません。[`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) ファイルは署名されておらず、署名して自分の端末に入れるには Apple の開発者アカウントが必要です。
+- **iPhone と iPad**（iOS 17 以降）：App Store にはありませんが、無料の Apple Account があれば、署名を代行する AltStore や Sideloadly などのプログラムで [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) ファイルを自分の端末に入れられます。Apple の決まりで 7 日ごと、有料の開発者アカウントなら年に 1 回の更新が必要です。実機の iPhone ではまだ試していません。
 
 新しいバージョンが出ると Plume が知らせます。承諾すると、ダウンロードして本物であることを確認し、タブやパスワード、設定を残したままインストールします。iPhone と iPad ではお知らせだけです。確認のため 1 日に 1 回 GitHub に問い合わせますが、設定でオフにできます。
 
