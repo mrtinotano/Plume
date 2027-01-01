@@ -43,7 +43,7 @@ impl App {
     }
     /// Vuelve a poner las pestañas de la última vez, dormidas: no gastan nada hasta que se mira una. Dice si alguna queda delante. Con otra ventana abierta, son cosa de ella.
     pub fn restore(&mut self) -> bool {
-        let Some(k) = &self.kept else { return false }; let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(self.guard.dir.join("datos/ventana")) else { return false }; if f.try_lock().is_err() { return false; } let (l, cur): Tabs = if self.prefs.get("abrir") == "nueva" { Default::default() } else { k.last() }; self.log.mine = Some(f);
+        let Some(k) = &self.kept else { return false }; let f = self.guard.dir.join("datos/ventana"); if !f.exists() { crate::kept::write(&f, Some(b"")); } let Ok(f) = std::fs::File::open(f) else { return false }; if f.try_lock().is_err() { return false; } let (l, cur): Tabs = if self.prefs.get("abrir") == "nueva" { Default::default() } else { k.last() }; self.log.mine = Some(f);
         for (url, title) in l.into_iter().filter(|t| web(&t.0)).take(300) { self.tabs.push(Tab { id: self.next_id, hist: vec![Entry { url: url.clone(), ..Default::default() }], url, title, nap: true, ..Default::default() }); self.next_id += 1; }
         self.cur = self.tabs.len().saturating_sub(1); if cur as usize >= self.tabs.len() { return false; } self.cur = cur as usize; self.select(self.cur); true
     }

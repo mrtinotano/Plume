@@ -1,0 +1,13 @@
+espera 4
+foto @/1_inicio.png
+web http://127.0.0.1:8765/campos.html
+espera 4
+foto @/2_campos.png
+web https://example.org/
+espera 6
+foto @/3_ejemplo.png
+web https://es.wikipedia.org/wiki/Pluma
+espera 9
+foto @/4_wikipedia.png
+di se acabó
+fin

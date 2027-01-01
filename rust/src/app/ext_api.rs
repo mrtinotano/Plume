@@ -2,7 +2,7 @@
 //! Quién pide se sabe por su máquina de JavaScript, nunca por lo que diga: por eso una página no puede hacerse pasar por una extensión.
 use super::*;
 use super::ext_net::Sentry;
-use super::ext_ui::{Card, Looks, POP, Pop, Shown};
+use super::{ext_ui::{Card, Looks, POP, Pop, Shown}, split::Away};
 use crate::cookies::Cookie;
 use crate::ext::{J, entries, json, pattern, quote, within};
 use std::collections::{BTreeMap, HashMap};
@@ -30,19 +30,19 @@ pub(super) fn now_ms() -> f64 { std::time::SystemTime::now().duration_since(std:
 /// Un objeto en JSON con las claves de otro puestas encima.
 pub(super) fn merge(old: &str, new: &str) -> String { let mut m = entries(old.as_bytes()).unwrap_or_default(); for (k, v) in entries(new.as_bytes()).unwrap_or_default() { match m.iter_mut().find(|e| e.0 == k) { Some(e) => e.1 = v, None => m.push((k, v)) } } Area::json(m.iter().map(|e| (&e.0, &e.1))) }
 /// Guion de fondo. `tab` solo tiene página mientras está en marcha; `mail` espera a que acabe de arrancar.
-pub(super) struct Back { ext: Rc<Extension>, pub(super) tab: Tab, /** lo que escuchaba, para despertarlo solo si le interesa */ wants: Vec<String>, known: bool, fails: u8, used: Instant, mail: Vec<Note>, log: Vec<String> }
-impl Back { /** vigila la red */ pub(super) fn guards(&self) -> bool { self.ext.has("webRequest") } /** ha fallado, pero aún se confía en él */ pub(super) fn shaky(&self) -> bool { self.fails > 0 && self.fails < 3 } pub(super) fn on(&self) -> bool { self.tab.page.as_ref().is_some_and(|p| p.js.is_some()) } pub(super) fn loaded(&self) -> bool { self.tab.page.as_ref().and_then(|p| p.js.as_ref()).is_some_and(|v| v.d.phase > 2) } }
+pub(super) struct Back { ext: Rc<Extension>, pub(super) tab: Tab, /** lo que escuchaba, para despertarlo solo si le interesa */ wants: Vec<String>, known: bool, fails: u8, used: Instant, mail: Vec<Note>, log: Vec<String>, /** cómo está, si vive en otro proceso (ver `Out::Rest`) */ pub(super) rest: u8 }
+impl Back { /** vigila la red */ pub(super) fn guards(&self) -> bool { self.ext.has("webRequest") } /** ha fallado, pero aún se confía en él */ pub(super) fn shaky(&self) -> bool { self.fails > 0 && self.fails < 3 } pub(super) fn on(&self) -> bool { self.tab.page.as_ref().is_some_and(|p| p.js.is_some()) || (self.tab.away.is_some() && self.rest < 3) } pub(super) fn loaded(&self) -> bool { self.tab.page.as_ref().and_then(|p| p.js.as_ref()).is_some_and(|v| v.d.phase > 2) || (self.tab.away.is_some() && matches!(self.rest, 1 | 2)) }
+    /** espera algo de la red */ fn asking(&self) -> bool { self.tab.page.as_ref().and_then(|p| p.js.as_ref()).is_some_and(|v| v.d.asking()) || (self.tab.away.is_some() && self.rest == 1) } pub(super) fn note(&mut self, l: Vec<String>) { self.log.extend(l); let n = self.log.len().saturating_sub(100); self.log.drain(..n); } }
 #[derive(Default)] pub(super) struct Area { pub(super) map: BTreeMap<String, String>, size: usize, file: Option<PathBuf>, dirty: Option<Instant> }
 impl Area {
     fn open(file: Option<PathBuf>) -> Area {
         let mut a = Area { file, ..Default::default() }; let Some(f) = &a.file else { return a }; let Ok(b) = std::fs::read(f) else { return a };
-        match entries(&b) { Some(l) => { a.size = l.iter().map(|e| e.0.len() + e.1.len()).sum(); a.map = l.into_iter().collect(); } None => { let _ = std::fs::copy(f, f.with_extension("roto")); } } a
+        match entries(&b) { Some(l) => { a.size = l.iter().map(|e| e.0.len() + e.1.len()).sum(); a.map = l.into_iter().collect(); } None => { crate::kept::write(&f.with_extension("roto"), Some(&b)); } } a
     }
     fn json<'a>(l: impl Iterator<Item = (&'a String, &'a String)>) -> String { let mut s = String::from("{"); for (k, v) in l { if s.len() > 1 { s.push(','); } s += &quote(k); s.push(':'); s += v; } s.push('}'); s }
     pub(super) fn put(&mut self, k: String, v: String) -> Option<String> { self.size += k.len() + v.len(); let n = k.len(); let old = self.map.insert(k, v); if let Some(o) = &old { self.size -= n + o.len(); } self.dirty.get_or_insert_with(Instant::now); old }
     pub(super) fn cut(&mut self, k: &str) -> Option<String> { let o = self.map.remove(k)?; self.size -= k.len() + o.len(); self.dirty.get_or_insert_with(Instant::now); Some(o) }
-    /// Guarda en otro archivo y lo cambia de golpe: si se corta a medias, sigue estando lo de antes.
-    fn save(&mut self) { if self.dirty.take().is_none() { return; } let Some(f) = &self.file else { return }; let t = f.with_extension("nuevo"); if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); } if std::fs::write(&t, Area::json(self.map.iter())).is_ok() { let _ = std::fs::rename(&t, f); } }
+    fn save(&mut self) { if self.dirty.take().is_some() && let Some(f) = &self.file { crate::kept::write(f, Some(Area::json(self.map.iter()).as_bytes())); } }
 }
 /// Todo lo de las extensiones que está en marcha.
 pub struct Hub { pub(super) backs: Vec<Back>, areas: HashMap<String, Area>, /** quién escucha qué */ ears: Vec<(Addr, String, String)>, talks: Vec<Talk>, last: u32, /** cómo estaban las pestañas la última vez que se contó, si alguien lo pregunta */ was: Option<(u32, Vec<(u32, String, String, bool)>)>, pub(super) started: bool, alarms: Vec<Alarm>, pub(super) ports: Vec<Port>, pub(super) nets: Sentry, /** avisos y preguntas a la vista */ pub(super) cards: Vec<Card>, /** ventanita abierta y aspecto de los botones */ pub(super) pop: Option<Pop>, pub(super) looks: Looks, /** menú contextual a la vista, y dónde ha pulsado la persona */ pub(super) menu: Option<Shown>, pub(super) spot: (i32, i32), /** lo que aguanta sin hacer nada un guion de fondo, y lo menos que puede tardar una alarma */ pub linger: Duration, pub least: Duration }
@@ -53,18 +53,19 @@ impl Hub { fn back(&mut self, i: usize) -> Option<&mut Back> { self.backs.get_mu
 
 impl App {
     pub(super) fn at(&mut self, i: usize) -> Option<&mut Tab> { if i == POP { if self.behind() { self.hub.pop.as_mut().map(|p| &mut p.tab) } else { None } } else if i >= BACK { self.hub.back(i).map(|b| &mut b.tab) } else { self.tabs.get_mut(i) } }
+    pub(super) fn peek(&self, i: usize) -> Option<&Tab> { if i == POP { self.hub.pop.as_ref().filter(|_| self.behind()).map(|p| &p.tab) } else if i >= BACK { self.hub.backs.get(i - BACK).map(|b| &b.tab) } else { self.tabs.get(i) } }
     /// Pestaña o guion de fondo con ese número.
     pub(super) fn find(&self, id: u32) -> Option<usize> { self.tabs.iter().position(|t| t.id == id).or_else(|| self.hub.backs.iter().position(|b| b.tab.id == id).map(|k| k + BACK)).or_else(|| self.hub.pop.as_ref().is_some_and(|p| self.behind() && p.tab.id == id).then_some(POP)) }
     pub(super) fn backs(&self) -> std::ops::Range<usize> { BACK..BACK + self.hub.backs.len() }
-    pub(super) fn alive(&self, a: Addr) -> bool { let t = match self.find(a.tab) { Some(POP) => &self.hub.pop.as_ref().unwrap().tab, Some(i) if i >= BACK => &self.hub.backs[i - BACK].tab, Some(i) => &self.tabs[i], None => return false }; t.page_gen == a.gen_ && (t.page.as_ref().is_some_and(|p| p.vms().any(|x| x.0 == a.who)) || t.away.as_ref().is_some_and(|w| a.who as usize <= w.exts.len())) }
+    pub(super) fn alive(&self, a: Addr) -> bool { let Some(t) = self.find(a.tab).and_then(|i| self.peek(i)) else { return false }; t.page_gen == a.gen_ && (t.page.as_ref().is_some_and(|p| p.vms().any(|x| x.0 == a.who)) || t.away.as_ref().is_some_and(|w| a.who as usize <= w.exts.len())) }
     fn runs(&self, host: &str) -> bool { self.guard.exts.list.iter().any(|e| e.on && e.host == host) }
 
     // ---------- guiones de fondo ----------
     /// Pone al día los guiones de fondo con las extensiones encendidas, y apaga lo que quede de las demás.
     pub(super) fn ext_sync(&mut self) {
         for e in self.guard.exts.list.clone() { if e.on && !e.optional.is_empty() { let l = self.kept("permisos", &e, true).map.keys().filter(|p| e.optional.iter().any(|o| within(p, o))).cloned().collect(); *e.extra.borrow_mut() = l; } }
-        let mut old = std::mem::take(&mut self.hub.backs); for e in self.guard.exts.list.clone() { if !e.on || e.back.is_none() { continue; } match old.iter().position(|b| b.ext.host == e.host) { Some(k) => self.hub.backs.push(old.swap_remove(k)), None => { let id = self.next_id; self.next_id += 1; self.hub.backs.push(Back { ext: e, tab: Tab { id, ..Default::default() }, wants: vec![], known: false, fails: 0, used: Instant::now(), mail: vec![], log: vec![] }); if self.hub.started { self.first_run(self.hub.backs.len() - 1); } } } }
-        for i in 0..self.tabs.len() { if let Some(a) = &self.tabs[i].away { let l: Vec<String> = a.exts.iter().filter(|e| !self.runs(&e.host)).map(|e| e.host.clone()).collect(); if !l.is_empty() { self.split.send(a.proc_, self.tabs[i].id, a.gen_, In::Unplug(l)); } } let Some(p) = &self.tabs[i].page else { continue }; let off: Vec<usize> = (0..p.worlds.len()).filter(|&k| !self.runs(&p.worlds[k].ext.host)).collect(); let mine = p.ext.as_ref().is_some_and(|e| !self.runs(&e.host)); let p = self.tabs[i].page.as_mut().unwrap(); for k in off { p.worlds[k].js = None; } if mine { p.js = None; } } if self.hub.pop.as_ref().is_some_and(|p| !self.runs(&p.host)) { self.close_pop(); } for e in self.guard.exts.list.clone() { if !e.on { self.hub.looks.forget(&e.host); self.hub.cards.retain(|c| c.host != e.host); } } self.cmd(Cmd::Chrome); if self.hub.started { self.ext_arm(); }
+        let mut old = std::mem::take(&mut self.hub.backs); for e in self.guard.exts.list.clone() { if !e.on || e.back.is_none() { continue; } match old.iter().position(|b| b.ext.host == e.host) { Some(k) => self.hub.backs.push(old.swap_remove(k)), None => { let id = self.next_id; self.next_id += 1; self.hub.backs.push(Back { ext: e, tab: Tab { id, ..Default::default() }, wants: vec![], known: false, fails: 0, used: Instant::now(), mail: vec![], log: vec![], rest: 0 }); if self.hub.started { self.first_run(self.hub.backs.len() - 1); } } } }
+        for i in 0..self.tabs.len() { if let Some(a) = &self.tabs[i].away { let l: Vec<String> = a.exts.iter().filter(|e| !self.runs(&e.host)).map(|e| e.host.clone()).collect(); if !l.is_empty() { self.split.send(a.proc_, self.tabs[i].id, a.gen_, In::Unplug(l)); } if [&self.tabs[i].away, &self.tabs[i].coming].into_iter().flatten().any(|a| a.own.as_ref().is_some_and(|e| !self.runs(&e.host))) { self.cancel(i); self.tabs[i].loading = false; self.fallen(i, "La extensión de esta página está apagada."); } } let Some(p) = &self.tabs[i].page else { continue }; let off: Vec<usize> = (0..p.worlds.len()).filter(|&k| !self.runs(&p.worlds[k].ext.host)).collect(); let mine = p.ext.as_ref().is_some_and(|e| !self.runs(&e.host)); let p = self.tabs[i].page.as_mut().unwrap(); for k in off { p.worlds[k].js = None; } if mine { p.js = None; } } if self.hub.pop.as_ref().is_some_and(|p| !self.runs(&p.host)) { self.close_pop(); } for e in self.guard.exts.list.clone() { if !e.on { self.hub.looks.forget(&e.host); self.hub.cards.retain(|c| c.host != e.host); } } self.cmd(Cmd::Chrome); if self.hub.started { self.ext_arm(); }
     }
     /// Recupera las alarmas de las extensiones que se acaban de encender, y olvida las de las apagadas.
     fn ext_arm(&mut self) {
@@ -78,27 +79,31 @@ impl App {
     fn first_run(&mut self, k: usize) {
         let e = self.hub.backs[k].ext.clone(); let f = self.guard.dir.join("datos/extensiones").join(format!("{}.version", e.id)); let was = std::fs::read_to_string(&f).ok();
         let (name, a) = match was { Some(v) if v == e.version => ("runtime.onStartup", "[]".into()), Some(v) => ("runtime.onInstalled", format!("[{{\"reason\":\"update\",\"previousVersion\":{}}}]", quote(&v))), None => ("runtime.onInstalled", "[{\"reason\":\"install\"}]".into()) };
-        if name != "runtime.onStartup" { for w in KEPT { let _ = std::fs::remove_file(f.with_file_name(format!("{}.{w}.json", e.id))); self.hub.areas.remove(&format!("{w}/{}", e.id)); } if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(&f, &e.version); } self.wake_back(k, Some(Note { name: name.into(), a, from: String::new(), id: None }));
+        if name != "runtime.onStartup" { for w in KEPT { crate::kept::write(&f.with_file_name(format!("{}.{w}.json", e.id)), None); self.hub.areas.remove(&format!("{w}/{}", e.id)); } crate::kept::write(&f, Some(e.version.as_bytes())); } self.wake_back(k, Some(Note { name: name.into(), a, from: String::new(), id: None }));
     }
     /// Arranca un guion de fondo si está parado y le deja algo que atender. Falso: no puede.
     pub(super) fn wake_back(&mut self, k: usize, n: Option<Note>) -> bool {
-        let env = self.env(); let b = &mut self.hub.backs[k]; b.used = Instant::now(); if b.fails > 2 { return false; }
+        let (env, apart) = (self.env(), self.split.on()); let b = &mut self.hub.backs[k]; b.used = Instant::now(); if b.fails > 2 { return false; }
         if !b.on() {
             let Some(w) = &b.ext.back else { return false }; let (path, src) = if w.page.is_empty() { ("_fondo.html", w.files.iter().map(|f| format!("<script src=\"/{}\"{}></script>", escape_html(f.trim_start_matches('/')), if w.module { " type=module" } else { "" })).collect::<String>().into_bytes()) } else { (&w.page[..], b.ext.read(&w.page).unwrap_or_default()) };
+            if apart {
+                let (e, url) = (b.ext.clone(), b.ext.url(path)); let t = &mut b.tab; t.gen_ += 1; t.page_gen = t.gen_; let (tab, g) = (t.id, t.gen_); let Some(id) = self.house(&url) else { self.hub.backs[k].fails += 1; return false }; let mut a = Away::new(id, g, &url, true, false); a.own = Some(e.clone()); let b = &mut self.hub.backs[k]; b.tab.away = Some(a); b.rest = 0; if let Some(n) = n { b.mail.push(n); } self.sync();
+                self.split.send(id, tab, g, In::Load(Box::new(wire::Trip { url, body: src, ctype: "text/html".into(), csp: String::new(), public: true, posted: false, hist: 1, sy: 0., pack: Default::default(), kin: None, own: Some((e.guest(), true)) }))); return true;
+            }
             let mut p = Page::new(&b.ext.url(path), src, env); p.ext = Some(b.ext.clone()); p.store = self.stores.entry(net::origin(&p.url)).or_default().clone(); let t = &mut b.tab; t.gen_ += 1; t.page_gen = t.gen_; p.tag = (t.id, t.gen_); t.page = Some(Box::new(p)); Page::boot(&mut t.page, vec![]); Page::js(&mut t.page, |v| v.d.live = true); self.gets(BACK + k, false);
         }
         let b = &mut self.hub.backs[k]; if let Some(n) = n { b.mail.push(n); } b.on()
     }
-    fn stop_back(&mut self, k: usize) { let b = &mut self.hub.backs[k]; if let Some(mut p) = b.tab.page.take() { let l = p.js.as_mut().map_or_else(|| std::mem::take(&mut p.log), |v| std::mem::take(&mut v.log)); b.log.extend(l); let n = b.log.len().saturating_sub(100); b.log.drain(..n); } }
+    fn stop_back(&mut self, k: usize) { let b = &mut self.hub.backs[k]; b.tab.away = None; if let Some(mut p) = b.tab.page.take() { let l = p.js.as_mut().map_or_else(|| std::mem::take(&mut p.log), |v| std::mem::take(&mut v.log)); b.note(l); } }
     /// Reparte lo que esperaba a que arrancaran, para los que llevan un rato sin nada que hacer, guarda lo cambiado y cuenta lo de las pestañas. Dice cuánto falta para volver a mirar.
     pub(super) fn ext_tick(&mut self) -> Option<Duration> {
         let mut next = self.ext_net(); let mut soon = |d: Duration| next = Some(next.map_or(d, |n| n.min(d)));
         for k in 0..self.hub.backs.len() {
-            let b = &mut self.hub.backs[k]; if b.tab.page.is_none() { continue; } let a = Addr { tab: b.tab.id, gen_: b.tab.page_gen, who: 0 };
+            let b = &mut self.hub.backs[k]; if b.tab.page.is_none() && b.tab.away.is_none() { continue; } let a = Addr { tab: b.tab.id, gen_: b.tab.page_gen, who: 0 };
             if !b.on() { b.fails += 1; b.mail.clear(); b.log.push("El guion de fondo se ha detenido.".into()); self.stop_back(k); continue; }   // ha fallado o se ha pasado de memoria o de tiempo
             if b.loaded() { b.known = true; for n in std::mem::take(&mut b.mail) { let hears = n.name.starts_with('#') || self.hub.ears.iter().any(|e| e.0 == a && e.2 == n.name); if hears { self.give(a, &n); } else if n.name == "runtime.onConnect" { for p in &mut self.hub.ports { if n.a.starts_with(&format!("[\"{}\"", p.id)) { p.b.retain(|&b| b != a); p.deaf = p.b.is_empty(); } } } else if let Some(id) = n.id { self.answered(a, id, "absent", ""); } } }
-            let b = &self.hub.backs[k]; if b.ext.back.as_ref().is_some_and(|w| w.always) { continue; } let idle = b.used.elapsed(); let v = b.tab.page.as_ref().and_then(|p| p.js.as_ref());
-            let held = !b.loaded() || v.is_some_and(|v| v.d.asking()) || self.hub.talks.iter().any(|t| t.to.contains(&a)) || self.hub.nets.l.iter().any(|w| w.a == a); if idle >= self.hub.linger && (!held || (idle >= self.hub.linger * 10 && !b.guards())) { self.stop_back(k); plat::trim(); } else { soon(self.hub.linger.saturating_sub(idle).max(Duration::from_millis(if idle >= self.hub.linger { 1000 } else { 1 }))); }
+            let b = &self.hub.backs[k]; if b.ext.back.as_ref().is_some_and(|w| w.always) { continue; } let idle = b.used.elapsed();
+            let held = !b.loaded() || b.asking() || self.hub.talks.iter().any(|t| t.to.contains(&a)) || self.hub.nets.l.iter().any(|w| w.a == a); if idle >= self.hub.linger && (!held || (idle >= self.hub.linger * 10 && !b.guards())) { self.stop_back(k); plat::trim(); } else { soon(self.hub.linger.saturating_sub(idle).max(Duration::from_millis(if idle >= self.hub.linger { 1000 } else { 1 }))); }
         }
         // Alarmas que ya tocan. Las que se pasaron con el navegador cerrado suenan una vez.
         let now = now_ms(); while let Some(k) = self.hub.alarms.iter().position(|a| a.at <= now) {
@@ -294,7 +299,7 @@ impl App {
     // ---------- peticiones ----------
     /// Un script de una extensión pide algo.
     pub(super) fn ext_ask(&mut self, i: usize, who: u32, req: u32, op: &str, l: &[String]) {
-        let Some(t) = self.at(i) else { return }; let me = Addr { tab: t.id, gen_: t.page_gen, who }; if let Some(w) = link() { return w.send(me.tab, me.gen_, Out::Ext((who, req, op.into(), l.to_vec()))); } let Some(e) = t.page.as_ref().and_then(|p| if who == 0 { p.ext.clone() } else { Some(p.worlds.get(who as usize - 1)?.ext.clone()) }).or_else(|| t.away.as_ref()?.exts.get((who as usize).checked_sub(1)?).cloned()) else { return };
+        let Some(t) = self.at(i) else { return }; let me = Addr { tab: t.id, gen_: t.page_gen, who }; if let Some(w) = link() { return w.send(me.tab, me.gen_, Out::Ext((who, req, op.into(), l.to_vec()))); } let Some(e) = t.page.as_ref().and_then(|p| if who == 0 { p.ext.clone() } else { Some(p.worlds.get(who as usize - 1)?.ext.clone()) }).or_else(|| { let a = t.away.as_ref()?; if who == 0 { a.own.clone() } else { a.exts.get(who as usize - 1).cloned() } }) else { return };
         if !self.runs(&e.host) { return; } if let Some(b) = self.hub.back(i) { b.used = Instant::now(); } match self.ext_do(i, me, &e, req, op, l) { Ok(None) => {} Ok(Some(s)) => self.reply(me, req, Ok(s)), Err(s) => self.reply(me, req, Err(s)) }
     }
     /// `None`: se contestará más tarde, o no hace falta.

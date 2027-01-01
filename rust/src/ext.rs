@@ -132,7 +132,7 @@ fn key(h: &str) -> u64 { exact(h.as_bytes()) }
 
 impl Exts {
     pub fn load(dir: &Path) -> Exts {
-        let mut x = Exts { dir: dir.into(), ..Default::default() }; let f = x.passes(); if !f.exists() && x.dir.join("bloqueador").exists() { let _ = f.parent().map(std::fs::create_dir_all); let _ = std::fs::write(&f, x.pass("bloqueador")); }   // la que viene con el navegador empieza encendida
+        let mut x = Exts { dir: dir.into(), ..Default::default() }; let f = x.passes(); if !f.exists() && x.dir.join("bloqueador").exists() { crate::kept::write(&f, Some(x.pass("bloqueador").as_bytes())); }   // la que viene con el navegador empieza encendida
         let ok = std::fs::read_to_string(f).unwrap_or_default(); let mut ds: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect(); ds.sort();
         for d in ds {
             let Some(m) = std::fs::read(d.join("manifest.json")).ok() else { continue }; let Some(j) = json(&m) else { continue }; let id = d.file_name().unwrap_or_default().to_string_lossy().into_owned(); let get = |k: &str| j.get(k).str().to_string();
@@ -174,7 +174,7 @@ impl Exts {
     }
     pub fn toggle(&mut self, id: &str) {
         let Some(e) = self.list.iter().find(|e| e.id == id) else { return }; let f = self.passes(); let mut l: Vec<String> = std::fs::read_to_string(&f).unwrap_or_default().lines().filter(|l| l.split_once(' ').is_none_or(|l| l.1 != id)).map(str::to_string).collect(); if !e.on { l.push(self.pass(id)); }
-        if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(f, l.join("\n")); *self = Exts::load(&self.dir.clone());
+        crate::kept::write(&f, Some(l.join("\n").as_bytes())); *self = Exts::load(&self.dir.clone());
     }
     pub fn blocked(&self, url: &str, u: &Url, page_host: &str, k: Kind) -> bool {
         if self.rules.is_empty() { return false; } let third = site(&u.host) != site(page_host); let inside = |v: &[String], h: &str| v.iter().any(|d| under(h, d)); let (mut best, mut block) = (0, false);

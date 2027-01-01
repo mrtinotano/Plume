@@ -12,6 +12,11 @@ pub fn label(r: &mut Response) { if pdf(&r.ctype) { let last = r.url.split('#').
 pub fn keeps(r: &Response) -> bool { (200..300).contains(&r.status) && r.status != 204 && (r.head("content-disposition").trim_start().to_ascii_lowercase().starts_with("attachment") || !shown(&r.ctype)) }
 /// Signos que no se ven o que dan la vuelta al texto: con ellos, `foto gpj.exe` se leería al revés.
 pub fn sly(c: char) -> bool { c.is_control() || matches!(c as u32, 0xAD | 0x61C | 0x180E | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFE00..=0xFE0F | 0xFEFF | 0xE0000..=0xE0FFF) }
+/// ¿Puede hacer algo en el equipo con solo abrirlo? Programas, guiones, instaladores, discos que se montan y documentos que llevan programas dentro.
+pub fn acts(name: &str) -> bool {
+    const L: &str = " exe com scr cpl msi msp mst msix msixbundle appx appxbundle appinstaller bat cmd ps1 ps1xml ps2 psc1 psd1 psm1 vb vbs vbe js jse ws wsf wsh wsc sct hta dll sys drv ocx jar jnlp reg inf ins isp job chm hlp gadget application appref-ms xbap xll xla xlam iqy slk rdp msc diagcab iso img vhd vhdx one docm dotm xlsm xltm pptm potm ppam ppsm sldm ade adp mdb accde vsto crx sh ";
+    name.rsplit_once('.').is_some_and(|(_, e)| L.contains(&format!(" {} ", e.trim_end().to_lowercase())) && !e.trim().is_empty() && !e.trim_end().contains(' '))
+}
 /// Un nombre que sirve en Windows y no engaña a nadie.
 pub fn tidy(name: &str) -> String {
     let s = name.rsplit(['/', '\\']).next().unwrap_or(""); let s: String = s.chars().filter(|&c| !sly(c)).map(|c| if "<>:\"|?*".contains(c) { '_' } else { c }).collect(); let s = s.trim_matches([' ', '.', '\u{A0}', '\u{3000}']); if s.is_empty() { return "descarga".into(); }
@@ -49,6 +54,7 @@ pub fn filter(accept: &str) -> String {
 #[cfg(test)] mod tests {
     use super::*;
     #[test] fn tipos_de_archivo() { assert_eq!((kind("a.JPG"), kind("a.tar.zip"), kind("a.zzz"), kind("jpg")), ("image/jpeg", "application/zip", "", "")); assert_eq!(filter(" .PDF, image/png,.a|b,.;*,image/png , .png"), "*.pdf;*.png"); assert!(filter("image/*").starts_with("*.jpg;*.jpeg") && !filter("image/*").contains("mp4")); assert_eq!((&filter("*/*")[..], &filter("application/x-raro")[..], &filter("*")[..]), ("", "", "")); }
+    #[test] fn los_que_hacen_algo() { for n in ["a.exe", "A.EXE", "foto.jpg.scr", "x.ps1 ", "disco.iso", "hoja.xlsm", "x.JAR"] { assert!(acts(&tidy(n)), "{n}"); } for n in ["a.pdf", "exe", "a.exe.txt", "a.zip", "a.docx", "a.", "a. exe b", "programa exe"] { assert!(!acts(&tidy(n)), "{n}"); } }
     /// Ningún nombre sale de la carpeta, ni engaña, ni pisa algo de Windows.
     #[test] fn nombres_de_archivo() {
         for (a, b) in [("informe final.pdf", "informe final.pdf"), ("../../Inicio/x.exe", "x.exe"), ("C:\\Windows\\y.dll", "y.dll"), ("a:b.txt", "a_b.txt"), ("x.txt:Zone.Identifier", "x.txt_Zone.Identifier"), ("foto\u{202E}gpj.exe", "fotogpj.exe"), ("con", "_con"), ("Aux.txt", "_Aux.txt"), ("COM1.log", "_COM1.log"), ("com¹", "_com¹"), ("LPT12.txt", "LPT12.txt"), ("nul .txt", "_nul.txt"), ("a.lnk", "a.lnk.descarga"), ("Desktop.INI", "Desktop.INI.descarga"), ("x.exe. . ", "x.exe"), ("...", "descarga"), ("", "descarga"), ("a\r\n\0b.txt", "ab.txt"), ("ñandú 日本.txt", "ñandú 日本.txt"), ("..", "descarga")] { assert_eq!(tidy(a), b, "{a:?}"); assert_eq!(tidy(b), b); }

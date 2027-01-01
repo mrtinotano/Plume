@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.mrtinotano.plume">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+    <queries><intent><action android:name="android.intent.action.GET_CONTENT"/><data android:mimeType="*/*"/></intent></queries>
+    <!-- extractNativeLibs: cada web va en un proceso propio, y Android solo deja arrancar programas desde la carpeta donde los saca él. -->
+    <application android:label="Plume" android:icon="@mipmap/icono" android:theme="@style/Plume" android:allowBackup="false" android:extractNativeLibs="true" android:usesCleartextTraffic="true" android:supportsRtl="true" android:enableOnBackInvokedCallback="true" android:hasFragileUserData="true" android:resizeableActivity="true">
+        <activity android:name=".Plume" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale|colorMode|touchscreen">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/><category android:name="android.intent.category.APP_BROWSER"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/><data android:scheme="https"/></intent-filter>
+        </activity>
+        <activity android:name=".Privada" android:exported="false" android:process=":privada" android:taskAffinity="io.github.mrtinotano.plume.privada" android:launchMode="singleTask" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale|colorMode|touchscreen"/>
+    </application>
+</manifest>

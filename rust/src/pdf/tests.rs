@@ -65,12 +65,6 @@ fn open(b: Vec<u8>) -> Doc { Doc::open(b, b"").map_err(|e| e.0).unwrap() }
         let f = format!("{}/azar_{}_{n}.pdf", how[2], how[0]); std::fs::write(&f, &x).unwrap(); let s = std::time::Instant::now(); let r = std::panic::catch_unwind(|| { let Ok(d) = Doc::open(x, b"") else { return 0 }; for _ in 0..2 { let p = (s.elapsed().subsec_nanos() as usize) % d.pages.len().max(1); if d.pages.len() > p { seen(&d, p, 300, 400); } } 1 }); n += 1; let ms = s.elapsed().as_millis(); worst = worst.max(ms); good += r.as_ref().map_or(0, |g| *g); if r.is_err() || ms > 8000 { bad += 1; println!("MALO {f} {ms} ms {name} {}", r.is_err()); } else { let _ = std::fs::remove_file(&f); }
     } println!("AZAR {n} probados, {good} abiertos, {bad} malos, el más lento {worst} ms");
 }
-/// El archivo que presta el lanzador se lee las veces que haga falta, con el nombre que tenga; ningún otro.
-#[test] fn prestado() {
-    use crate::net; let f = std::env::temp_dir().join(format!("nav {} 100%25 de C#.pdf", std::process::id())); std::fs::write(&f, b"%PDF-hola").unwrap(); let p = f.to_string_lossy().into_owned(); *net::LENT.lock().unwrap() = Some((p.clone(), std::fs::File::open(&f).unwrap()));
-    let u = if cfg!(windows) { format!("file:///{}", p.replace('%', "%25").replace('#', "%23")) } else { format!("file://{}", p.replace('%', "%25").replace('#', "%23")) }; let u = net::parse(u.as_bytes()).unwrap(); let at = String::from_utf8(net::unpct(u.path.as_bytes()).to_vec()).unwrap();
-    for _ in 0..2 { assert_eq!(net::lent(&at).as_deref(), Some(&b"%PDF-hola"[..])); } assert_eq!(net::lent("C:/Windows/win.ini"), None); *net::LENT.lock().unwrap() = None; assert_eq!(net::lent(&at), None); let _ = std::fs::remove_file(&f);
-}
 /// Los que van metidos en una página, con cualquiera de las tres etiquetas, y lo que no es un PDF, no.
 #[test] fn incrustados() {
     let d = crate::html::parse(b"<embed src=a.PDF?x=1 width=9>uno<object data=b type='application/pdf'><p>dos<iframe src=c></iframe></object>tres<object data=d.swf><b>cuatro</b></object><embed src=e.swf>cinco".to_vec(), "https://uno.example/").dom;

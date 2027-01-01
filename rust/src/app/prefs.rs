@@ -12,7 +12,7 @@ impl Prefs {
     pub fn get(&self, k: &str) -> &str { self.m.get(k).map_or("", |v| v) }
     pub fn set(&mut self, k: &str, v: &str) {
         let v: String = v.chars().filter(|c| !c.is_control()).take(1000).collect(); if self.get(k) == v { return; } if v.is_empty() { self.m.remove(k); } else { self.m.insert(k.into(), v); }
-        if self.at.as_os_str().is_empty() { return; } let t: String = self.m.iter().map(|(k, v)| format!("{k}={v}\n")).collect(); if let Some(d) = self.at.parent() { let _ = std::fs::create_dir_all(d); } let tmp = self.at.with_extension("nuevo"); if std::fs::write(&tmp, t).is_ok() { let _ = std::fs::rename(&tmp, &self.at); }
+        if self.at.as_os_str().is_empty() { return; } let t: String = self.m.iter().map(|(k, v)| format!("{k}={v}\n")).collect(); crate::kept::write(&self.at, Some(t.as_bytes()));
     }
     /// Lo que empieza por `k`, sin ese principio.
     pub fn all(&self, k: &str) -> impl Iterator<Item = (&str, &str)> { self.m.iter().filter_map(move |(n, v)| Some((n.strip_prefix(k)?, v.as_str()))) }
@@ -28,8 +28,8 @@ impl Prefs {
     pub fn keep_keys(&self) -> bool { self.get("claves") != "no" }
     pub fn zoom(&self) -> f32 { self.get("zoom").parse::<f32>().ok().filter(|z| (30. ..=400.).contains(z)).map_or(1., |z| z / 100.) }
 }
-fn item(s: &str) -> Item { Item { text: s.into(), ..Default::default() } }
-fn bar() -> (Item, Pick) { (Item { sep: true, ..Default::default() }, Pick::None) }
+pub(super) fn item(s: &str) -> Item { Item { text: s.into(), ..Default::default() } }
+pub(super) fn bar() -> (Item, Pick) { (Item { sep: true, ..Default::default() }, Pick::None) }
 
 impl App {
     /// La persona ha cambiado el tema aquí o en Windows.
@@ -45,7 +45,7 @@ impl App {
     /// El botón del final de la barra.
     pub(super) fn main_menu(&mut self) {
         let own = |s: &str, u: &str| (item(s), Pick::Own(u.into())); let key = |s: &str, k: Key, on: bool| (Item { off: !on, ..item(s) }, Pick::Ctrl(k)); let page = web(&self.tabs[self.cur].url); let z = format!("Tamaño: {} %", (self.zoom * 100.).round());
-        let mut o = vec![key("Pestaña nueva\tCtrl+T", Key::Char('T'), true), key("Ventana nueva\tCtrl+N", Key::Char('N'), true), (item("Ventana privada\tCtrl+Mayús+N"), Pick::Tab(Tabby::Private)), bar(), key("Buscar en la página\tCtrl+F", Key::Char('F'), true), key("Imprimir\tCtrl+P", Key::Char('P'), true), key("Guardar la página\tCtrl+S", Key::Char('S'), page), bar(), (item(&z), Pick::None)]; for (s, k) in [("Más grande\tCtrl y +", Key::Plus), ("Más pequeño\tCtrl y -", Key::Minus), ("Normal\tCtrl+0", Key::Char('0'))] { let mut l = key(s, k, true); l.0.depth = 1; o.push(l); }
+        let mut o = self.phone_lines(); o.push(key("Pestaña nueva\tCtrl+T", Key::Char('T'), true)); if !self.bar.touch { o.push(key("Ventana nueva\tCtrl+N", Key::Char('N'), true)); } if !cfg!(target_os = "ios") { o.push((item("Ventana privada\tCtrl+Mayús+N"), Pick::Tab(Tabby::Private))); } o.extend([bar(), key("Buscar en la página\tCtrl+F", Key::Char('F'), true), key("Imprimir\tCtrl+P", Key::Char('P'), true), key("Guardar la página\tCtrl+S", Key::Char('S'), page), bar(), (item(&z), Pick::None)]); for (s, k) in [("Más grande\tCtrl y +", Key::Plus), ("Más pequeño\tCtrl y -", Key::Minus), ("Normal\tCtrl+0", Key::Char('0'))] { let mut l = key(s, k, true); l.0.depth = 1; o.push(l); }
         o.extend([bar(), own("Favoritos", "about:favoritos"), own("Historial\tCtrl+H", "about:historial"), own("Descargas\tCtrl+J", "about:descargas"), own("Contraseñas", "about:claves"), own("Extensiones", "about:extensiones"), own("Bloqueador de anuncios", "about:bloqueador"), own("Sesiones y datos guardados", "about:datos"), bar(), key(if self.starred() { "Quitar de favoritos\tCtrl+D" } else { "Guardar en favoritos\tCtrl+D" }, Key::Char('D'), page), own("Ajustes", "about:ajustes")]);
         let x = self.win_w; self.pop_menu(o, String::new(), x, 0);
     }
@@ -56,7 +56,7 @@ impl App {
     }
     pub(super) fn tabby(&mut self, w: Tabby) {
         let i = self.cur; match w {
-            Tabby::Load => self.reload(), Tabby::Shut => self.close(i), Tabby::Back => self.reopen(), Tabby::Hush => self.hush_tab(i), Tabby::Private => self.setup(5), Tabby::Right => while self.tabs.len() > i + 1 { self.close(self.tabs.len() - 1); }, Tabby::Rest => { while self.tabs.len() > self.cur + 1 { self.close(self.tabs.len() - 1); } while self.cur > 0 { self.close(0); } }
+            Tabby::Load => self.reload(), Tabby::Go(id) => if let Some(i) = self.tabs.iter().position(|t| t.id == id) { self.select(i); }, Tabby::Fore => self.hist_go(false), Tabby::Halt => self.stop(), Tabby::Guard => self.shield(), Tabby::Shut => self.close(i), Tabby::Back => self.reopen(), Tabby::Hush => self.hush_tab(i), Tabby::Private => self.setup(5), Tabby::Right => while self.tabs.len() > i + 1 { self.close(self.tabs.len() - 1); }, Tabby::Rest => { while self.tabs.len() > self.cur + 1 { self.close(self.tabs.len() - 1); } while self.cur > 0 { self.close(0); } }
             Tabby::Twin => { let u = self.t().url.clone(); self.open(&u, true); }
         }
     }
@@ -77,16 +77,17 @@ impl App {
     pub(super) fn prefs_doc(&mut self) -> Vec<u8> {
         self.setup(0); let p = &self.prefs; let pick = |k: &str, now: &str, l: &[(&str, &str)]| format!("<select name={k}>{}</select>", l.iter().map(|(v, t)| format!("<option value=\"{}\"{}>{}</option>", escape_html(v), if *v == now { " selected" } else { "" }, escape_html(t))).collect::<String>());
         let now = p.finder(); let known = FINDERS.iter().any(|f| f.1 == now); let mut l: Vec<(&str, &str)> = FINDERS.iter().map(|f| (f.1, f.0)).collect(); l.push(("otro", "Otro…")); let z = (p.zoom() * 100.).round().to_string(); let zooms: Vec<String> = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300].map(|z| z.to_string()).to_vec(); let zl: Vec<(String, String)> = zooms.iter().cloned().chain((!zooms.contains(&z)).then(|| z.clone())).map(|v| (v.clone(), format!("{v} %"))).collect(); let zl: Vec<(&str, &str)> = zl.iter().map(|x| (&x.0[..], &x.1[..])).collect();
-        let sys = match p.sys.as_deref() { Some("1") => "<p>Es tu navegador predeterminado: los enlaces de otros programas se abren aquí.</p>".into(), Some("0") => "<p>Windows ya lo conoce. Falta que tú lo elijas: en su ventana, pulsa <b>Establecer como predeterminado</b>.</p><p><a href=\"about:ajustes?windows\">Abrir esa ventana</a></p>".into(), Some(_) => String::from("<p>Para que los enlaces de otros programas se abran aquí. Al pulsar se abre la ventana de Windows donde se elige; nada cambia hasta que lo elijas tú allí.</p><p><a href=\"about:ajustes?windows\">Hacerlo mi navegador predeterminado</a></p>"), None => String::new() };
+        let sys = match p.sys.as_deref() { Some("1") => "<p>Es tu navegador predeterminado: los enlaces de otros programas se abren aquí.</p>".into(), Some("0") => "<p>Windows ya lo conoce. Falta que tú lo elijas: en su ventana, pulsa <b>Establecer como predeterminado</b>.</p><p><a href=\"about:ajustes?windows\">Abrir esa ventana</a></p>".into(), Some(_) if cfg!(not(windows)) => "<p>Para que los enlaces de otros programas se abran aquí.</p><p><a href=\"about:ajustes?windows\">Hacerlo mi navegador predeterminado</a></p>".into(), Some(_) => String::from("<p>Para que los enlaces de otros programas se abran aquí. Al pulsar se abre la ventana de Windows donde se elige; nada cambia hasta que lo elijas tú allí.</p><p><a href=\"about:ajustes?windows\">Hacerlo mi navegador predeterminado</a></p>"), None => String::new() };
         let mut h = format!("<h1>Ajustes</h1>{}", std::mem::take(&mut self.told)); if h.len() > 16 { h = h.replacen("</h1>", "</h1><p class=e>", 1) + "</p>"; } let p = &self.prefs;
         h += &format!("<form class=f action=\"about:ajustes\"><label>Buscador{}</label><label>Dirección de otro buscador<input name=otro value=\"{}\" placeholder=\"https://ejemplo.com/buscar?q=%s\"></label><label>Página de inicio y de las pestañas nuevas<input name=portada value=\"{}\" placeholder=\"La del navegador\"></label><label>Al abrir el navegador{}</label><label>Tema de las webs{}</label><label>Tamaño de las webs{}</label><label>Contraseñas{}</label><label>Fila de favoritos bajo la barra (Ctrl+Mayús+B){}</label><label>Idioma{}</label><p><button>Guardar</button></p></form>",
             pick("buscador", if known { now } else { "otro" }, &l), if known { String::new() } else { escape_html(now) }, escape_html(p.get("portada")), pick("abrir", if p.get("abrir") == "nueva" { "nueva" } else { "pestanas" }, &[("pestanas", "Recuperar las pestañas de la última vez"), ("nueva", "Empezar de cero")]), pick("tema", match p.get("tema") { "" => "windows", t => t }, &[("windows", "Como Windows"), ("claro", "Claro"), ("oscuro", "Oscuro")]), pick("zoom", &z, &zl), pick("claves", if p.keep_keys() { "si" } else { "no" }, &[("si", "Preguntar si se guardan"), ("no", "No preguntar nunca")]), pick("barra", if p.get("barra") == "si" { "si" } else { "no" }, &[("no", "Escondida"), ("si", "A la vista")]), pick("idioma", p.get("idioma"), &[("", "Como Windows")].into_iter().chain(crate::say::ALL.map(|l| (l.0, l.1))).collect::<Vec<_>>()));
-        if !sys.is_empty() { h += &format!("<h2>Navegador predeterminado</h2>{sys}<h2>Accesos directos</h2><p>Pone uno en el escritorio y otro en el menú Inicio.</p><p><a href=\"about:ajustes?accesos\">Crear los accesos directos</a></p><p class=g><a href=\"about:ajustes?quitar\">Quitar de Windows lo que ha puesto el navegador</a></p>"); }
+        if !sys.is_empty() { h += &format!("<h2>Navegador predeterminado</h2>{sys}"); }
+        if !sys.is_empty() && cfg!(any(windows, target_os = "linux")) { h += &format!("<h2>Accesos directos</h2>{}<p><a href=\"about:ajustes?accesos\">Crear los accesos directos</a></p><p class=g><a href=\"about:ajustes?quitar\">Quitar de Windows lo que ha puesto el navegador</a></p>", if cfg!(windows) { "<p>Pone uno en el escritorio y otro en el menú Inicio.</p>" } else { "" }); }
         h += &self.bell_list(); doc("Ajustes", &(h + "<h2>Lo demás</h2><p><a href=\"about:favoritos\">Favoritos</a> · <a href=\"about:historial\">Historial</a> · <a href=\"about:descargas\">Descargas</a> · <a href=\"about:claves\">Contraseñas</a> · <a href=\"about:extensiones\">Extensiones</a> · <a href=\"about:bloqueador\">Bloqueador de anuncios</a> · <a href=\"about:datos\">Sesiones y datos guardados</a></p><p class=g>Plume " + env!("CARGO_PKG_VERSION") + " · <a href=\"https://github.com/mrtinotano/Plume\">GitHub</a> · <a href=\"https://ko-fi.com/adriamartin\">♥ Ko-fi</a></p>"))
     }
 }
 /// Lo que se le hace a una pestaña desde su menú.
-#[derive(Clone, Copy, PartialEq, Debug)] pub(super) enum Tabby { Load, Twin, Shut, Rest, Right, Back, Hush, Private }
+#[derive(Clone, Copy, PartialEq, Debug)] pub(super) enum Tabby { /** ir a esa */ Go(u32), Fore, Halt, /** el bloqueador, en esta web */ Guard, Load, Twin, Shut, Rest, Right, Back, Hush, Private }
 
 #[cfg(test)] #[test] fn ajustes() {
     let d = crate::tests::dir("ajustes"); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); let new = || { let mut a = App::new(&d, false); a.set_size(800, 600); a }; let mut a = new(); assert!(a.prefs.search("dos palabras").starts_with("https://html.duckduckgo.com/html/?q=dos")); a.open(HOME, true); let i = a.cur;

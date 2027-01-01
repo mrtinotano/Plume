@@ -10,13 +10,13 @@ use crate::kept::Pass;
 /// Lo que ha escrito la persona para entrar: en qué campo está la contraseña, quién es, cuál es, y si desde entonces la página ha mandado algo.
 pub struct Typed { node: Id, user: String, pass: String, sent: bool }
 /// `who`: en la web, el último usuario que se ha escrito y en qué sitio, por si la contraseña se pide en otra página. Lo demás es de la ventana. `field`: se está escribiendo en un cuadro de contraseña. `typed`: en qué web se ha escrito una a mano, y cuándo. `no`: las que la persona no ha querido guardar. `list`: lo que se ofrece. `show`: qué se hace con cuál en `about:claves`.
-#[derive(Default)] pub(super) struct Keys { who: (String, String), pub field: bool, pub typed: Option<(u32, u32, Instant)>, no: Vec<String>, list: Option<List>, show: (String, String) }
+#[derive(Default)] pub(super) struct Keys { who: (String, String), pub field: bool, pub typed: Option<(u32, u32, Instant)>, no: Vec<String>, list: Option<List>, show: (String, String), /** cuándo ha demostrado la persona quién es, y para qué se le está preguntando */ pub proof: Option<Instant>, wait: Option<(String, String)> }
 /// Los usuarios que hay para ese sitio, debajo del campo en el que se está. `alone`: la página solo pide el usuario, así que no se le da la contraseña.
-struct List { site: String, alone: bool, at: [i32; 4], l: Vec<String>, on: Option<usize>, born: Option<Instant> }
+struct List { /** nada: están cerradas con la maestra, y lo que se ofrece es abrirlas */ site: String, alone: bool, at: [i32; 4], l: Vec<String>, on: Option<usize>, born: Option<Instant> }
 /// Número con el que se reconoce la lista al pulsar, y cuántos salen.
 pub(super) const KEYS: usize = usize::MAX - 2; const FEW: usize = 6;
 /// Un clic antes de este tiempo no iba para lo que acaba de salir.
-const EARLY: Duration = Duration::from_millis(500);
+const EARLY: Duration = Duration::from_millis(500); /** lo que vale haber demostrado quién es */ const SURE: Duration = Duration::from_secs(60);
 
 // ---------- la web ----------
 fn hint(d: &Dom, n: Id, w: &str) -> bool { d.attr(n, a!("autocomplete")).text().to_ascii_lowercase().split_whitespace().any(|x| x.starts_with(w)) }
@@ -75,7 +75,7 @@ impl App {
     fn keys_of(&self, site: &str) -> Vec<Pass> { let mut l = self.kept.as_ref().map_or(vec![], |k| k.keys()); l.retain(|k| kin(&k.0, site)); l }
     /// Una web dice que la persona acaba de entrar. Solo cuenta si de verdad ha escrito una contraseña en ella, y una vez por cada vez que la escribe.
     pub(super) fn login(&mut self, who: (u32, u32), site: &str, user: String, pass: String) {
-        if self.keys.typed.take_if(|t| (t.0, t.1) == who).is_none_or(|t| t.2.elapsed() > Duration::from_secs(120)) || self.kept.is_none() || !self.prefs.keep_keys() || !web(site) || pass.is_empty() || pass.len() > 1000 || user.len() > 300 { return; }
+        if self.keys.typed.take_if(|t| (t.0, t.1) == who).is_none_or(|t| t.2.elapsed() > Duration::from_secs(120)) || self.kept.as_ref().is_none_or(|k| k.sealed() == Some(false)) || !self.prefs.keep_keys() || !web(site) || pass.is_empty() || pass.len() > 1000 || user.len() > 300 { return; }
         let l = self.keys_of(site); if l.iter().any(never) { return; } let user: String = user.chars().filter(|c| !c.is_control()).collect(); let user = if user.is_empty() && l.len() == 1 { l[0].1.clone() } else { user };   // al cambiarla no siempre se dice de quién es
         let old = l.iter().find(|k| k.1 == user); if old.is_some_and(|k| k.2 == pass) { return; } let site = old.map_or(site, |k| &k.0).to_string(); let new = (site, user, pass); if self.keys.no.contains(&mark_of(&format!("{new:?}"))) { return; }
         while let Some(k) = self.hub.cards.iter().position(|c| c.login.as_ref().is_some_and(|l| l.0 == new.0)) { self.hub.drop_card(k); }
@@ -88,9 +88,10 @@ impl App {
     }
 
     /// Se ha abierto un cuadro para escribir en un campo de entrar: debajo, lo que hay guardado para ese sitio.
-    pub(super) fn offer(&mut self, site: &str, role: u8, at: [i32; 4]) { if role == 0 || self.split.edit.is_none() { return; } let l: Vec<String> = self.keys_of(site).into_iter().rev().filter(|k| !never(k)).map(|k| k.1).take(FEW).collect(); if !l.is_empty() { self.keys.list = Some(List { site: site.into(), alone: role == 3, at, l, on: None, born: None }); self.cmd(Cmd::View); } }
+    pub(super) fn offer(&mut self, site: &str, role: u8, at: [i32; 4]) { if role == 0 || self.split.edit.is_none() { return; } if self.kept.as_ref().is_some_and(|k| k.sealed() == Some(false)) { self.keys.list = Some(List { site: String::new(), alone: true, at, l: vec![loc("Abrir mis contraseñas").into()], on: None, born: None }); return self.cmd(Cmd::View); } let l: Vec<String> = self.keys_of(site).into_iter().rev().filter(|k| !never(k)).map(|k| k.1).take(FEW).collect(); if !l.is_empty() { self.keys.list = Some(List { site: site.into(), alone: role == 3, at, l, on: None, born: None }); self.cmd(Cmd::View); } }
     /// Esc quita la lista, si está.
     pub fn offer_esc(&mut self) -> bool { let on = self.offers(); self.offer_shut(); on }
+    #[cfg(test)] pub(super) fn keys_list(&self) -> Vec<String> { self.keys.list.as_ref().map_or(vec![], |o| o.l.clone()) }
     pub(super) fn offers(&self) -> bool { self.keys.list.is_some() }
     pub(super) fn offer_shut(&mut self) { if self.keys.list.take().is_some() { self.cmd(Cmd::View); } }
     /// El cuadro se ha movido.
@@ -106,7 +107,7 @@ impl App {
     pub(super) fn offer_click(&mut self, h: Hit) { if let (Some(o), Hit::Button(i)) = (&mut self.keys.list, h) { if o.born.is_some_and(|t| t.elapsed() >= EARLY) { o.on = Some(i); self.offer_take(); } } }
     /// Rellena con lo señalado. Se lee ahora del disco, y va solo a la web en la que se está escribiendo.
     pub(super) fn offer_take(&mut self) -> bool {
-        let Some(i) = self.keys.list.as_ref().and_then(|o| o.on) else { return false }; let (Some(o), Some((to, tab, g, _))) = (self.keys.list.take(), self.split.edit) else { return false };
+        let Some(i) = self.keys.list.as_ref().and_then(|o| o.on) else { return false }; let (Some(o), Some((to, tab, g, _))) = (self.keys.list.take(), self.split.edit) else { return false }; if o.site.is_empty() { self.open_own("about:claves"); return true; }
         if let Some(k) = self.keys_of(&o.site).into_iter().find(|k| !never(k) && k.1 == o.l[i]) { self.split.send(to, tab, g, In::Fill((k.1, if o.alone { String::new() } else { k.2 }))); } self.cmd(Cmd::FocusEdit); self.cmd(Cmd::View); true
     }
     pub(super) fn paint_offer(&mut self, c: &mut Canvas, y: i32, sh: i32) {
@@ -122,18 +123,31 @@ impl App {
     // ---------- about:claves ----------
     pub(super) fn keys_go(&mut self, arg: &str) {
         if arg == "traer" { return self.bring(super::bring::KEYS); }
-        let Some((what, m)) = arg.split_once('=') else { return }; let Some(d) = &self.kept else { return }; let Some(k) = d.keys().into_iter().find(|k| mark_of(&format!("{} {}", k.0, k.1)) == m) else { return };
+        if arg == "olvidar" || arg == "perder" { self.keys.show = (arg.into(), String::new()); if let Some(d) = self.kept.as_ref().filter(|_| arg == "perder") { d.lose(); } return; }
+        let Some((what, m)) = arg.split_once('=') else { return }; if matches!(what, "ver" | "copiar") && self.keys.proof.is_none_or(|t| t.elapsed() > SURE) { let ok = self.split.farm.as_mut().is_some_and(|f| f.nest.prove()); if ok { self.keys.wait = Some((what.into(), m.into())); } else { self.told = loc("Ahora mismo no se puede comprobar que eres tú. Si ya hay un cuadro de Windows preguntándolo, contéstalo.").into(); } return; } let Some(d) = &self.kept else { return }; let Some(k) = d.keys().into_iter().find(|k| mark_of(&format!("{} {}", k.0, k.1)) == m) else { return };
         match what { "borrar" => d.key(&k.0, &k.1, None), "copiar" => self.cmd(Cmd::CopySecret(k.2)), _ => {} } if what != "borrar" { self.keys.show = (what.into(), m.into()); }
     }
+    /// Lo que ha dicho Windows de la persona que está delante.
+    pub(super) fn proved(&mut self, ok: bool) { let Some((what, m)) = self.keys.wait.take() else { return }; self.keys.proof = ok.then(Instant::now); if ok && let Some(i) = self.tabs.iter().position(|t| t.url == "about:claves") { self.navigate(i, &format!("about:claves?{what}={m}"), vec![], false); } }
+    /// La contraseña maestra: escribirla, ponerla o quitarla. Solo desde la propia página.
+    pub(super) fn keys_post(&mut self, body: &[u8]) {
+        let l = super::bring::args(&body.text()); let get = |k: &str| l.iter().find(|a| a.0 == k).map(|a| &a.1[..]); let Some(d) = &self.kept else { return };
+        let t = if let Some(w) = get("abrir") { if d.unseal(w) { "" } else { "No es esa." } } else if let Some(w) = get("quitar") { if d.unseal(w) && d.seal(None) { "Ya no hay contraseña maestra." } else { "No es esa." } }
+            else if let (Some(a), Some(b)) = (get("nueva"), get("otra")) { if a != b { "No has escrito lo mismo las dos veces." } else if a.chars().count() < 8 { "Tiene que tener al menos 8 letras o números." } else if d.sealed().is_none() && d.seal(Some(a)) { "Hecho. Te la pediré una vez cada vez que abras el navegador. No la olvides: nadie puede recuperarla." } else { "No se ha podido poner." } } else { return }; self.told = loc(t).into();
+    }
     pub(super) fn keys_doc(&mut self) -> Vec<u8> {
+        let lost = self.keys.show.0 == "olvidar"; if self.kept.as_ref().is_some_and(|k| k.sealed() == Some(false)) {
+            return doc("Contraseñas", &format!("<h1>Contraseñas</h1>{}<p>Están cerradas con tu contraseña maestra.</p><form method=post action=\"about:claves\"><input type=password name=abrir> <button>Abrir</button></form>{}", self.say_told(), if lost { std::mem::take(&mut self.keys.show); "<p>Sin ella no se pueden leer. Si sigues, se borran todas y empiezas de nuevo.</p><p><a href=\"about:claves?perder\">Borrarlas todas</a> · <a href=\"about:claves\">No</a></p>" } else { "<p class=g><a href=\"about:claves?olvidar\">No me acuerdo</a></p>" }));
+        }
         let (what, on) = std::mem::take(&mut self.keys.show); let mut h = format!("<h1>Contraseñas</h1>{}", self.say_told()); let Some(d) = &self.kept else { return doc("Contraseñas", &(h + "<p>Ahora mismo no se guarda nada en el disco.</p>")) }; let mut l = d.keys(); l.sort_by(|a, b| (cut(&a.0), &a.1).cmp(&(cut(&b.0), &b.1))); let (off, l): (Vec<Pass>, Vec<Pass>) = l.into_iter().partition(never);
-        h += "<p class=g>Están en este equipo, cifradas, y solo tu cuenta de Windows puede leerlas. Nunca se rellenan solas: al pulsar en el campo de una web sale una lista con lo que hay para ella, y eliges tú.</p>"; if l.is_empty() { h += "<p>No hay ninguna. Cuando entres en una web, te preguntaré si quieres guardarla.</p>"; }
+        h += "<p class=g>Están en este equipo, cifradas, y solo tu cuenta de Windows puede leerlas. Antes de enseñarte una, Windows comprueba que eres tú. Nunca se rellenan solas: al pulsar en el campo de una web sale una lista con lo que hay para ella, y eliges tú.</p>"; if l.is_empty() { h += "<p>No hay ninguna. Cuando entres en una web, te preguntaré si quieres guardarla.</p>"; }
         for k in &l {
             let m = mark_of(&format!("{} {}", k.0, k.1)); let is = |w: &str| on == m && what == w; let go = |w: &str, t: &str| format!("<a href=\"about:claves?{w}={m}\">{t}</a>");
             h += &format!("<div class=e><div><a href=\"{0}\"><b>{1}</b></a>{2}<br><span class=g>{3}</span>{4}</div>", escape_html(&k.0), escape_html(bare_host(&k.0)), if scheme(&k.0) == "http" { " <span class=g>sin cifrar</span>" } else { "" }, escape_html(named(&k.1)), if is("ver") { format!("<br><code>{}</code>", escape_html(&k.2)) } else { String::new() });
             h += &if is("quitar") { format!("<span>¿Borrarla?</span>{}<a href=\"about:claves\">No</a></div>", go("borrar", "Sí, borrar")) } else { format!("{}{}{}</div>", if is("ver") { "<a href=\"about:claves\">Ocultar</a>".into() } else { go("ver", "Ver") }, if is("copiar") { "<span class=g>Copiada</span>".into() } else { go("copiar", "Copiar") }, go("quitar", "Borrar")) };
         }
-        if !off.is_empty() { h += "<h2>Aquí no se pregunta nunca</h2>"; } for k in &off { h += &format!("<div class=e><div>{}</div><a href=\"about:claves?borrar={}\">Volver a preguntar</a></div>", escape_html(bare_host(&k.0)), mark_of(&format!("{} {}", k.0, k.1))); } doc("Contraseñas", &(h + "<h2>Traer las de otro navegador</h2><p class=g>En Chrome: escribe <code>chrome://password-manager/settings</code> en su barra › Exportar contraseñas › Descargar archivo. Después elige aquí ese archivo, y bórralo al acabar: las lleva sin cifrar. En los demás navegadores es parecido.</p><p><a href=\"about:claves?traer\">Elegir el archivo</a></p>"))
+        if !off.is_empty() { h += "<h2>Aquí no se pregunta nunca</h2>"; } for k in &off { h += &format!("<div class=e><div>{}</div><a href=\"about:claves?borrar={}\">Volver a preguntar</a></div>", escape_html(bare_host(&k.0)), mark_of(&format!("{} {}", k.0, k.1))); } let on = d.sealed().is_some(); h += "<h2>Contraseña maestra</h2><p class=g>Con ella, ni siquiera otro programa que se cuele en tu cuenta de Windows puede leer las que están guardadas mientras el navegador está cerrado. A cambio, tendrás que escribirla una vez cada vez que lo abras.</p>"; h += if on { "<form method=post action=\"about:claves\"><input type=password name=quitar placeholder=\"Contraseña maestra\"> <button>Quitarla</button></form>" } else { "<form method=post action=\"about:claves\"><input type=password name=nueva placeholder=\"Contraseña maestra\"> <input type=password name=otra placeholder=\"Otra vez\"> <button>Ponerla</button></form>" };
+        doc("Contraseñas", &(h + "<h2>Traer las de otro navegador</h2><p class=g>En Chrome: escribe <code>chrome://password-manager/settings</code> en su barra › Exportar contraseñas › Descargar archivo. Después elige aquí ese archivo, y bórralo al acabar: las lleva sin cifrar. En los demás navegadores es parecido.</p><p><a href=\"about:claves?traer\">Elegir el archivo</a></p>"))
     }
 }
 /// La llave, en las letras de dibujos de Windows.

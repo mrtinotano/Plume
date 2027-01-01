@@ -58,7 +58,7 @@ impl App {
     // ---------- la página ----------
     /// Un script la pide para `n`, o quiere salir.
     pub(super) fn full_want(&mut self, i: usize, n: Id) {
-        let on = n != NONE; let ok = i == self.cur && self.gesture(); let me = (self.tabs[i].id, self.tabs[i].page_gen); if on { if !ok { return self.full_in(i, NONE, false); } self.full_.want = n; }
+        let on = n != NONE; let ok = i == self.cur && self.gesture() && self.tabs[i].page.as_ref().is_none_or(|p| p.csp.may("fullscreen", &p.url)); let me = (self.tabs[i].id, self.tabs[i].page_gen); if on { if !ok { return self.full_in(i, NONE, false); } self.full_.want = n; }
         if let Some(l) = link() { l.send(me.0, me.1, Out::Full(on)); } else { self.full_ask(me, on, ok); }
     }
     /// La ventana dice que ya está, o que ya no. `n`: si lo que llena la pantalla es un marco, cuál.

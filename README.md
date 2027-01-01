@@ -48,8 +48,8 @@
 - **Its own engine.** HTML, CSS, JavaScript, WebAssembly, 3D graphics, video and sound, all written from scratch. No Chromium, no Gecko, no WebKit and no third-party libraries: just Rust and what Windows already has.
 - **Fast and small.** It opens in about a tenth of a second and uses about 9 MB of memory with an empty tab. Background tabs go to sleep to free memory.
 - **Ads out.** The blocker is built in and uses the EasyList lists. Turn it off for a site with one click on the shield.
-- **Every site in its own box.** Each site runs in a separate process with no access to your files, and the network and the graphics card have their own.
-- **It tells no one.** No telemetry, no accounts and no servers of its own. History, sessions and passwords stay on your PC, encrypted with your Windows account.
+- **Every site in its own box.** Each site and each extension runs in a separate process with no access to your files, and the network and the graphics card have their own.
+- **It tells no one.** No telemetry, no accounts and no servers of its own. History, sessions and passwords stay on your PC, encrypted with your Windows account. Passwords can have a master password too.
 - **Extensions.** Loads Manifest V2 and V3 extensions from a folder. Not every API is there yet, so some won't work.
 - **Everyday things.** PDF viewer, printing, downloads, saved passwords, private windows, favorites, session restore, dark theme, zoom per site and importing from another browser.
 - **In your language.** The browser speaks 11 languages and follows the one in Windows, or the one you choose.

@@ -6,6 +6,15 @@ use std::sync::Arc;
 struct Policy(Vec<(String, Vec<String>)>);
 #[derive(Default, Clone)] pub struct Csp { l: Vec<Arc<Policy>>, page: Url }
 
+/// Todo lo que dice una respuesta sobre qué se puede hacer en su página, en una sola política: la de contenidos y, con nombres de aquí, lo que se quita a sí misma
+/// (`Permissions-Policy`: `permiso-…`) y si solo admite cosas de otros sitios que se dejen usar desde fuera (`Cross-Origin-Embedder-Policy`: `solo-prestado`).
+/// límite: de los permisos, solo los de lo que hay (pantalla completa, sonar solo y escribir en el portapapeles); cámara, micrófono, sitio y demás no los tiene ninguna web.
+pub fn heads(l: &[(String, String)]) -> String {
+    let get = |k: &str| l.iter().filter(|h| h.0 == k).map(|h| &h.1[..]).collect::<Vec<_>>().join(","); let mut o = get("content-security-policy"); if get("cross-origin-embedder-policy").split(';').next().unwrap_or("").trim() == "require-corp" { o += ",solo-prestado"; }
+    for d in get("permissions-policy").split(',') { let Some((k, v)) = d.split_once('=') else { continue }; let k = k.trim(); if !["fullscreen", "autoplay", "clipboard-write"].contains(&k) { continue; } o += &format!(",permiso-{k}"); for w in v.split(';').next().unwrap_or("").split(|c: char| c.is_ascii_whitespace() || "()".contains(c)).filter(|w| !w.is_empty()) { o += " "; o += match w { "self" => "'self'", w => w.trim_matches('"') }; } } o
+}
+/// Lo que una página puede imponer a la que mete en un marco, y nada más: lo demás de su política lo escribe ella.
+pub fn handed(s: &str) -> String { s.split([',', ';']).filter(|d| d.starts_with("da-") || *d == "solo-prestado").collect::<Vec<_>>().join(",") }
 fn is(l: &[String], w: &str) -> bool { l.iter().any(|x| x.eq_ignore_ascii_case(w)) }
 /// ¿Lleva la lista un permiso de un solo uso o la huella de algún código? Entonces `unsafe-inline` ya no vale.
 fn keyed(l: &[String]) -> bool { l.iter().any(|x| ["'nonce-", "'sha256-", "'sha384-", "'sha512-"].iter().any(|p| x.get(..p.len()).is_some_and(|x| x.eq_ignore_ascii_case(p)))) }
@@ -52,6 +61,13 @@ impl Csp {
     pub fn url(&self, what: &str, url: &str, hop: bool) -> bool {
         if self.none() { return true; } let Some(u) = net::parse(url.as_bytes()) else { return false }; self.l.iter().all(|p| p.list(what).is_none_or(|l| !(what == "script" && is(l, "'strict-dynamic'")) && l.iter().any(|s| covers(s, &self.page, &u, hop))))
     }
+    /// ¿Puede usar eso la página de esa dirección? `permiso-` es lo que se quita ella; `da-`, lo que le deja la que la contiene.
+    pub fn may(&self, what: &str, url: &str) -> bool { self.url(&format!("permiso-{what}"), url, true) && self.url(&format!("da-{what}"), url, true) }
+    /// Lo que le toca cumplir a un marco de esta página que va a `src`. `allow`: lo que dice su etiqueta.
+    // límite: `allow="clipboard-write https://otra"` se entiende como si dijera el sitio del marco
+    pub fn hand(&self, me: &str, src: &str, allow: &str) -> String {
+        let k = "clipboard-write"; let mut o = format!("da-{k}"); if self.may(k, me) && self.url("permiso-clipboard-write", src, true) { o += " "; o += &net::origin(me); if allow.split(';').any(|d| d.split_ascii_whitespace().next() == Some(k) && !d.contains("'none'")) { o += " "; o += &net::origin(src); } } if self.names("solo-prestado") { o += ",solo-prestado"; } o
+    }
     /// ¿Vale este código escrito en la propia página? `what`: `script`, `style` o `handler`.
     pub fn inline(&self, what: &str, key: &str, text: &[u8]) -> bool {
         self.l.iter().all(|p| p.list(what).is_none_or(|l| (is(l, "'unsafe-inline'") && !keyed(l) && !(what != "style" && is(l, "'strict-dynamic'"))) || (what != "handler" && nonce(l, key)) || ((what != "handler" || is(l, "'unsafe-hashes'")) && l.iter().any(|h| h.strip_prefix('\'').and_then(|h| h.strip_suffix('\'')).is_some_and(|h| hashed(h, text))))))
@@ -83,4 +99,8 @@ pub fn sha512(m: &[u8], bits: usize) -> Vec<u8> { crate::crypt::hash(bits as i32
     assert!(p.url("script", "https://cdn.com/otra", true), "tras saltar no se mira la ruta"); assert!(p.inline("script", "abc", b"1") && !p.inline("script", "", b"1") && !p.inline("script", "ABC", b"1") && !p.inline("handler", "abc", b"1") && !p.eval() && p.runs()); assert!(p.rest("script", "abc", false).url("script", "https://z.com/", false) && !p.rest("script", "no", true).url("script", "https://z.com/", false));
     let q = c("script-src 'unsafe-inline' https: 'strict-dynamic' 'nonce-1' 'unsafe-eval'"); assert!(!q.inline("script", "", b"1") && q.eval() && !q.url("script", "https://a.com/", false) && q.rest("script", "", true).url("script", "https://z.com/", false) && q.inline("style", "", b"")); let q = c(&format!("script-src '{}'", h(b"alerta()"))); assert!(q.inline("script", "", b"alerta()") && !q.inline("script", "", b"otra()") && !q.inline("handler", "", b"alerta()"));
     let q = c("script-src 'unsafe-inline', script-src 'none'"); assert!(!q.inline("script", "", b"1"), "valen todas a la vez"); assert!(!c("sandbox").runs() && !c("sandbox allow-scripts").runs() && c("sandbox allow-scripts allow-same-origin").runs()); let mut m = Csp::new("https://a.com/"); m.add("sandbox", true); assert!(m.none());
+    // lo que se quita una web a sí misma, y lo que llega a sus marcos
+    let hs = |l: &[(&str, &str)]| heads(&l.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>()); let (me, otra) = ("https://a.com/pag", "https://b.com/x"); let q = c(&hs(&[("permissions-policy", "fullscreen=(), camera=(), autoplay=(self \"https://b.com\");report-to=x, clipboard-write=(self)")])); assert!(!q.may("fullscreen", me) && q.may("autoplay", me) && q.may("autoplay", otra) && !q.may("autoplay", "https://c.com/") && q.may("clipboard-write", me) && !q.may("clipboard-write", otra) && q.url("script", otra, false) && q.eval());
+    for (p, allow, mine, kid) in [("", "", true, false), ("", "autoplay; clipboard-write", true, true), ("", "clipboard-write 'none'", true, false), ("clipboard-write=(self)", "clipboard-write", true, false), ("clipboard-write=*", "clipboard-write", true, true), ("clipboard-write=()", "clipboard-write", false, false)] { let q = c(&hs(&[("permissions-policy", p)])); let to = |src: &str, at: &str| { let mut k = Csp::new(at); k.add(&handed(&q.hand(me, src, allow)), false); k.may("clipboard-write", at) }; assert_eq!((q.may("clipboard-write", me), to("https://a.com/2", "https://a.com/2"), to(otra, otra)), (mine, mine, kid), "{p} {allow}"); assert!(!to(otra, "https://c.com/"), "si se va a otro sitio, no se lo lleva"); }
+    assert_eq!((handed("da-x a,script-src 'none'; sandbox,solo-prestado"), hs(&[("cross-origin-embedder-policy", "require-corp; report-to=x")]), hs(&[("cross-origin-embedder-policy", "unsafe-none")])), ("da-x a,solo-prestado".into(), ",solo-prestado".into(), String::new()));
 }

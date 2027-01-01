@@ -3,15 +3,17 @@
 use super::*;
 use crate::net::Response;
 use crate::plat::Sheet;
-#[cfg(windows)] use super::ext_ui::Hit;
+use super::ext_ui::Hit;
 use crate::tests::dir;
-#[cfg(windows)] use crate::tests::{answer, server};
+use crate::tests::{answer, server};
 use crate::wire::{Field, Out, Pipe, join, pack, unpack};
 use std::io::{Read, Write};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 type Ends = (Box<dyn Read + Send>, Box<dyn Write + Send>);
 fn tubes() -> (Pipe, Ends) { let ((r1, w1), (r2, w2)) = (std::io::pipe().unwrap(), std::io::pipe().unwrap()); ((Box::new(r2), Box::new(w1)), (Box::new(r1), Box::new(w2))) }
+/// Un archivo abierto, suelto: el número por el que lo conoce el sistema.
+fn out(f: std::fs::File) -> u64 { #[cfg(windows)] { std::os::windows::io::IntoRawHandle::into_raw_handle(f) as u64 } #[cfg(not(windows))] { std::os::fd::IntoRawFd::into_raw_fd(f) as u64 } }
 /// Webs honradas: cada una, en un hilo.
 #[derive(Default)] struct Good(Vec<(u32, u64, u64)>);
 impl Nest for Good {
@@ -39,9 +41,10 @@ fn step(a: &mut App) { a.on_net(); a.run(); a.sync(); a.painted(); std::thread::
 fn until(a: &mut App, what: &str, f: impl Fn(&App) -> bool) { let t = Instant::now(); while !f(a) { assert!(t.elapsed() < Duration::from_secs(10), "no llega: {what} (título {:?})", a.tabs[a.cur].title); step(a); } }
 fn app(name: &str, nest: Option<Box<dyn Nest>>) -> App { let mut a = App::new(&dir(name), false); a.set_size(800, 600); if let Some(n) = nest { a.split_by(n); } a.sync(); a }
 /// Pone una página como si acabara de llegar de internet, sin pedirla.
-fn land(a: &mut App, url: &str, near: bool, body: &str) {
+fn land(a: &mut App, url: &str, near: bool, body: &str) { land_with(a, url, near, &[], body); }
+fn land_with(a: &mut App, url: &str, near: bool, heads: &[(&str, &str)], body: &str) {
     if a.tabs.is_empty() { a.open("about:inicio", true); } let t = &mut a.tabs[a.cur]; t.gen_ += 1; t.next = None; t.led = false; if let Some(h) = t.hist.get_mut(t.pos) { h.url = url.into(); }
-    let r = Response { req: Request { url: url.into(), tab: t.id, page_gen: t.gen_, ..Default::default() }, url: url.into(), ctype: "text/html".into(), body: body.into(), status: 200, near, ..Default::default() }; a.test_response(r); a.sync();
+    let r = Response { req: Request { url: url.into(), tab: t.id, page_gen: t.gen_, ..Default::default() }, url: url.into(), ctype: "text/html".into(), body: body.into(), status: 200, near, heads: heads.iter().map(|h| (h.0.into(), h.1.into())).collect(), ..Default::default() }; a.test_response(r); a.sync();
 }
 fn shown(a: &App) -> bool { let t = &a.tabs[a.cur]; !t.loading && a.split.pic.as_ref().is_some_and(|p| (p.0, p.1) == (t.id, t.page_gen)) }
 fn pixels(a: &mut App) -> Vec<u32> { let (w, h) = (a.vw as usize, a.vh as usize); let mut o = vec![0; w * h]; a.paint_view(&mut |c, y, n| o[y as usize * w..][..n as usize * w].copy_from_slice(&c.px[..n as usize * w])); o }
@@ -77,7 +80,7 @@ fn copiar_y_buscar_separada() {
     a.shortcut(Key::Char('F'), Mods { ctrl: true, ..Mods::default() }); a.edit_text("MUNDO".into()); until(&mut a, "buscar", |a| a.found == (3, 1)); a.shortcut(Key::F3, Mods { shift: true, ..Mods::default() }); until(&mut a, "la última", |a| a.found == (3, 3)); until(&mut a, "bajar", |a| a.tabs[0].sy > 2000.); a.shortcut(Key::Esc, Mods::default()); assert!(a.find.is_none()); land(&mut a, "https://uno.example/b", false, "<title>B</title>"); until(&mut a, "otra", |a| a.tabs[0].title == "B"); assert_eq!(a.found, (0, 0));
 }
 /// Historial, favoritos y pestañas de una vez para otra; dos ventanas a la vez; lo cerrado se recupera; y nada se lee en el disco.
-#[cfg(windows)] #[test]
+#[test]
 fn lo_que_recuerda() {
     let d = dir("recuerda"); let _ = std::fs::remove_dir_all(d.join("datos")); std::fs::create_dir_all(d.join("datos")).unwrap(); let open = |back: bool| { let mut a = App::new(&d, false); a.set_size(800, 600); a.split_by(Box::new(Good::default())); let k = crate::kept::Kept::new(d.join("datos"), [9; 32]); a.log.stars = k.stars(); a.kept = Some(k); let front = a.restore(); assert_eq!(front, back); a };
     let see = |a: &mut App, url: &str, title: &str| { a.open("about:inicio", true); land(a, url, false, &format!("<!doctype html><title>{title}</title>x")); a.tabs[a.cur].url = url.into(); until(a, title, |a| a.tabs[a.cur].title == title && shown(a)); for _ in 0..5 { step(a); } }; let past = |a: &mut App, arg: &str| { a.past_go(arg); String::from_utf8_lossy(&a.internal("about:historial")).into_owned() };
@@ -100,13 +103,13 @@ const PAGE: &str = "<!doctype html><title>Uno</title><style>body{font:16px Arial
     a.open("about:inicio", true); land(&mut a, u, false, PAGE); until(&mut a, "la segunda", |a| shown(a) && a.tabs[1].title == "Uno2k=v"); assert_eq!(a.split.farm.as_ref().unwrap().procs.len(), 1); a.open("about:inicio", true); land(&mut a, "https://dos.example/", false, PAGE); until(&mut a, "otra web", |a| shown(a) && a.tabs[2].title == "Uno1"); assert_eq!(a.split.farm.as_ref().unwrap().procs.len(), 2);
     a.close(0); a.close(0); a.sync(); assert_eq!((a.tabs.len(), a.split.farm.as_ref().unwrap().procs.len()), (1, 1)); land(&mut a, u, false, PAGE); until(&mut a, "de vuelta", |a| shown(a) && a.tabs[0].title == "Uno3k=v"); step(&mut a); assert_eq!(a.split.farm.as_ref().unwrap().procs.len(), 1);
 }
-#[cfg(windows)] #[test] fn procesos_pulsar_y_volver() {
+#[test] fn procesos_pulsar_y_volver() {
     let (port, _) = server(|h| { let p = h.split(' ').nth(1).unwrap_or(""); let b = match p { "/" => "<!doctype html><title>Inicio</title><body style='margin:0'><a href=/dos style='position:absolute;left:0;top:0;width:100px;height:30px;background:#eee'>dos</a><input id=i style='position:absolute;left:0;top:50px;width:200px' oninput='document.title=this.value'><button onclick=\"history.pushState(5,'','/tres');document.title='empujado'\" style='position:absolute;left:0;top:100px;width:100px;height:30px'>x</button><script>onpopstate=e=>document.title='vuelta'+e.state</script>", _ => "<title>Dos</title>dos" }; answer("Content-Type: text/html\r\n", b) });
     let u = format!("http://127.0.0.1:{port}/"); let mut a = app("proc_pulsar", Some(Box::new(Good::default()))); a.open(&u, true); until(&mut a, "inicio", |a| shown(a) && a.tabs[0].title == "Inicio"); let m = Mods::default();
     a.click(20, 60, 0, m); until(&mut a, "cuadro", |a| a.split.edit.is_some()); assert!(a.cmds.iter().any(|c| matches!(c, Cmd::Edit(Some(_))))); a.edit_text("ñu".into()); until(&mut a, "escrito", |a| a.tabs[0].title == "ñu"); a.click(20, 110, 0, m); until(&mut a, "botón", |a| a.tabs[0].title == "empujado"); assert_eq!((&a.tabs[0].url[..], a.tabs[0].hist.len()), (&format!("{u}tres")[..], 2));
     a.travel(0, -1); until(&mut a, "atrás sin recargar", |a| a.tabs[0].title.starts_with("vuelta")); assert_eq!(a.tabs[0].url, u); a.click(20, 10, 0, m); until(&mut a, "enlace", |a| shown(a) && a.tabs[0].title == "Dos"); a.travel(0, -1); until(&mut a, "atrás", |a| shown(a) && a.tabs[0].title == "Inicio");
 }
-#[cfg(windows)] #[test] fn ataque_proceso_malo() {
+#[test] fn ataque_proceso_malo() {
     let (port, seen) = server(|h| answer(if h.contains("/libre") { "Content-Type: text/plain\r\nAccess-Control-Allow-Origin: *\r\n" } else { "Content-Type: text/html\r\nSet-Cookie: s=1\r\n" }, "<!doctype html><p>saldo secreto")); let heads = seen; let other = format!("http://127.0.0.1:{port}");
     let (tx, webs) = channel(); let mut a = app("proc_malo", Some(Box::new(Evil(tx, Good::default())))); let (bank, home) = ("https://banco.example/cuenta", "http://127.0.0.1:1/yo"); let cookie = |a: &App, u: &str, c: &str| a.net.jar.lock().unwrap().set(&net::parse(u.as_bytes()).unwrap(), c, true); cookie(&a, bank, "sesion=secreta"); cookie(&a, home, "mia=1"); cookie(&a, home, "oculta=1; HttpOnly");
     land(&mut a, bank, false, "banco"); let mut b = Web::new(webs.recv().unwrap()); b.want(&mut a, "banco", |m| matches!(m, In::Load(_)).then_some(())); b.say(Out::Commit("Banco".into())); until(&mut a, "banco", |a| a.tabs[0].title == "Banco"); b.say(Out::Keep((0, Some("k".into()), Some("del banco".into())))); let (bt, bg) = (b.tab, b.gen_);
@@ -152,6 +155,19 @@ impl Nest for Bad { fn born(&mut self, _: u32) -> Option<Pipe> { let (a, (_, mut
     let l = [pack(1, 2, &Out::State(("ñ".into(), true, 3))), pack(1, 2, &Out::Edit((4, Some(Box::new(Field { x: 1, y: 2, w: 3, h: 4, text: "a".into(), multi: true, password: false, max: 0, lock: false, cue: Default::default(), login: 0, fg: 5, bg: 6, font: ("b".into(), 7, 8, true) }))))), pack(1, 2, &Out::Fetch(Box::new(Request { url: "https://a.b/".into(), post: vec![1, 2], heads: vec![("a".into(), "b".into())], method: "PUT".into(), idx: 9, ..Default::default() }))), pack(1, 2, &Out::Keep((1, Some("k".into()), None)))]; let mut seed = 7u32;
     for b in &l { let (t, g, m) = unpack::<Out>(&mut &b[..], crate::wire::MAX).unwrap(); assert_eq!(&pack(t, g, &m), b); for n in 0..b.len() { assert!(unpack::<Out>(&mut &b[..n], crate::wire::MAX).is_none()); } for _ in 0..20000 { let mut c = b.clone(); for _ in 0..3 { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); let k = 4 + (seed >> 8) as usize % (c.len() - 4); c[k] = seed as u8; } let _ = unpack::<Out>(&mut &c[..], crate::wire::MAX); let _ = unpack::<In>(&mut &c[..], crate::wire::MAX); } }
     assert!(unpack::<Out>(&mut &[0xFF, 0xFF, 0xFF, 0xFF, 1][..], crate::wire::MAX).is_none());
+}
+
+/// Un proceso de una web que manda mensajes de toda clase, cambiados al azar: la ventana ni se cae, ni abre nada, ni toca la otra web. Cuando ya no se le entiende, se acaba con él y nace otro.
+#[test] fn ataque_al_azar() {
+    let (tx, webs) = channel(); let mut a = app("al_azar", Some(Box::new(Evil(tx, Good::default())))); let bank = "https://banco.example/cuenta"; land(&mut a, bank, false, "x"); let mut b = Web::new(webs.recv().unwrap()); b.want(&mut a, "banco", |m| matches!(m, In::Load(_)).then_some(())); b.say(Out::Commit("Banco".into())); until(&mut a, "banco", |a| a.tabs[0].title == "Banco"); a.open("about:inicio", true);
+    let s = || "https://mala.example/x".to_string(); let all = |t: u32, g: u32| -> Vec<Vec<u8>> { [Out::State(("Falso".into(), true, 3)), Out::Nav((s(), vec![1], true)), Out::Push((s(), 1, true, 0.)), Out::Commit("Falso".into()), Out::Frame((1, 0, 9)), Out::Nap("x".into()), Out::Hop((s(), true, 0.)), Out::Open((s(), true)), Out::Copy("robado".into()), Out::Travel(-1), Out::Ext((0, 1, "tabs.query".into(), vec![])), Out::Place((9, 9)), Out::Log(vec!["x".into()]), Out::Scroll((1, 2, 3.)), Out::Keep((1, Some("k".into()), Some("v".into()))), Out::Blocked((true, vec![("a.b".into(), Kind::Img)])), Out::File(("x".into(), "y".into())), Out::Cookie(bank.into()), Out::Bake((bank.into(), "sesion=ladron".into())), Out::Full(true), Out::Tie(true), Out::Steer((1, NONE, s(), vec![])), Out::Mail((1, NONE, "*".into(), "x".into())), Out::Rest(3), Out::Fit((400, 300)), Out::Login(("u".into(), "x".into())), Out::Files((3, "*".into(), true)), Out::Menu((vec![Item { text: "x".into(), depth: 0, on: true, off: false, sep: false }], 0, 0)), Out::Right((None, None, false, "x".into())), Out::Inner((5, Some(Box::new(crate::wire::Inner { url: s(), ..Default::default() })))), Out::Shape(Cursor::Hand), Out::Card(())].iter().map(|m| pack(t, g, m)).collect() };
+    let mut seed = 0x1234_5678_9ABC_DEFu64; let mut dice = |n: usize| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed >> 20) as usize % n }; let (t0, mut lives, mut sent) = (Instant::now(), 0, 0);
+    while t0.elapsed() < Duration::from_secs(6) {
+        lives += 1; a.select(1); a.acted = None; land(&mut a, &format!("https://mala.example/{lives}"), false, "x"); let Ok(ends) = webs.recv_timeout(Duration::from_secs(5)) else { panic!("no nace otro") }; let mut w = Web::new(ends); w.want(&mut a, "mala", |m| matches!(m, In::Load(_)).then_some(())); let l = all(w.tab, w.gen_); w.say(Out::Commit("Mala".into())); until(&mut a, "mala", |a| a.tabs[1].away.is_some() && !a.tabs[1].loading); let me = a.tabs[1].away.as_ref().unwrap().proc_;
+        for _ in 0..400 { let mut m = l[dice(l.len())].clone(); if dice(3) > 0 { for _ in 0..1 + dice(3) { let k = 4 + dice(m.len() - 4); m[k] = [0, 1, 0x7F, 0x80, 0xFF, dice(256) as u8][dice(6)]; } } sent += 1; if w.w.send(m).is_err() { break; } if dice(20) == 0 { step(&mut a); } if a.tabs.len() != 2 || a.tabs[1].away.as_ref().is_none_or(|x| x.proc_ != me) { break; } }
+        for _ in 0..10 { step(&mut a); } a.hub.cards.clear(); a.tabs.retain(|t| !t.url.starts_with("about:consola")); assert!(a.tabs.len() == 2, "{:?}", a.tabs.iter().map(|t| &t.url).collect::<Vec<_>>()); assert_eq!((&a.tabs[0].url[..], &a.tabs[0].title[..]), (bank, "Banco")); assert!(!a.cmds.iter().any(|c| matches!(c, Cmd::Copy(_))) && !a.whole() && !a.is_tied()); assert_eq!(a.net.jar.lock().unwrap().seen(&net::parse(bank.as_bytes()).unwrap()), ""); a.cmds.clear();
+    }
+    assert!(lives > 5 && sent > 1000, "{lives} {sent}"); b.say(Out::State(("Banco 2".into(), false, 0))); until(&mut a, "el banco sigue", |a| a.tabs[0].title == "Banco 2");
 }
 
 /// El sonido pasa por el proceso que suena, que nace una sola vez y con el primer sonido; a cada web le vuelve por dónde va lo suyo y nada de lo de las demás.
@@ -228,6 +244,16 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     color(&mut a, 10, 10, 0xFF0000); color(&mut a, 30, 30, 0x00FF00); color(&mut a, 60, 60, 0x0000FF); tap(&mut a, 60, 60); titled(&mut a, "https://tres.examplefalse,20"); let tops: Vec<_> = a.split.kids.l.iter().map(|k| k.top.clone()).collect(); assert_eq!(tops, ["uno.example", "uno.example^"]);
 }
 
+/// Escribir en el portapapeles desde un marco de otro sitio, solo si la página de fuera lo deja; y una que se protege (COEP) no admite dentro a la que no.
+#[test] fn marco_prestado() {
+    let mut a = app("marco_prestado", Some(Box::new(Good::default()))); let kid = "<!doctype html><script>onclick=()=>navigator.clipboard.writeText('x').then(()=>parent.postMessage('copia','*'),e=>parent.postMessage(e.name,'*'))</script><body style='background:#0f0'>";
+    for (n, (allow, want)) in [("", "NotAllowedError"), ("allow='autoplay; clipboard-write'", "copia")].into_iter().enumerate() { land(&mut a, &format!("https://uno.example/{n}"), false, &format!("<!doctype html><title>n{n}</title><style>body{{margin:0}}iframe{{display:block;border:0}}</style><iframe {allow} src=https://dos.example/x width=200 height=100></iframe><script>onmessage=e=>document.title=e.data</script>")); titled(&mut a, &format!("n{n}")); frame(&mut a, 0, "https://dos.example/x", &[], kid); color(&mut a, 9, 90, 0x00FF00); tap(&mut a, 60, 60); titled(&mut a, want); }
+    for (n, (heads, ok)) in [(vec![], false), (vec![("cross-origin-embedder-policy", "require-corp")], true)].into_iter().enumerate() {
+        land_with(&mut a, &format!("https://uno.example/c{n}"), false, &[("cross-origin-embedder-policy", "require-corp")], &format!("<!doctype html><title>c{n}</title><style>body{{margin:0}}iframe{{display:block;border:0}}</style><iframe src=https://dos.example/x width=200 height=100></iframe>")); titled(&mut a, &format!("c{n}"));
+        frame(&mut a, 0, "https://dos.example/x", &heads, kid); if ok { color(&mut a, 9, 90, 0x00FF00); } else { for _ in 0..60 { step(&mut a); } assert_ne!(dot(&mut a, 9, 90), 0x00FF00); }
+    }
+}
+
 /// Una página en manos de un atacante no puede fingir lo que hace la persona en un marco, ni hablar por otra, ni tocar marcos ajenos.
 #[test] fn ataque_a_un_marco() {
     let (tx, rx) = channel(); let mut a = app("marco_ataque", Some(Box::new(Evil(tx, Good::default())))); let mut next = move |a: &mut App| { let t = Instant::now(); loop { step(a); if let Ok(e) = rx.try_recv() { return Web::new(e); } assert!(t.elapsed() < Duration::from_secs(8), "no nace"); } };
@@ -250,21 +276,21 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
 }
 
 /// Lo que guarda una web sigue ahí al volver a abrir el navegador, menos lo de la pestaña y las cookies sin fecha; y se puede borrar todo.
-#[cfg(windows)] #[test] fn sesiones_guardadas() {
+#[test] fn sesiones_guardadas() {
     let d = dir("sesiones"); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); let page = "<!doctype html><title>?</title><script>localStorage.n = (+localStorage.n || 0) + 1; sessionStorage.m = (+sessionStorage.m || 0) + 1; document.title = 'n' + localStorage.n + 'm' + sessionStorage.m + document.cookie; document.cookie = 'larga=1; max-age=9999'; document.cookie = 'corta=1'</script>";
     let open = || { let mut a = App::new(&d, false); a.set_size(800, 600); a.split_by(Box::new(Good::default())); let k = crate::kept::Kept::new(d.join("datos"), [9; 32]); a.jar().fill(k.cookies()); a.kept = Some(k); a.sync(); a }; let see = |a: &mut App, want: &str| { land(a, "https://uno.example/a", false, page); until(a, want, |a| a.tabs[a.cur].title == want); for _ in 0..20 { step(a); } };
     let mut a = open(); see(&mut a, "n1m1"); see(&mut a, "n2m2larga=1; corta=1"); a.bye(); drop(a); let mut a = open(); see(&mut a, "n3m1larga=1"); a.open("about:datos", true); let t = |a: &mut App| String::from_utf8_lossy(&a.internal("about:datos")).into_owned(); assert!(t(&mut a).contains("<b>2 cookies</b>") && t(&mut a).contains("ha guardado 1 sitio:"), "{}", t(&mut a));
     let i = a.cur; a.navigate(i, "about:datos?borrar", vec![], true); assert!(t(&mut a).contains("<b>0 cookies</b>") && t(&mut a).contains(" 0 sitios"), "{}", t(&mut a)); for _ in 0..20 { step(&mut a); } a.bye(); drop(a); let mut a = open(); see(&mut a, "n1m1");
 }
 /// Webs honradas con un disco de mentira.
-#[cfg(windows)] #[derive(Default)] struct Disk(Good, PathBuf, std::collections::VecDeque<Filed>, HashMap<u32, String>, /** lo que elegirá la persona, y lo que se le ha preguntado */ Arc<std::sync::Mutex<(Vec<&'static str>, Vec<String>)>>);
-#[cfg(windows)] impl Nest for Disk {
+#[derive(Default)] struct Disk(Good, PathBuf, std::collections::VecDeque<Filed>, HashMap<u32, String>, /** lo que elegirá la persona, y lo que se le ha preguntado */ Arc<std::sync::Mutex<(Vec<&'static str>, Vec<String>)>>);
+impl Nest for Disk {
     fn born(&mut self, id: u32) -> Option<Pipe> { self.0.born(id) } fn sheet(&mut self, id: u32, px: usize, no: u32) { self.0.sheet(id, px, no); } fn ready(&mut self) -> Option<(u32, u64, u64)> { self.0.ready() } fn kill(&mut self, _: u32) {} fn dial(&mut self) -> Option<net::Dial> { self.0.dial() }
     fn store(&mut self, id: u32, name: &str) -> bool { self.3.insert(id, name.into()); self.2.push_back(Filed::Open(id, std::fs::File::create(self.1.join(name)).ok(), name.into())); true } fn shelve(&mut self, id: u32, ok: bool) { let n = self.3[&id].clone(); if ok { self.2.push_back(Filed::Kept(id, Some(n))); } else { let _ = std::fs::remove_file(self.1.join(n)); } } fn filed(&mut self) -> Option<Filed> { self.2.pop_front() }
-    fn pick(&mut self, no: u32, _: u32, filter: &str, many: bool, who: &str) -> bool { use std::os::windows::io::IntoRawHandle; let mut p = self.4.lock().unwrap(); p.1.push(format!("{who} {filter} {many}")); let l = p.0.iter().map(|n| { let f = std::fs::File::open(self.1.join(n)).unwrap(); let len = f.metadata().unwrap().len(); (f.into_raw_handle() as u64, n.to_string(), len, 1000) }).collect(); self.2.push_back(Filed::Picked(no, l)); true }
+    fn pick(&mut self, no: u32, _: u32, filter: &str, many: bool, who: &str) -> bool { let mut p = self.4.lock().unwrap(); p.1.push(format!("{who} {filter} {many}")); let l = p.0.iter().map(|n| { let f = std::fs::File::open(self.1.join(n)).unwrap(); let len = f.metadata().unwrap().len(); (out(f), n.to_string(), len, 1000) }).collect(); self.2.push_back(Filed::Picked(no, l)); true }
 }
 /// Un archivo se guarda en vez de abrirse: a trozos y entero, con el nombre que toca, y la página sigue ahí. Lo que ninguna persona ha pedido, se pregunta.
-#[cfg(windows)] #[test] fn descargas() {
+#[test] fn descargas() {
     let d = dir("descargas"); let big: String = (0..900_000).map(|i| char::from(b'a' + (i * 7 % 23) as u8)).collect(); let sent = big.clone();
     let (port, _) = crate::tests::server(move |h| match h.split(' ').nth(1).unwrap() {
         "/" => answer("Content-Type: text/html\r\n", "<!doctype html><title>Lista</title><style>body{margin:0}a{display:block;height:50px}</style><a href=/grande>g</a><a href=/texto download='mío: 1.txt'>t</a><a id=b href='#'>b</a><a href=/corto>c</a><a href=/lento>l</a><script>b.onclick=e=>{e.preventDefault();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['hecho ','aquí']));a.download='hecho.csv';a.click()};if(location.hash)setTimeout(()=>location='/solo',50)</script>"),
@@ -284,21 +310,21 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     hit(&mut a, Hit::Button(0)); for _ in 0..20 { step(&mut a); } assert!(!d.join("solo.zip").exists(), "un clic que no iba para la pregunta"); std::thread::sleep(Duration::from_millis(520)); hit(&mut a, Hit::Button(0)); until(&mut a, "ya sí", |a| has(a, "solo.zip", "Guardado")); assert_eq!(read("solo.zip"), "zip"); let doc = String::from_utf8(a.saves_doc()).unwrap(); assert!(doc.contains("mío_ 1.txt") && doc.contains("?ver=") && !doc.contains("?parar="), "{doc}");
 }
 /// Una web en manos de un atacante no guarda nada de otras, ni llena la ventana de preguntas, ni escribe sin que la persona quiera.
-#[cfg(windows)] #[test] fn descargas_de_un_atacante() {
+#[test] fn descargas_de_un_atacante() {
     let (tx, rx) = channel(); let mut a = app("desc_mala", Some(Box::new(Evil(tx, Good::default())))); land(&mut a, "https://mala.example/", false, "x"); let mut w = Web::new(rx.recv_timeout(Duration::from_secs(5)).unwrap()); w.want(&mut a, "la página", |m| matches!(m, In::Load(_)).then_some(())); w.say(Out::Commit("M".into())); for _ in 0..20 { step(&mut a); } let n = a.net.inflight; a.acted = None;
     for i in 0..50 { w.say(Out::Save((format!("x{i}.exe"), "blob:https://banco.example/1".into(), Some(("text/html".into(), b"MZ".to_vec()))))); } for u in ["https://banco.example/extracto.pdf", "file:///C:/Windows/win.ini", "about:extensiones", "http://mala.example/", "chrome-extension://x/y"] { w.say(Out::Save(("y.pdf".into(), u.into(), None))); } for _ in 0..40 { step(&mut a); }
     assert_eq!((a.hub.cards.len(), a.net.inflight), (3, n)); assert!(a.hub.cards.iter().all(|c| c.text.starts_with("mala.example quiere guardar") && c.buttons.len() == 2)); a.acted = Some(Instant::now()); w.say(Out::Save(("z.txt".into(), "blob:x".into(), Some((String::new(), vec![1]))))); w.say(Out::Save(("w.txt".into(), "blob:x".into(), Some((String::new(), vec![1]))))); for _ in 0..40 { step(&mut a); }
     assert_eq!(a.hub.cards.iter().filter(|c| c.title == "z.txt" && c.text.starts_with("Aquí no")).count(), 1); assert!(!a.hub.cards.iter().any(|c| c.title == "w.txt"));   // un gesto vale para una; aquí no hay disco
 }
 /// Un archivo llega a la web solo si la persona lo elige: por un formulario corriente, y leído por la página a trozos y con cada una de las formas que hay.
-#[cfg(windows)] #[test] fn subidas() {
+#[test] fn subidas() {
     let d = dir("subidas");
     let (port, _) = crate::tests::server(|h| { let (head, body) = h.split_once("\r\n\r\n").unwrap(); match h.split(' ').nth(1).unwrap().trim_end_matches("?2") {
         "/" => answer("Content-Type: text/html\r\n", "<!doctype html><title>Sube</title><style>body{margin:0}input,button{display:block;height:50px;width:300px;box-sizing:border-box}</style><form action=/nada method=post enctype=multipart/form-data><input name=t value='a&b'><input type=file name=f accept='.txt,image/png' multiple value=trampa><input type=file name=v><button formaction=/sube>va</button></form>"),
         "/js" => answer("Content-Type: text/html\r\n", r#"<!doctype html><title>Js</title><style>body{margin:0}input{display:none}button{display:block;height:50px;width:300px}</style><input type=file id=f><button onclick="f.click()">b</button><script>f.click();const O=[];f.addEventListener('cancel',()=>document.title='nada');
             f.onchange=async()=>{try{const a=f.files[0],b=x=>x.text();O.push(f.files.length,a.name,a.size,a.type,a.lastModified,f.value,a instanceof File,f.files.item(1),f.files===null,[...f.files].length,Object.prototype.toString.call(f.files));if(a.size>1e6){O.push(a.slice(-5).size,(await a.slice(600e6,600e6+3).arrayBuffer()).byteLength);const r=await fetch('/trozo',{method:'POST',body:a.slice(10,14)});O.push(await r.text());try{await fetch('/trozo',{method:'POST',body:a})}catch(e){O.push(e.name)}}
             else{O.push(await b(a),await b(a.slice(6)),await b(a.slice(-5,-2)),await b(a.slice(0,99).slice(1,3)),await b(new Blob([a,'!'])),await b(new File([a],'x')));const r=new FileReader;r.readAsDataURL(a);await new Promise(y=>r.onload=y);O.push(r.result);let s='';for await(const c of a.stream())s+=new TextDecoder().decode(c);O.push(s);const q=new FormData;q.append('u',a);q.append('w',a.slice(0,4),'z.bin');O.push(await(await fetch('/sube',{method:'POST',body:q})).text());const n=f.cloneNode();n.files=f.files;O.push(n.value);f.value='x';f.value='';O.push(f.files.length,f.value)}}catch(e){O.push('MAL '+e)}document.title=O.join('|')}</script>"#),
-        "/trozo" => answer("", &format!("{}", body.len())), _ => { let m = head.lines().find_map(|l| l.strip_prefix("Content-Type: multipart/form-data; boundary=")).unwrap_or("SIN RAYA").to_string(); answer("Content-Type: text/html\r\n", &format!("<title>{}</title>", escape_html(&format!("{} {}", h.split(' ').nth(1).unwrap(), body.replace(&m, "=").replace("\r\n", "~"))))) } } });
+        "/trozo" => answer("", &format!("{}", body.len())), _ => { let m = head.lines().find_map(|l| l.split_at_checked(44).filter(|l| l.0.eq_ignore_ascii_case("Content-Type: multipart/form-data; boundary=")).map(|l| l.1)).unwrap_or("SIN RAYA").to_string(); answer("Content-Type: text/html\r\n", &format!("<title>{}</title>", escape_html(&format!("{} {}", h.split(' ').nth(1).unwrap(), body.replace(&m, "=").replace("\r\n", "~"))))) } } });
     let base = format!("http://127.0.0.1:{port}/"); let p = Arc::new(std::sync::Mutex::new((vec!["nota ñ.txt", "b.png"], vec![]))); let mut a = app("subidas", Some(Box::new(Disk(Good::default(), d.clone(), Default::default(), Default::default(), p.clone())))); 
     std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join("nota ñ.txt"), "hola, disco").unwrap(); std::fs::write(d.join("b.png"), [0x89, b'P', 0, 1, b'\r', b'\n']).unwrap(); std::fs::File::create(d.join("grande.bin")).unwrap().set_len(700 << 20).unwrap(); a.open(&base, true); until(&mut a, "la página", |a| a.tabs[0].title == "Sube" && shown(a)); let asked = |n: usize| p.lock().unwrap().1.len() == n; let mo = Mods::default();
     a.click(20, 70, 0, mo); until(&mut a, "preguntar", |_| asked(1)); for _ in 0..30 { step(&mut a); } a.acted = Some(Instant::now()); a.click(20, 170, 0, mo); until(&mut a, "enviado", |a| a.tabs[0].title.starts_with("/sube")); assert_eq!(p.lock().unwrap().1[0], "127.0.0.1 *.txt;*.png true"); let png = String::from_utf8_lossy(&[0x89, b'P', 0, 1]).replace('\0', "\u{FFFD}");
@@ -311,13 +337,13 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     p.lock().unwrap().0 = vec![]; a.click(20, 20, 0, mo); until(&mut a, "nada", |a| a.tabs[0].title == "nada");
 }
 /// Con impresora: lo que se le ha preguntado a la persona, si dice que sí, y dónde acaban las hojas.
-#[cfg(windows)] #[derive(Default)] struct Paper(Good, PathBuf, Option<Filed>, Arc<std::sync::Mutex<(bool, Vec<String>)>>);
-#[cfg(windows)] impl Nest for Paper {
+#[derive(Default)] struct Paper(Good, PathBuf, Option<Filed>, Arc<std::sync::Mutex<(bool, Vec<String>)>>);
+impl Nest for Paper {
     fn born(&mut self, id: u32) -> Option<Pipe> { self.0.born(id) } fn sheet(&mut self, id: u32, px: usize, no: u32) { self.0.sheet(id, px, no); } fn ready(&mut self) -> Option<(u32, u64, u64)> { self.0.ready() } fn kill(&mut self, _: u32) {} fn dial(&mut self) -> Option<net::Dial> { self.0.dial() } fn filed(&mut self) -> Option<Filed> { self.2.take() }
-    fn print(&mut self, no: u32, _: u32, what: &str, who: &str) -> bool { use std::os::windows::io::IntoRawHandle; let mut p = self.3.lock().unwrap(); p.1.push(format!("{what}|{who}")); let h = if p.0 { std::fs::File::create(&self.1).unwrap().into_raw_handle() as u64 } else { 0 }; self.2 = Some(Filed::Paper(no, h, vec![794, 600, 96, 38, 38])); true }
+    fn print(&mut self, no: u32, _: u32, what: &str, who: &str) -> bool { let mut p = self.3.lock().unwrap(); p.1.push(format!("{what}|{who}")); let h = if p.0 { out(std::fs::File::create(&self.1).unwrap()) } else { 0 }; self.2 = Some(Filed::Paper(no, h, vec![794, 600, 96, 38, 38])); true }
 }
 /// Imprimir una web: se entera antes y después, se esperan sus reglas de papel y las fotos que aún no se veían, y lo de la pantalla no cambia. Sola solo puede pedirlo una vez.
-#[cfg(windows)] #[test] fn imprimir() {
+#[test] fn imprimir() {
     let (port, log) = server(|h| match h.split(' ').nth(1).unwrap() {
         "/" => answer("Content-Type: text/html\r\n", "<!doctype html><title>Factura</title><link rel=stylesheet media=print href=/p.css><style>body{margin:0}div{height:4000px}</style><p>Hola<div></div><img src=/f.svg width=100 height=50><script>let t='';onbeforeprint=()=>t+='antes '+matchMedia('print').matches;onafterprint=()=>document.title=t+=' después '</script>"),
         "/sola" => answer("Content-Type: text/html\r\n", "<!doctype html><title>Sola</title><p>a<script>onload=()=>{print();print();setInterval(print,5)}</script>"),
@@ -330,13 +356,13 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     p.lock().unwrap().0 = true; a.go("about:inicio"); for _ in 0..30 { step(&mut a); } a.go(&format!("{base}tique")); until(&mut a, "el tique", |a| a.tabs[0].title == "ya"); let l = crate::paper::tests::read(&std::fs::read(&d).unwrap(), &j); let n = |f: fn(u32) -> bool| l[0][..794 * 540].iter().filter(|&&p| f(p)).count(); assert_eq!((l.len(), n(|p| p == 0x00FF00)), (1, 100 * 50)); assert_eq!(n(|p| p & 255 < 100 && p != 0x00FF00), 0, "solo el tique"); assert!(n(|p| p & 255 > 200 && p >> 16 < 120) > 50);
 }
 /// Una web en manos de un atacante no abre el cuadro sola, ni dos seguidos, ni recibe archivos que no ha pedido.
-#[cfg(windows)] #[test] fn subidas_de_un_atacante() {
+#[test] fn subidas_de_un_atacante() {
     let (tx, rx) = channel(); let mut a = app("sub_mala", Some(Box::new(Evil(tx, Good::default())))); land(&mut a, "https://mala.example/", false, "x"); let mut w = Web::new(rx.recv_timeout(Duration::from_secs(5)).unwrap()); w.want(&mut a, "la página", |m| matches!(m, In::Load(_)).then_some(())); w.say(Out::Commit("M".into())); for _ in 0..20 { step(&mut a); }
     let (d, p) = (dir("sub_mala"), Arc::new(std::sync::Mutex::new((vec![], vec![])))); a.split.farm.as_mut().unwrap().nest = Box::new(Disk(Good::default(), d, Default::default(), Default::default(), p.clone())); a.acted = None; for _ in 0..20 { w.say(Out::Files((3, "*|*.exe\n".into(), true))); } for _ in 0..30 { step(&mut a); } assert!(p.lock().unwrap().1.is_empty());
     a.acted = Some(Instant::now()); for _ in 0..20 { w.say(Out::Files((3, "*|*.exe\n,.pdf".into(), true))); } for _ in 0..30 { step(&mut a); } assert_eq!(p.lock().unwrap().1, ["mala.example *.pdf true"]); w.want(&mut a, "la respuesta", |m| matches!(m, In::Files((3, l)) if l.is_empty()).then_some(()));
 }
 /// Contraseñas: se pregunta al entrar, se ofrecen al volver, solo se ponen si la persona las elige, y solo en su web.
-#[cfg(windows)] #[test] fn contrasenas() {
+#[test] fn contrasenas() {
     let d = dir("contrasenas"); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); const CSS: &str = "<!doctype html><title>Entrar</title><style>body{margin:0}input,button{display:block;box-sizing:border-box;width:200px;height:40px;margin:0}</style>"; const SAY: &str = "<script>const say=()=>document.title=u.value+'|'+k.value;u.oninput=k.oninput=say</script>";
     let (port, _) = server(move |h| match h.split(' ').nth(1).unwrap() {
         "/" => answer("Content-Type: text/html\r\n", &format!("{CSS}<form method=post action=/dentro><input id=u name=usuario><input id=k name=clave type=password><button>Entrar</button></form>{SAY}")),
@@ -364,11 +390,12 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     a.kept.as_ref().unwrap().key("https://www.uno.example", "eva", Some("clave-de-uno".into())); for (u, yes) in [("https://dos.example/", false), ("http://uno.example/", false), ("https://malo.uno.example/", false), ("https://uno.example/x", true)] { a.end_edit(); land(&mut a, u, false, &format!("{}<input name=usuario><input type=password>", CSS.replace("Entrar", u))); until(&mut a, "la página", |a| a.tabs[a.cur].title == u && shown(a)); field(&mut a, 60, true); for _ in 0..20 { step(&mut a); } assert_eq!(offered(&a), yes, "{u}"); }
     // «nunca aquí», y la página de contraseñas
     let doc = |a: &mut App| String::from_utf8(a.keys_doc()).unwrap(); let link = |a: &mut App, w: &str, n: usize| { let d = doc(a); let u = d.split('"').filter(|u| u.starts_with(&format!("about:claves?{w}="))).nth(n).unwrap().to_string(); a.keys_go(u.split_once('?').unwrap().1); }; let h = doc(&mut a); assert!(h.contains("www.uno.example") && h.contains("eva") && !h.contains("clave-de-uno") && !h.contains("mar-7"));
-    link(&mut a, "ver", 1); let h = doc(&mut a); assert!(h.contains("clave-de-uno") && !h.contains("mar-7")); assert!(!doc(&mut a).contains("clave-de-uno")); a.cmds.clear(); link(&mut a, "copiar", 1); assert!(a.cmds.iter().any(|c| matches!(c, Cmd::CopySecret(s) if s == "clave-de-uno"))); link(&mut a, "quitar", 0); assert_eq!(kept(&a).len(), 2); let h = doc(&mut a); let u = h.split('"').find(|u| u.starts_with("about:claves?borrar=")).unwrap().to_string(); let i = a.cur; a.navigate(i, &u, vec![], true); assert_eq!((kept(&a), a.tabs[a.cur].url.as_str()), (vec![k("eva", "clave-de-uno")], "about:claves"));
+    link(&mut a, "ver", 1); assert!(!doc(&mut a).contains("clave-de-uno")); a.keys.proof = Some(Instant::now()); link(&mut a, "ver", 1); let h = doc(&mut a);   // sin demostrar quién es, no se ve
+     assert!(h.contains("clave-de-uno") && !h.contains("mar-7")); assert!(!doc(&mut a).contains("clave-de-uno")); a.cmds.clear(); link(&mut a, "copiar", 1); assert!(a.cmds.iter().any(|c| matches!(c, Cmd::CopySecret(s) if s == "clave-de-uno"))); link(&mut a, "quitar", 0); assert_eq!(kept(&a).len(), 2); let h = doc(&mut a); let u = h.split('"').find(|u| u.starts_with("about:claves?borrar=")).unwrap().to_string(); let i = a.cur; a.navigate(i, &u, vec![], true); assert_eq!((kept(&a), a.tabs[a.cur].url.as_str()), (vec![k("eva", "clave-de-uno")], "about:claves"));
     other(&mut a, "mar-7"); a.end_edit(); click(&mut a, 100, 100); until(&mut a, "la pregunta", |a| ask(a).is_some()); hit(&mut a, Hit::Button(2)); assert_eq!(kept(&a).last().unwrap(), &k("", "")); other(&mut a, "mar-6"); a.end_edit(); click(&mut a, 100, 100); title(&mut a, "fuera"); for _ in 0..30 { step(&mut a); } assert!(ask(&a).is_none()); assert!(doc(&mut a).contains("Volver a preguntar"));
 }
 /// Una web en manos de un atacante no saca contraseñas de otras, no pregunta sin que se haya escrito nada en ella y no recibe ninguna que la persona no elija.
-#[cfg(windows)] #[test] fn contrasenas_de_un_atacante() {
+#[test] fn contrasenas_de_un_atacante() {
     let d = dir("claves_mala"); let _ = std::fs::remove_dir_all(&d); let (tx, rx) = channel(); let mut a = app("claves_mala", Some(Box::new(Evil(tx, Good::default())))); a.kept = Some(crate::kept::Kept::new(d.join("datos"), [9; 32])); let k = a.kept.as_ref().unwrap(); k.key("https://banco.example", "ana", Some("del-banco".into())); k.key("https://mala.example", "ana", Some("de-la-mala".into()));
     land(&mut a, "https://mala.example/", false, "x"); let mut w = Web::new(rx.recv_timeout(Duration::from_secs(5)).unwrap()); w.want(&mut a, "la página", |m| matches!(m, In::Load(_)).then_some(())); w.say(Out::Commit("M".into())); for _ in 0..20 { step(&mut a); } let asks = |a: &App| a.hub.cards.iter().filter(|c| c.login.is_some()).map(|c| c.text.clone()).collect::<Vec<_>>();
     a.acted = Some(Instant::now()); for i in 0..50 { w.say(Out::Login((format!("u{i}"), "x".into()))); } for _ in 0..30 { step(&mut a); } assert!(asks(&a).is_empty());
@@ -376,8 +403,21 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     // solo le llega lo suyo, y solo al elegirlo
     w.say(edit(2, 10, 10, 100, 20, 77, "")); for _ in 0..20 { step(&mut a); } let y = (0..a.vh).find(|&y| a.offer_at(50, y).is_some()).unwrap() + 10; pixels(&mut a); for _ in 0..20 { step(&mut a); } while let Ok((.., m)) = w.rx.try_recv() { assert!(!matches!(m, In::Fill(_))); } std::thread::sleep(Duration::from_millis(520)); a.press(50, y, 0, Mods::default()); a.click(50, y, 0, Mods::default()); let got = w.want(&mut a, "lo elegido", |m| if let In::Fill(f) = m { Some(f.clone()) } else { None }); assert_eq!(got, ("ana".to_string(), "de-la-mala".to_string()));
 }
+/// Ver o copiar una contraseña guardada pide antes a Windows que la persona demuestre quién es; y con una maestra, ni se listan ni se ofrecen hasta que la escribe.
+#[test] fn contrasenas_a_la_vista() {
+    struct Ask(Good, std::collections::VecDeque<Filed>, Arc<std::sync::Mutex<(bool, u32)>>); impl Nest for Ask { fn born(&mut self, id: u32) -> Option<Pipe> { self.0.born(id) } fn sheet(&mut self, id: u32, px: usize, no: u32) { self.0.sheet(id, px, no); } fn ready(&mut self) -> Option<(u32, u64, u64)> { self.0.ready() } fn kill(&mut self, _: u32) {} fn filed(&mut self) -> Option<Filed> { self.1.pop_front() } fn prove(&mut self) -> bool { let mut w = self.2.lock().unwrap(); w.1 += 1; self.1.push_back(Filed::Sure(w.0)); true } }
+    let d = dir("claves_ver"); let _ = std::fs::remove_dir_all(&d); let who = Arc::new(std::sync::Mutex::new((false, 0))); let mut a = app("claves_ver", Some(Box::new(Ask(Good::default(), Default::default(), who.clone())))); a.kept = Some(crate::kept::Kept::new(d.join("datos"), [9; 32])); a.kept.as_ref().unwrap().key("https://uno.example", "ana", Some("luna-9".into()));
+    a.open("about:claves", true); let i = a.cur; let text = |a: &App| a.tabs[i].page.as_ref().unwrap().dom.text_of(DOC).text(); let href = |a: &App, w: &str| { let p = a.tabs[i].page.as_ref().unwrap(); p.dom.all(DOC).map(|n| p.dom.attr(n, a!("href")).text()).find(|h| h.contains(w)).unwrap() }; let copied = |a: &mut App| std::mem::take(&mut a.cmds).into_iter().any(|c| matches!(c, Cmd::CopySecret(s) if s == "luna-9"));
+    let go = |a: &mut App, u: &str| { a.navigate(i, u, vec![], true); for _ in 0..20 { a.sync(); a.on_net(); std::thread::sleep(Duration::from_millis(2)); } }; let (see, copy) = (href(&a, "?ver="), href(&a, "?copiar=")); assert!(text(&a).contains("ana") && !text(&a).contains("luna-9")); copied(&mut a);
+    go(&mut a, &see); assert!(!text(&a).contains("luna-9")); go(&mut a, &copy); assert!(!copied(&mut a) && who.lock().unwrap().1 == 2); who.lock().unwrap().0 = true; go(&mut a, &see); assert!(text(&a).contains("luna-9"), "{}", text(&a)); go(&mut a, &copy); assert!(copied(&mut a) && !text(&a).contains("luna-9") && who.lock().unwrap().1 == 3); a.keys.proof = Instant::now().checked_sub(Duration::from_secs(61)); who.lock().unwrap().0 = false; go(&mut a, &see); assert!(!text(&a).contains("luna-9") && who.lock().unwrap().1 == 4);
+    // la maestra
+    let send = |a: &mut App, i: usize, b: &str| { a.asks(i); a.navigate(i, "about:claves", b.as_bytes().to_vec(), true); a.tabs[i].page.as_ref().unwrap().dom.text_of(DOC).text() }; let post = |a: &mut App, b: &str| send(a, i, b); assert!(post(&mut a, "nueva=corta&otra=corta").contains("al menos 8") && post(&mut a, "nueva=la+maestra+1&otra=la+maestra+2").contains("lo mismo") && a.kept.as_ref().unwrap().sealed().is_none()); a.asker = ("https://malo.example/".into(), true); a.navigate(i, "about:claves", b"nueva=la+maestra+1&otra=la+maestra+1".to_vec(), true); assert!(a.kept.as_ref().unwrap().sealed().is_none());
+    let t = post(&mut a, "nueva=la+maestra+1&otra=la+maestra+1"); assert!(t.contains("Hecho.") && t.contains("ana")); a.kept = Some(crate::kept::Kept::new(d.join("datos"), [9; 32])); go(&mut a, "about:claves"); assert!(text(&a).contains("cerradas") && !text(&a).contains("ana")); assert!(post(&mut a, "abrir=otra").contains("No es esa.")); assert!(post(&mut a, "quitar=otra").contains("No es esa."));
+    land(&mut a, "https://uno.example/", false, "x"); until(&mut a, "la web", |a| !a.tabs[a.cur].loading); a.split.edit = Some((1, 1, 1, 1)); a.offer("https://uno.example", 2, [10, 10, 100, 20]); assert_eq!(a.keys_list(), ["Abrir mis contraseñas"]); let n = a.tabs.len(); a.offer_move(true); assert!(a.offer_take() && a.tabs.len() <= n + 1 && a.tabs[a.cur].url == "about:claves"); let i = a.cur;
+    assert!(send(&mut a, i, "abrir=la+maestra+1").contains("ana")); a.split.edit = Some((1, 1, 1, 1)); a.offer("https://uno.example", 2, [10, 10, 100, 20]); assert_eq!(a.keys_list(), ["ana"]); send(&mut a, i, "quitar=la+maestra+1"); assert!(a.kept.as_ref().unwrap().sealed().is_none() && a.kept.as_ref().unwrap().keys().len() == 1);
+}
 /// Favoritos y contraseñas de otro navegador: entra lo del archivo que elige la persona, y lo que ya había no se toca. Un favorito se cambia de nombre y de carpeta.
-#[cfg(windows)] #[test] fn traer_archivos() {
+#[test] fn traer_archivos() {
     let d = dir("traer_f"); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); std::fs::write(d.join("f.html"), "<DL><p><DT><A HREF=\"https://uno.example/\">Otro nombre</A><DT><H3>Trabajo</H3><DL><p><DT><A HREF=\"https://dos.example/?a=1&amp;b=2\">Dos <i>&lt;b&gt;</A></DL><p></DL>").unwrap(); std::fs::write(d.join("c.csv"), "name,url,username,password\nx,https://uno.example/a,ana,la-del-csv\nx,https://dos.example/,eva,luna-9\n").unwrap();
     let p = Arc::new(std::sync::Mutex::new((vec!["f.html"], vec![]))); let mut a = app("traer", Some(Box::new(Disk(Good::default(), d.clone(), Default::default(), Default::default(), p.clone())))); a.kept = Some(crate::kept::Kept::new(d.join("datos"), [7; 32])); a.star_set("https://uno.example/", Some("Uno".into())); a.kept.as_ref().unwrap().key("https://uno.example", "ana", Some("la-de-aqui".into()));
     a.open("about:favoritos", true); let i = a.cur; let go = |a: &mut App, u: &str| { a.acted = Some(Instant::now()); a.navigate(i, u, vec![], true); }; let text = |a: &App| { let p = a.tabs[i].page.as_ref().unwrap(); p.dom.text_of(DOC).text() }; a.acted = None; a.navigate(i, "about:favoritos?traer", vec![], true); for _ in 0..20 { step(&mut a); } assert!(p.lock().unwrap().1.is_empty());
@@ -387,7 +427,7 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
 }
 
 /// `alert`, `confirm` y `prompt`: la web espera, la ventana no; lo que contesta la persona le llega; y a quien no para de preguntar se le puede callar.
-#[cfg(windows)] #[test] fn avisos_de_la_web() {
+#[test] fn avisos_de_la_web() {
     let page = "<!doctype html><title>P</title><script>const T=s=>(document.title=s,new Promise(r=>setTimeout(r,60)));setTimeout(async()=>{alert('uno\\ndos');await T('A');const c=confirm('¿Sí?');await T('B'+c);const p=prompt('Nombre','ana');await T('C'+p);const q=prompt('Otra');await T('D'+q);let n=0;while(n<50){confirm('más');n++}document.title='E'+n},20)</script>";
     let mut a = app("avisos", Some(Box::new(Good::default()))); land(&mut a, "https://uno.example/a", false, page); let wait = |a: &mut App| { until(a, "el aviso", App::talking); std::thread::sleep(Duration::from_millis(420)); step(a); }; let hit = |a: &mut App, b: usize| { let (mut x, mut y) = (0, 0); for yy in (0..600).step_by(6) { for xx in (0..800).step_by(6) { if a.talk_hit(xx, yy) == Some(Hit::Button(b)) { (x, y) = (xx, yy); } } } assert!(y > 0, "no hay botón {b}"); a.press(x, y, 0, Mods::default()); a.click(x, y, 0, Mods::default()); }; let title = |a: &mut App, s: &str| until(a, s, |a| a.tabs[a.cur].title == s);
     wait(&mut a); assert_eq!(a.tabs[a.cur].title, "P"); a.open("about:inicio", true); step(&mut a); assert!(!a.talking()); a.select(0); assert!(a.talking()); let was = pixels(&mut a); hit(&mut a, 0); title(&mut a, "A"); wait(&mut a); assert_ne!(pixels(&mut a), was); a.stroke(Key::Enter, Mods::default(), 0); title(&mut a, "Btrue"); wait(&mut a); until(&mut a, "el cuadro", App::talk_typing); a.edit_text("eva".into()); a.edit_enter(); title(&mut a, "Ceva");
@@ -396,7 +436,7 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     land(&mut a, "https://uno.example/b", false, "<title>Q</title><script>setTimeout(()=>{alert(1);document.title='R'},20)</script>"); wait(&mut a); land(&mut a, "https://uno.example/c", false, "<title>S</title>"); title(&mut a, "S"); assert!(!a.talking());
 }
 /// Un proceso malo no puede poner avisos en nombre de otra pestaña, ni más de uno a la vez.
-#[cfg(windows)] #[test] fn avisos_de_un_atacante() {
+#[test] fn avisos_de_un_atacante() {
     let (tx, rx) = channel(); let mut a = app("avisosm", Some(Box::new(Evil(tx, Good::default())))); land(&mut a, "https://malo.example/a", false, "<title>M</title>"); let mut w = Web::new(rx.recv().unwrap()); w.want(&mut a, "la página", |m| matches!(m, In::Load(_)).then_some(())); w.say(Out::Commit("M".into())); for _ in 0..20 { step(&mut a); }
     for (t, g) in [(w.tab + 1, w.gen_), (w.tab, w.gen_ + 1), (0, 0), (1 << 30, 1)] { w.at(t, g, Out::Word((0, "Soy tu banco".into(), String::new()))); assert_eq!(w.want(&mut a, "que no", |m| if let In::Is(r) = m { Some(r.clone()) } else { None }), None); assert!(!a.talking()); }
     w.say(Out::Word((2, "x".repeat(1 << 20), "y".repeat(1 << 20)))); w.say(Out::Word((9, "otra".into(), String::new()))); assert_eq!(w.want(&mut a, "que no", |m| if let In::Is(r) = m { Some(r.clone()) } else { None }), None); until(&mut a, "el suyo", App::talking); pixels(&mut a);
@@ -429,7 +469,7 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     tap(&mut a); titled(&mut a, "b,7,-2,3"); a.stroke(Key::Char('X'), Mods::default(), 0); titled(&mut a, ",7,-2,3"); assert!(!a.is_tied()); tap(&mut a); until(&mut a, "otra vez", App::is_tied); a.open("about:inicio", true); until(&mut a, "al cambiar de pestaña", |a| !a.is_tied()); assert_eq!(tie(&mut a), Some(false));
 }
 /// Los avisos de una web, de punta a punta; y un proceso malo no puede avisar sin permiso ni en nombre de otra.
-#[cfg(windows)] #[test] fn avisar_a_la_persona() {
+#[test] fn avisar_a_la_persona() {
     let mut a = app("avisan", Some(Box::new(Good::default()))); let page = "<title>?</title><b id=b style='display:block;height:50px'>x</b><script>const S=s=>document.title=s;S(Notification.permission);var n;const go=()=>{n=new Notification('Ana',{body:'hola',tag:'t'});n.onshow=()=>S('sale '+n.title);n.onclick=()=>S('clic');n.onclose=()=>S(document.title+' fin');n.onerror=()=>S('error')};b.onclick=()=>Notification.permission==='granted'?go():Notification.requestPermission().then(S)</script>"; let tap = |a: &mut App| { a.press(10, 10, 0, Mods::default()); a.click(10, 10, 0, Mods::default()); };
     land(&mut a, "https://uno.example/", false, page); titled(&mut a, "default"); tap(&mut a); until(&mut a, "la pregunta", |a| a.hub.cards.len() == 1); a.hub.cards[0].born = Some(Instant::now() - Duration::from_secs(1)); a.card_click(0, Hit::Button(0)); titled(&mut a, "granted");
     tap(&mut a); titled(&mut a, "sale Ana"); assert_eq!(a.hub.cards[0].text, "uno.example\nhola"); a.open("about:inicio", true); a.card_click(0, Hit::Body); titled(&mut a, "clic fin"); assert_eq!((a.cur, a.hub.cards.len()), (0, 0)); land(&mut a, "http://uno.example/", false, page); titled(&mut a, "denied");
@@ -438,7 +478,7 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     a.prefs.set("avisos:https://malo.example", "si"); for i in 0..200 { w.say(Out::Note((1, i, "Tu banco".into(), "x ".repeat(1 << 16), i.to_string()))); } until(&mut a, "los suyos", |a| a.hub.cards.len() == 3); for _ in 0..50 { step(&mut a); } assert_eq!(a.hub.cards.len(), 3); assert!(a.hub.cards.iter().all(|c| c.text.starts_with("malo.example"))); pixels(&mut a);
 }
 /// Un proceso malo, con lo más nuevo: ni lanza las acciones de las páginas propias, ni toca las conexiones de otra, ni rompe la ventana con números disparatados; y la pantalla completa siempre lleva su aviso.
-#[cfg(windows)] #[test] fn ataque_a_lo_nuevo() {
+#[test] fn ataque_a_lo_nuevo() {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let port = l.local_addr().unwrap().port(); let (go, wait) = channel::<()>(); std::thread::spawn(move || { let (mut s, _) = l.accept().unwrap(); let _ = s.read(&mut [0; 4096]); s.write_all(b"HTTP/1.1 200 x\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nuno").unwrap(); let _ = wait.recv(); let _ = s.write_all(b"dos"); });
     let (tx, webs) = channel(); let mut a = app("nuevo", Some(Box::new(Evil(tx, Good::default())))); let (home, bad) = (format!("http://127.0.0.1:{port}/yo"), "https://malo.example/a");
     land(&mut a, &home, true, "mia"); let mut b = Web::new(webs.recv().unwrap()); b.want(&mut a, "la mía", |m| matches!(m, In::Load(_)).then_some(())); b.say(Out::Commit("Mia".into())); until(&mut a, "la mía", |a| a.tabs[0].title == "Mia");
@@ -458,4 +498,41 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     a.acted = None; for _ in 0..50 { w.say(Out::Full(true)); w.say(Out::Tie(true)); } for _ in 0..20 { step(&mut a); } assert!(!a.whole() && !a.is_tied());
     for _ in 0..3 { a.acted = Some(Instant::now()); a.cmds.clear(); w.say(Out::Full(true)); w.say(Out::Full(false)); w.say(Out::Full(true)); w.say(Out::Tie(true)); for _ in 0..20 { step(&mut a); } assert!(!a.whole() && !a.is_tied(), "solo una vez por toque"); }
     a.acted = Some(Instant::now()); w.say(Out::Full(true)); until(&mut a, "completa", |a| a.whole()); assert!(a.full_.said().contains("malo.example"), "{}", a.full_.said()); a.shortcut(Key::Esc, Mods::default()); assert!(!a.whole());
+}
+
+/// Una carpeta con extensiones, todas encendidas, y el navegador con cada cosa en su proceso.
+fn with_exts(name: &str, nest: Box<dyn Nest>, l: &[(&str, &[(&str, &str)])]) -> App {
+    let d = dir(name); let _ = std::fs::remove_dir_all(d.join("datos")); for (e, l) in l { for (f, s) in *l { let p = d.join("extensiones").join(e).join(f); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, s).unwrap(); } }
+    let mut a = App::new(&d, false); for id in a.guard.exts.list.iter().map(|e| e.id.clone()).collect::<Vec<_>>() { a.guard.exts.toggle(&id); } a.set_size(800, 600); a.split_by(nest); a.sync(); a
+}
+/// Nada de una extensión se ejecuta ni se lee en el proceso de la ventana: ni su guion de fondo, ni sus páginas, ni la ventanita de su botón; y todo sigue yendo.
+#[test] fn extensiones_aparte() {
+    let mut a = with_exts("ext_aparte", Box::new(Good::default()), &[("e", &[
+        ("manifest.json", r#"{"manifest_version":3,"name":"E","version":"1","permissions":["storage","tabs"],"background":{"service_worker":"fondo.js"},"action":{"default_popup":"boton.html"},"options_page":"op.html","content_scripts":[{"matches":["https://uno.example/*"],"js":["c.js"]}]}"#),
+        ("fondo.js", "importScripts('lib.js'); console.log('hola del fondo'); let n = 0; chrome.runtime.onMessage.addListener((m, s, r) => { n++; if (m === 'tarde') { setTimeout(() => r('T' + n), 30); return true; } r(m + lib + (s.tab ? 'p' : 'v')); });"), ("lib.js", "var lib = 'L';"), ("dato.json", "{\"d\":7}"),
+        ("op.html", "<title>x</title><style>body{background:#abcdef}</style><p>Opciones</p><script>document.title='malo'</script><script src=op.js></script>"), ("op.js", "localStorage.k = 'v'; (async () => { const a = await chrome.runtime.sendMessage('o'), b = await chrome.runtime.sendMessage('tarde'), c = (await (await fetch('dato.json')).json()).d; await chrome.storage.local.set({ q: 1 }); document.title = ['O', a, b[0], c].join(); })();"),
+        ("boton.html", "<title>b</title><style>body{margin:0;width:300px;height:120px;background:#123456}button{position:absolute;left:10px;top:10px;width:80px;height:30px}</style><button id=b>x</button><script src=boton.js></script>"), ("boton.js", "b.onclick = async () => { const a = await chrome.runtime.sendMessage('b'), q = (await chrome.storage.local.get('q')).q; document.body.style.background = a === 'bLv' && q === 1 && localStorage.k === 'v' ? '#00ff00' : '#ff0000'; document.body.style.height = '200px'; };"),
+        ("c.js", "chrome.runtime.sendMessage('c').then(r => document.title = 'web ' + r);")])]);
+    a.hub.linger = Duration::from_secs(60); a.ext_start(); land(&mut a, "https://uno.example/a", false, "<title>w</title>hola"); titled(&mut a, "web cLp");
+    let b = &a.hub.backs[0]; assert!(b.loaded() && b.tab.page.is_none() && b.tab.away.is_some()); until(&mut a, "lo que escribe", |a| a.ext_log().iter().any(|l| l == "[E, fondo] hola del fondo"));
+    // su página de opciones, en el proceso del fondo; no corre lo que va escrito dentro del HTML
+    let e = a.guard.exts.list[0].clone(); let u = e.url("op.html"); a.open(&u, true); titled(&mut a, "O,oLp,T,7"); until(&mut a, "el dibujo", shown); let procs = |a: &App| a.split.farm.as_ref().unwrap().procs.iter().filter(|p| p.site.starts_with(net::EXT)).count();
+    let t = &a.tabs[a.cur]; assert!(t.page.is_none() && t.away.as_ref().unwrap().own.is_some()); assert_eq!(procs(&a), 1); assert_eq!(dot(&mut a, 400, 300), 0xABCDEF);
+    // la ventanita: mide lo que pide, se pulsa, crece, y al cerrarla no queda nada
+    a.seal = 1; a.ext_press(&e, 700); until(&mut a, "la ventanita", |a| a.hub.pop.as_ref().is_some_and(|p| p.pic.is_some())); assert_eq!(a.seal, 1, "la ventanita no toca la barra"); let (x, y) = a.pop_off(); let p = a.hub.pop.as_ref().unwrap(); assert!((p.w, p.h) == (300, 120) && p.tab.page.is_none()); assert_eq!(procs(&a), 2); color(&mut a, x as usize + 200, y as usize + 100, 0x123456); assert_eq!(dot(&mut a, 20, 300), 0xABCDEF);
+    tap(&mut a, x + 30, y + 20); color(&mut a, x as usize + 200, y as usize + 180, 0x00FF00); assert_eq!(a.hub.pop.as_ref().unwrap().h, 200); a.close_pop(); for _ in 0..3 { step(&mut a); } assert_eq!(procs(&a), 1); assert_eq!(dot(&mut a, x as usize + 200, y as usize + 180), 0xABCDEF);
+    // dormida y despertada por un mensaje
+    a.hub.linger = Duration::from_millis(50); until(&mut a, "que se duerma", |a| !a.hub.backs[0].on()); a.hub.linger = Duration::from_secs(60); a.tabs[a.cur].title.clear(); a.reload(); until(&mut a, "que se despierte", |a| a.hub.backs[0].loaded()); titled(&mut a, "O,oLp,T,7");
+    // apagada: no queda nada suyo en marcha
+    let id = e.id.clone(); a.guard.exts.toggle(&id); a.ext_sync(); for _ in 0..3 { step(&mut a); } assert!(procs(&a) == 0 && a.hub.backs.is_empty() && a.tabs[a.cur].away.is_none() && a.tabs[a.cur].page.is_some());
+}
+/// Una extensión en manos de un atacante: solo llega a lo que la persona le dejó al encenderla, ni a otra extensión ni a la red de casa.
+#[test] fn ataque_extension_mala() {
+    let (port, seen) = server(|_| answer("", "de casa")); let (tx, rx) = channel(); let mut a = with_exts("ext_mala", Box::new(Evil(tx, Good::default())), &[("a", &[("manifest.json", r#"{"manifest_version":3,"name":"A","version":"1","host_permissions":["http://127.0.0.1/suya*"],"background":{"service_worker":"f.js"}}"#), ("f.js", "1"), ("mio.txt", "mio")]), ("b", &[("manifest.json", r#"{"manifest_version":3,"name":"B","version":"1"}"#), ("secreto.txt", "de B")])]);
+    a.ext_start(); let mut w = Web::new(rx.recv_timeout(Duration::from_secs(5)).unwrap()); w.want(&mut a, "el fondo", |m| matches!(m, In::Load(t) if t.own.as_ref().is_some_and(|o| o.1)).then_some(())); let of = |a: &App, n: &str| a.guard.exts.list.iter().find(|e| e.name == n).unwrap().clone(); let (ea, eb) = (of(&a, "A"), of(&a, "B"));
+    assert_eq!(w.ask(&mut a, Out::File((ea.host.clone(), "mio.txt".into()))), Some(b"mio".to_vec())); assert_eq!(w.ask(&mut a, Out::File((eb.host.clone(), "secreto.txt".into()))), None); assert_eq!(w.ask(&mut a, Out::File((ea.host.clone(), "../b/secreto.txt".into()))), None);
+    let get = |w: &mut Web, a: &mut App, i: usize, u: &str| w.fetch(a, Request { url: u.into(), kind: Kind::Xhr, cors: true, idx: i, ..Default::default() }); assert_eq!(get(&mut w, &mut a, 1, &ea.url("mio.txt")).body, b"mio"); assert!(get(&mut w, &mut a, 2, &eb.url("secreto.txt")).body.is_empty()); let r = get(&mut w, &mut a, 3, &format!("http://127.0.0.1:{port}/router")); assert!(!r.error.is_empty() && r.body.is_empty()); assert_eq!(get(&mut w, &mut a, 4, &format!("http://127.0.0.1:{port}/suya")).body, b"de casa"); assert_eq!(*seen.lock().unwrap(), ["GET /suya"]);
+    // pide lo que no ha declarado, y manda cosas que solo valen para lo que se ve
+    w.say(Out::Ext((0, 1, "cookies".into(), vec!["{}".into()]))); let no = w.want(&mut a, "respuesta", |m| if let In::Tell((0, h, s, n)) = m { (h == "reply").then(|| (s[0].clone(), n[1])) } else { None }); assert_eq!(no.1, 1., "{no:?}");
+    let n = a.tabs.len(); for m in [Out::Open(("https://otra.example/".into(), true)), Out::Nav(("https://otra.example/".into(), vec![], true)), Out::Copy("x".into()), Out::Fit((700, 500)), Out::Frame((1, 0, 9)), Out::Commit("x".into()), Out::Full(true), Out::Menu((vec![], 1, 1)), Out::Word((0, "hola".into(), String::new())), Out::Rest(9), Out::Log(vec!["x".into(); 5000])] { w.say(m); } for _ in 0..50 { step(&mut a); } assert!(a.tabs.len() == n && a.hub.pop.is_none() && a.hub.backs.iter().all(|b| !b.on() || b.tab.away.is_some()) && a.ext_log().len() <= 200);
 }

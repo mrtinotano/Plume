@@ -16,6 +16,7 @@ impl App {
     fn hint_font(&self) -> Rc<Font> { font_at(font_family(b"system-ui"), self.p(13.), 400, false) }
     fn bubble(&self, n: Id, at: Option<(i32, i32)>, text: &str, long: u64) -> Bubble { Bubble { gen_: self.tabs[self.cur].page_gen, n, at, text: self.wrapped(text), till: Instant::now() + Duration::from_secs(long) } }
     pub(super) fn hint_over(&mut self, n: Id, at: (i32, i32)) {
+        if hands::touch() { return; }   // con los dedos no se pasa por encima de nada
         let to = if n == NONE { None } else { self.tabs.get(self.cur).and_then(|t| t.page.as_ref()).and_then(|p| titled(&p.dom, n)).map(|t| t.0) }; if self.hint.on.as_ref().is_some_and(|b| b.at.is_some() && Some(b.n) != to) { self.hint_off(); }
         self.hint.rest = to.map(|k| (k, at, match self.hint.rest { Some((q, _, t)) if q == k && self.hint.on.is_some() => t, _ => Instant::now() }));
     }

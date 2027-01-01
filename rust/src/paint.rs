@@ -69,13 +69,13 @@ static INDEX: OnceLock<String> = OnceLock::new();
 pub fn index() -> &'static str { INDEX.get_or_init(|| list_fonts(&font_files().0)) }
 pub fn set_index(s: String) { let _ = INDEX.set(s); }
 /// El índice guardado en `dir`, si desde entonces no ha cambiado nada; si no, lo hace y lo guarda.
-pub fn keep_index(dir: &Path) { INDEX.get_or_init(|| { let (l, mark) = font_files(); let f = dir.join("datos").join("letras.txt"); if let Some(s) = std::fs::read_to_string(&f).ok().and_then(|s| s.strip_prefix(&mark).map(str::to_string)) { return s; } let s = list_fonts(&l); let _ = std::fs::write(f, mark + &s); s }); }
+pub fn keep_index(dir: &Path) { INDEX.get_or_init(|| { let (l, mark) = font_files(); let f = dir.join("datos").join("letras.txt"); if let Some(s) = std::fs::read_to_string(&f).ok().and_then(|s| s.strip_prefix(&mark).map(str::to_string)) { return s; } let s = list_fonts(&l); crate::kept::write(&f, Some((mark + &s).as_bytes())); s }); }
 fn font_files() -> (Vec<PathBuf>, String) {
     let (mut l, mut dirs, mut size, mut late) = (vec![], plat::font_dirs().into_iter().map(|d| (d, 0)).collect::<Vec<_>>(), 0, 0);
     while let Some((d, deep)) = dirs.pop() { for f in std::fs::read_dir(d).into_iter().flatten().flatten() { let Ok(m) = f.metadata() else { continue }; let p = f.path(); if m.is_dir() { if deep < 4 { dirs.push((p, deep + 1)); } } else if p.extension().is_some_and(|e| ["ttf", "ttc", "otf"].iter().any(|x| e.eq_ignore_ascii_case(x))) { size += m.len(); late = late.max(m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |t| t.as_secs())); l.push(p); } } }
-    l.sort(); let mark = format!("1 {} {size} {late}\n", l.len()); (l, mark)
+    l.sort(); let mark = format!("2 {} {size} {late}\n", l.len()); (l, mark)
 }
-fn list_fonts(l: &[PathBuf]) -> String { let mut o = String::new(); for p in l { let (Some(n), Some(b)) = (p.to_str(), plat::map(p)) else { continue }; for (fam, at, w, it) in ttf::about(b) { o += &format!("{fam}\t{n}\t{at}\t{w}\t{}\n", it as u8); } } o }
+fn list_fonts(l: &[PathBuf]) -> String { let mut o = String::new(); for p in l.iter().map(PathBuf::as_path).chain(plat::OWN.iter().map(Path::new)) { let (Some(n), Some(b)) = (p.to_str(), plat::map(p)) else { continue }; for (fam, at, w, it) in ttf::about(b) { o += &format!("{fam}\t{n}\t{at}\t{w}\t{}\n", it as u8); } } o }
 
 impl Fonts {
     fn book(&mut self) -> &Map<Atom, Vec<Spot>> { if self.book.is_empty() { for l in index().lines() { let mut f = l.split('\t'); if let (Some(n), Some(p), Some(at), Some(w), Some(it)) = (f.next(), f.next(), f.next().and_then(|v| v.parse().ok()), f.next().and_then(|v| v.parse().ok()), f.next()) { self.book.entry(atom(n.as_bytes())).or_default().push((p, at, w, it == "1")); } } self.book.entry(0).or_default(); } &self.book }

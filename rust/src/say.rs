@@ -17,6 +17,8 @@ pub fn code() -> &'static str { ALL[now()].0 }
 pub fn locale() -> &'static str { ALL[now()].2 }
 /// `Accept-Language`.
 pub fn wanted() -> String { let l = locale(); let s = l.split('-').next().unwrap_or(l); if s == "en" { format!("{l},en;q=0.9") } else { format!("{l},{s};q=0.9,en;q=0.7") } }
+/// De cómo lo escriben los demás sistemas: `es_ES.UTF-8`, `zh-Hant-TW`…
+#[cfg(not(windows))] pub fn of_name(s: &str) -> &'static str { let s = s.to_ascii_lowercase().replace('_', "-"); if s.starts_with("zh") { return if ["hant", "-tw", "-hk", "-mo"].iter().any(|x| s.contains(x)) { "zh-TW" } else { "zh" }; } ALL.iter().map(|l| l.0).find(|c| s.get(..2) == Some(c)).unwrap_or("en") }
 /// El que corresponde al que tiene puesto Windows (`GetUserDefaultUILanguage`).
 pub fn of_windows(id: u16) -> &'static str { match id & 0x3FF { 0x0A | 0x03 | 0x56 | 0x2D => "es", 0x0C => "fr", 0x07 => "de", 0x10 => "it", 0x16 => "pt", 0x19 => "ru", 0x11 => "ja", 0x12 => "ko", 0x04 => if matches!(id, 0x0404 | 0x0C04 | 0x1404 | 0x7C04) { "zh-TW" } else { "zh" }, _ => "en" } }
 /// ¿Los decimales van con punto?
@@ -46,14 +48,17 @@ fn known(l: usize, s: &str) -> Option<Cow<'static, str>> {
     let (v, c) = t.pats.iter().find_map(|(k, v)| Some((*v, fits(k, s)?)))?; let mut c = c.into_iter(); let mut o = String::with_capacity(v.len() + s.len()); let mut v = v;
     while let Some(i) = v.find('{') { o += &v[..i]; let deep = v[i..].starts_with("{!}"); let x = c.next().unwrap_or(""); if deep { o += &known(l, x).unwrap_or(Cow::Owned(x.into())); } else { o += x; } v = &v[i + 2 + deep as usize..]; } Some(Cow::Owned(o + v))
 }
+/// El sistema en el que está. Los textos dicen Windows; en los demás, el suyo.
+const HERE: &str = if cfg!(any(windows, test)) { "Windows" } else if cfg!(target_os = "macos") { "macOS" } else if cfg!(target_os = "ios") { "iOS" } else if cfg!(target_os = "android") { "Android" } else { "Linux" };
+fn here(s: Cow<'_, str>) -> Cow<'_, str> { if cfg!(any(windows, test)) || !s.contains("Windows") { s } else { Cow::Owned(s.replace("Windows", HERE)) } }
 /// Un texto del navegador, en el idioma de la persona. Si no está en la tabla, tal cual.
 pub fn say(s: &str) -> Cow<'_, str> {
-    let l = now(); if l == 0 || !s.bytes().any(|c| c.is_ascii_alphabetic() || c > 127) { return Cow::Borrowed(s); }
-    match known(l, s) { Some(v) => v, None => { #[cfg(test)] MISS.with_borrow_mut(|m| m.push(s.into())); Cow::Borrowed(s) } }
+    let l = now(); if l == 0 || !s.bytes().any(|c| c.is_ascii_alphabetic() || c > 127) { return here(Cow::Borrowed(s)); }
+    match known(l, s) { Some(v) => here(v), None => { #[cfg(test)] MISS.with_borrow_mut(|m| m.push(s.into())); here(Cow::Borrowed(s)) } }
 }
 /// Una página propia entera: cada trozo de texto entre etiquetas, y los `title` y `placeholder`. No toca lo que no es del navegador: los enlaces a webs, lo que ha escrito una página ni los dibujos.
 pub fn page(h: String) -> String {
-    if now() == 0 { return h; } let mut o = String::with_capacity(h.len() + h.len() / 4); let (mut from, mut at) = (0, 0);   // `from`: donde empieza el trozo que se está juntando; `<b>` y `<code>` no lo cortan
+    if now() == 0 && (HERE == "Windows" || !h.contains("Windows")) { return h; } let mut o = String::with_capacity(h.len() + h.len() / 4); let (mut from, mut at) = (0, 0);   // `from`: donde empieza el trozo que se está juntando; `<b>` y `<code>` no lo cortan
     while let Some(i) = h[at..].find('<').map(|i| at + i) {
         let Some(end) = h[i..].find('>').map(|e| i + e + 1) else { break }; let tag = &h[i..end]; if matches!(tag, "<b>" | "</b>" | "<code>" | "</code>") { at = end; continue; }
         piece(&mut o, &h[from..i]); let close = if tag.starts_with("<style") { "</style>" } else if tag.starts_with("<pre") { "</pre>" } else if tag.starts_with("<svg") { "</svg>" } else if tag.starts_with("<a href=\"http") { "</a>" } else { "" };
@@ -63,7 +68,7 @@ pub fn page(h: String) -> String {
 }
 fn piece(o: &mut String, s: &str) {
     let t = s.trim(); if t.is_empty() { *o += s; return; } let (a, b) = (s.len() - s.trim_start().len(), s.trim_end().len()); *o += &s[..a];
-    if t.contains('<') && known(now(), t).is_none() { let mut r = t; while let Some(i) = r.find('<') { let e = r[i..].find('>').map_or(r.len(), |e| i + e + 1); piece(o, &r[..i]); *o += &r[i..e]; r = &r[e..]; } piece(o, r); } else { *o += &say(t); } *o += &s[b..];
+    if t.contains('<') && now() > 0 && known(now(), t).is_none() { let mut r = t; while let Some(i) = r.find('<') { let e = r[i..].find('>').map_or(r.len(), |e| i + e + 1); piece(o, &r[..i]); *o += &r[i..e]; r = &r[e..]; } piece(o, r); } else { *o += &say(t); } *o += &s[b..];
 }
 fn attrs(o: &mut String, tag: &str) {
     let mut r = tag; while let Some((i, n)) = [" title=\"", " placeholder=\""].iter().filter_map(|k| Some((r.find(k)?, k.len()))).min() { let Some(e) = r[i + n..].find('"').map(|e| i + n + e) else { break }; *o += &r[..i + n]; *o += &say(&r[i + n..e]); r = &r[e..]; } *o += r;

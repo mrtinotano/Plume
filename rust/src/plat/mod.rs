@@ -4,8 +4,10 @@ mod win;
 #[cfg(windows)]
 pub use win::*;
 #[cfg(not(windows))]
-mod stub;
+mod nix;
 #[cfg(not(windows))]
-pub use stub::*;
+pub use nix::*;
+/// Los archivos de la persona.
+pub mod lent;
 mod cpu;
 pub use cpu::*;

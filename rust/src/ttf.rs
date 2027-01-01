@@ -22,7 +22,7 @@ struct P { x: f32, y: f32, on: bool, end: bool }
 #[derive(Clone, Copy)]
 pub struct Cut { pub px: f32, pub sub: f32, pub bold: bool, pub slant: bool, pub lcd: bool }
 
-pub struct Face { pub b: Blob, glyf: usize, loca: usize, hmtx: usize, cmap: usize, pub gsub: usize, pub gpos: usize, pub gdef: usize, colr: usize, cpal: usize, pub em: f32, long: bool, nh: usize, ng: usize, symbol: bool, asc: f32, desc: f32, gap: f32, /** alturas que deben caer justo en un píxel: la recta y la de las letras redondas, que se pasan un poco */ zones: Vec<(f32, f32)>, /** en los archivos que traen todos los grosores, en qué punto de cada eje se está */ axes: Vec<f32>, gvar: usize, /** los contornos, cuando no son `glyf` */ cff: Option<std::rc::Rc<crate::pdf::face::Cff>>, pub id: u16 }
+pub struct Face { pub b: Blob, glyf: usize, loca: usize, hmtx: usize, cmap: usize, pub gsub: usize, pub gpos: usize, pub gdef: usize, colr: usize, cpal: usize, /** los emojis en foto: dónde está cada uno y las fotos, y los de Apple */ photos: [usize; 3], pub em: f32, long: bool, nh: usize, ng: usize, symbol: bool, asc: f32, desc: f32, gap: f32, /** alturas que deben caer justo en un píxel: la recta y la de las letras redondas, que se pasan un poco */ zones: Vec<(f32, f32)>, /** en los archivos que traen todos los grosores, en qué punto de cada eje se está */ axes: Vec<f32>, gvar: usize, /** los contornos, cuando no son `glyf` */ cff: Option<std::rc::Rc<crate::pdf::face::Cff>>, pub id: u16 }
 
 /// Las tablas del archivo que empieza en `at`.
 fn table(b: &[u8], at: usize, tag: &[u8; 4]) -> usize { (0..b2(b, at + 4).min(200)).map(|i| at + 12 + i * 16).find(|&o| b.get(o..o + 4) == Some(tag)).map_or(0, |o| b4(b, o + 8)) }
@@ -66,7 +66,7 @@ fn spread(raw: &[(f32, f32)], d: &mut [Option<(f32, f32)>]) {
 
 impl Face {
     pub fn new(blob: Blob, at: usize, id: u16) -> Option<Face> {
-        let b = &*blob; let t = |n| table(b, at, n); if [b"hhea", b"cmap"].iter().any(|n| t(n) == 0) { return None; } Face::loose(blob, at, id).filter(|f| f.glyf != 0 || f.cff.is_some())
+        let b = &*blob; let t = |n| table(b, at, n); if [b"hhea", b"cmap"].iter().any(|n| t(n) == 0) { return None; } Face::loose(blob, at, id).filter(|f| f.glyf != 0 || f.cff.is_some() || f.photos != [0; 3])
     }
     /// Los que van dentro de un PDF pueden venir sin lista de signos: las letras se piden por su número.
     pub fn loose(blob: Blob, at: usize, id: u16) -> Option<Face> {
@@ -75,7 +75,7 @@ impl Face {
         let (mut cmap, mut best) = (0, 0); for i in 0..b2(b, cm + 2).min(100) { let r = cm + 4 + i * 8; let o = cm + b4(b, r + 4); let k = match (b2(b, r), b2(b, r + 2), b2(b, o)) { (3, 10, 12) => 5, (0, _, 12) => 4, (3, 1, 4) => 3, (0, _, 4) => 2, (3, 0, 4) => 1, _ => 0 }; if k > best { (cmap, best) = (o, k); } }
         let (wa, wd) = (b2(b, os2 + 74) as f32, b2(b, os2 + 76) as f32); let (ha, hd, hg) = (s2(b, hhea + 4) as f32, -s2(b, hhea + 6) as f32, s2(b, hhea + 8) as f32); let (asc, desc) = if os2 != 0 && wa + wd > 0. { (wa, wd) } else { (ha, hd) };
         let cff = (t(b"glyf") == 0).then(|| (0..b2(b, at + 4).min(200)).map(|i| at + 12 + i * 16).find(|&o| b.get(o..o + 4) == Some(b"CFF ")).and_then(|o| b.get(b4(b, o + 8)..)?.get(..b4(b, o + 12)))).flatten().and_then(|c| crate::pdf::face::Cff::new(std::rc::Rc::new(c.to_vec()))).map(std::rc::Rc::new);
-        let mut f = Face { b: blob.clone(), cff, glyf: t(b"glyf"), loca: t(b"loca"), hmtx: t(b"hmtx"), cmap, gsub: t(b"GSUB"), gpos: t(b"GPOS"), gdef: t(b"GDEF"), colr: t(b"COLR"), cpal: t(b"CPAL"), em: (b2(b, head + 18) as f32).max(16.), long: b2(b, head + 50) != 0, nh: b2(b, hhea + 34), ng: b2(b, t(b"maxp") + 4), symbol: best == 1, asc, desc, gap: (hg - (asc + desc - ha - hd)).max(0.), zones: vec![], axes: vec![], gvar: 0, id };
+        let mut f = Face { b: blob.clone(), cff, glyf: t(b"glyf"), loca: t(b"loca"), hmtx: t(b"hmtx"), cmap, gsub: t(b"GSUB"), gpos: t(b"GPOS"), gdef: t(b"GDEF"), colr: t(b"COLR"), cpal: t(b"CPAL"), photos: [t(b"CBLC"), t(b"CBDT"), t(b"sbix")], em: (b2(b, head + 18) as f32).max(16.), long: b2(b, head + 50) != 0, nh: b2(b, hhea + 34), ng: b2(b, t(b"maxp") + 4), symbol: best == 1, asc, desc, gap: (hg - (asc + desc - ha - hd)).max(0.), zones: vec![], axes: vec![], gvar: 0, id };
         let (lo, hi) = (|f: &Face, c: char| f.box_of(f.gid(c)).map(|b| b[1]), |f: &Face, c: char| f.box_of(f.gid(c)).map(|b| b[3]));
         let z = [(Some(0.), lo(&f, 'o')), (hi(&f, 'x'), hi(&f, 'o')), (hi(&f, 'H'), hi(&f, 'O')), (hi(&f, 'd'), hi(&f, 'f')), (hi(&f, '7'), hi(&f, '0')), (lo(&f, 'p'), lo(&f, 'g'))]; f.zones = z.into_iter().filter_map(|(a, b)| { let a = a?; Some((a, b.filter(|b| (b - a).abs() < f.em / 20.).unwrap_or(a))) }).collect(); Some(f)
     }
@@ -167,12 +167,28 @@ impl Face {
         trace(&v, |p| (p.x * k + x, y - p.y * k), |a, g, b| { let mut c = cur.borrow_mut(); let n = if g.is_some() { 6 } else { 1 }; for i in 1..=n { let t = i as f32 / n as f32; let u = 1. - t; let g = g.unwrap_or(b); c.push(if n == 1 { b } else { (u * u * a.0 + 2. * u * t * g.0 + t * t * b.0, u * u * a.1 + 2. * u * t * g.1 + t * t * b.1) }); } }, || out.push(cur.take()));
     }
     pub fn draw(&self, g: u16, c: &Cut) -> Option<Bits> {
-        if let Some(b) = self.painted(g, c) { return Some(b); }
+        if let Some(b) = self.painted(g, c).or_else(|| self.pictured(g, c)) { return Some(b); }
         let v = self.shape(g, c); let s = if c.lcd { 3. } else { 1. }; let (r, a) = ink(&v, s)?; if !c.lcd { return Some(Bits { x: r[0], y: r[1], w: r[2], h: r[3], color: false, a: a.iter().flat_map(|&v| [v; 3]).collect() }); }
         // un píxel tiene tres luces: cada una mira su tercio y un poco de los de al lado, para que no se vean colores
         let (x0, w) = (r[0].div_euclid(3) - 1, r[2] as usize); let x1 = (r[0] + r[2]).div_euclid(3) + 2; let (nw, skip) = ((x1 - x0) as usize, (r[0] - x0 * 3) as usize); let mut o = vec![0u8; nw * 3 * r[3] as usize];
         for y in 0..r[3] as usize { let (src, dst) = (&a[y * w..][..w], &mut o[y * nw * 3..][..nw * 3]); for (i, &c) in src.iter().enumerate() { if c > 0 { let c = c as u32; for (j, f) in [8u32, 77, 86, 77, 8].into_iter().enumerate() { let d = &mut dst[i + skip + j - 2]; *d = (*d as u32 + (c * f + 128 >> 8)).min(255) as u8; } } } }
         Some(Bits { x: x0, y: r[1], w: nw as i32, h: r[3], color: false, a: o.into() })
+    }
+    /// Un emoji en foto, como los de Android y Linux (`CBDT`) y los de Apple (`sbix`), llevado al tamaño de la letra.
+    fn pictured(&self, g: u16, c: &Cut) -> Option<Bits> {
+        let (file, k, x, top) = self.photo(g as usize, c.px)?; let (w, h) = crate::pics::size(file)?; let n = |v: u32| (v as f32 * k).round().clamp(1., 2048.) as i32; let (w, h) = (n(w), n(h)); let px = crate::pics::decode(file, w, h)?;
+        Some(Bits { x: (x * k + c.sub).round() as i32, y: -(top * k).round() as i32, w, h, color: true, a: px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8]).collect() })
+    }
+    /// El archivo de la foto, cuánto hay que encogerla, y lo que se aparta de la pluma: a la derecha, y hacia arriba hasta su borde de arriba.
+    fn photo(&self, g: usize, px: f32) -> Option<(&[u8], f32, f32, f32)> {
+        let b = &*self.b; let [lc, dt, sb] = self.photos; let best = |p: usize| if p as f32 >= px { p } else { 9999 - p };   // la más pequeña de las que no hay que agrandar
+        if lc != 0 {
+            let z = (0..b4(b, lc + 4).min(64)).map(|i| lc + 8 + i * 48).filter(|&z| (b2(b, z + 40)..=b2(b, z + 42)).contains(&g) && b.at(z + 46) == 32).min_by_key(|&z| best(b.at(z + 45) as usize))?; let list = lc + b4(b, z); let e = (0..b4(b, z + 8).min(4000)).map(|i| list + i * 8).find(|&e| (b2(b, e)..=b2(b, e + 2)).contains(&g))?; let (i, t) = (g - b2(b, e), list + b4(b, e + 4));
+            let named = |n: usize, at: usize, by: usize| seek(b4(b, n).min(70_000), g, |k| b2(b, at + k * by)).filter(|k| b2(b, at + k * by) == g); let (o, m) = match b2(b, t) { 1 => (b4(b, t + 8 + i * 4), 0), 2 => (i * b4(b, t + 8), t + 12), 3 => (b2(b, t + 8 + i * 2), 0), 4 => (b2(b, t + 14 + named(t + 8, t + 12, 4)? * 4), 0), 5 => (named(t + 20, t + 24, 2)? * b4(b, t + 8), t + 12), _ => return None };
+            let o = dt + b4(b, t + 4) + o; let (m, d) = match b2(b, t + 2) { 17 => (o, o + 5), 18 => (o, o + 8), 19 => (m, o), _ => return None }; let n = |i: usize| b.at(m + i) as i8 as f32; return Some((b.get(d + 4..)?.get(..b4(b, d))?, px / (b.at(z + 45) as f32).max(1.), n(2), n(3)));
+        }
+        if sb == 0 || g >= self.ng { return None; } let s = (0..b4(b, sb + 4).min(64)).map(|i| sb + b4(b, sb + 8 + i * 4)).min_by_key(|&s| best(b2(b, s)))?; let mut g = g;
+        for _ in 0..3 { let e = b.get(s + b4(b, s + 4 + g * 4)..s + b4(b, s + 8 + g * 4)).filter(|e| e.len() > 9)?; if &e[4..8] == b"dupe" { g = b2(e, 8).min(self.ng - 1); continue; } return Some((&e[8..], px / (b2(b, s) as f32).max(1.), s2(e, 0) as f32, s2(e, 2) as f32 + crate::pics::size(&e[8..])?.1 as f32)); } None
     }
     /// Un emoji: varias siluetas de un color, una encima de otra.
     fn painted(&self, g: u16, c: &Cut) -> Option<Bits> {
@@ -217,5 +233,16 @@ impl Ink {
             let s = 1. / (x1 - x0); let f0 = x0 - i0 as f32; let a0 = 0.5 * s * (1. - f0) * (1. - f0); let f1 = x1 - i1 as f32 + 1.; let am = 0.5 * s * f1 * f1; r[i0] += d * a0;
             if i1 == i0 + 2 { r[i0 + 1] += d * (1. - a0 - am); } else { let a1 = s * (1.5 - f0); r[i0 + 1] += d * (a1 - a0); for c in &mut r[i0 + 2..i1 - 1] { *c += d * s; } r[i1 - 1] += d * (1. - a1 - (i1 - i0 - 3) as f32 * s - am); } r[i1] += d * am;
         }
+    }
+}
+/// Un archivo de letras con una sola foto, de las dos maneras: sale a su tamaño y en su sitio. Y uno roto no tumba nada.
+#[cfg(test)] #[test] fn emojis_en_foto() {
+    let w4 = |n: u32| n.to_be_bytes().to_vec(); let w2 = |n: u16| n.to_be_bytes().to_vec(); let mut bmp = b"BM".to_vec(); for v in [54u32 + 16, 0, 54, 40, 2, 2, 1 | 32 << 16, 0, 16, 0, 0, 0, 0] { bmp.extend(v.to_le_bytes()); } for v in [0xFFFF_0000u32, 0xFFFF_0000, 0xFF00_00FF, 0xFF00_00FF] { bmp.extend(v.to_le_bytes()); }
+    let (mut head, mut hhea, mut maxp) = (vec![0; 54], vec![0; 36], vec![0; 6]); head[18] = 4; (hhea[4], hhea[35]) = (4, 1); maxp[5] = 2; let cmap = [w2(0), w2(1), w2(3), w2(10), w4(12), w2(12), w2(0), w4(28), w4(0), w4(1), w4(0x1F600), w4(0x1F600), w4(1)].concat(); let hmtx = [w2(1024), w2(0)].concat();
+    let list = [w2(1), w2(1), w4(8), w2(1), w2(17), w4(4), w4(0), w4(0)].concat(); let mut size = [w4(56), w4(0), w4(1), w4(0)].concat(); size.extend([0; 24]); size.extend([w2(1), w2(1)].concat()); size.extend([2, 2, 32, 1]); let cblc = [w4(0x30000), w4(1), size, list].concat(); let cbdt = [w4(0x30000), vec![2, 2, 1, 2, 2], w4(bmp.len() as u32), bmp.clone()].concat();
+    let sbix = [w2(1), w2(1), w4(1), w4(12), w2(2), w2(72), w4(16), w4(16), w4(24 + bmp.len() as u32), w2(1), w2(0), b"bmp ".to_vec(), bmp].concat(); let font = |more: Vec<(&[u8; 4], Vec<u8>)>| { let l = [vec![(b"cmap", cmap.clone()), (b"head", head.clone()), (b"hhea", hhea.clone()), (b"hmtx", hmtx.clone()), (b"maxp", maxp.clone())], more].concat(); let mut o = [w4(0x10000), w2(l.len() as u16), vec![0; 6]].concat(); let mut at = 12 + l.len() * 16; for (n, d) in &l { o.extend([n.to_vec(), w4(0), w4(at as u32), w4(d.len() as u32)].concat()); at += d.len(); } for (_, d) in l { o.extend(d); } o };
+    let cut = Cut { px: 4., sub: 0., bold: false, slant: false, lcd: false }; for b in [font(vec![(b"CBDT", cbdt), (b"CBLC", cblc)]), font(vec![(b"sbix", sbix)])] {
+        let open = |b: &[u8]| Face::new(Blob::Web(b.to_vec().into()), 0, 0); let f = open(&b).unwrap(); assert_eq!((f.gid('😀'), f.gid('a')), (1, 0)); let p = f.draw(1, &cut).unwrap(); assert_eq!(([p.x, p.y, p.w, p.h], p.color), ([2, -4, 4, 4], true)); assert_eq!((&p.a[..4], &p.a[60..]), (&[0, 0, 255, 255][..], &[255, 0, 0, 255][..])); assert!(f.draw(0, &cut).is_none());
+        for i in 0..b.len() { for v in [0, 1, 255] { let mut x = b.clone(); x[i] = v; if let Some(f) = open(&x) { f.draw(f.gid('😀'), &cut); } } if let Some(f) = open(&b[..i]) { f.draw(1, &cut); } }
     }
 }

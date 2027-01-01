@@ -132,7 +132,7 @@ impl Adblock {
     /// `keep`: que siga así la próxima vez. En una ventana privada no: quedaría escrito qué web era.
     pub fn toggle(&mut self, host: &str, keep: bool) {
         let s = site(host).to_string(); if let Some(i) = self.off.iter().position(|x| *x == s) { self.off.remove(i); } else { self.off.push(s); }
-        if !keep { return; } if let Some(d) = self.off_path.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(&self.off_path, self.off.join("\n"));
+        if keep { crate::kept::write(&self.off_path, Some(self.off.join("\n").as_bytes())); }
     }
 
     // ---------- consultas ----------
@@ -176,7 +176,7 @@ impl Adblock {
     /// Guarda una lista recién descargada; false si no parece una lista.
     pub fn save(&self, i: usize, body: &[u8]) -> bool {
         let old = std::fs::metadata(self.dir.join(LISTS[i].0)).map_or(0, |m| m.len() as usize); if !body.starts_with(b"[Adblock Plus") || body.len() < old / 2 || std::str::from_utf8(body).is_err() { return false; }
-        let (p, tmp) = (self.dir.join(LISTS[i].0), self.dir.join("descarga.tmp")); std::fs::create_dir_all(&self.dir).is_ok() && std::fs::write(&tmp, body).is_ok() && std::fs::rename(tmp, p).is_ok()
+        crate::kept::write(&self.dir.join(LISTS[i].0), Some(body))
     }
     pub fn bytes(&self) -> usize { (self.hosts.len() + self.hosts3.len() + self.names.len() + self.by_host.len()) * 8 + self.complex.len() + [&self.block, &self.allow, &self.page].iter().map(|r| r.text.len() + r.by_word.len() * 12).sum::<usize>() }
 }

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 /// Número de pestaña de la ventanita cuando no es la página de delante.
 pub(super) const POP: usize = BACK * 2;
 /// Ventanita abierta: de quién es, su página, dónde está en la vista y el borde derecho al que se arrima.
-pub(super) struct Pop { pub host: String, pub tab: Tab, x: i32, y: i32, pub w: i32, pub h: i32, edge: i32, strip: Option<Canvas> }
+pub(super) struct Pop { pub host: String, pub tab: Tab, x: i32, y: i32, pub w: i32, pub h: i32, edge: i32, strip: Option<Canvas>, /** lo último que ha dibujado, si vive en otro proceso */ pub pic: Option<Rc<super::split::Pane>> }
 /// Lo que las extensiones han cambiado de su botón: (cuál, pestaña o 0, qué) y su valor.
 #[derive(Default)] pub(super) struct Looks { m: BTreeMap<(String, u32, String), String>, icons: BTreeMap<String, crate::page::Image>, /** cuántos botones se veían */ shown: usize }
 impl Looks {
@@ -33,6 +33,12 @@ const SHOWN: Duration = Duration::from_secs(7);
 /// Parte un texto en líneas que caben en `w`, como mucho `max`.
 pub(super) fn wrap(f: &Font, s: &str, w: f32, max: usize) -> Vec<String> { let mut o = vec![String::new()]; for l in s.lines().take(max) { if !o[o.len() - 1].is_empty() { o.push(String::new()); } for x in l.split_whitespace() { let last = o.last_mut().unwrap(); let t = if last.is_empty() { x.to_string() } else { format!("{last} {x}") }; if last.is_empty() || f.width(&t) <= w { *last = t; } else { o.push(x.into()); } } } o.truncate(max); o }
 fn line(text: &str, depth: usize) -> Item { Item { text: text.into(), depth, ..Default::default() } }
+
+/// Le da a una página el tamaño que pide su contenido: lo de ancho que necesite y, con eso, lo de alto.
+pub(super) fn natural(p: &mut Page, s: f32, (min, mw, mh): (i32, i32, i32)) -> Option<(i32, i32)> {
+    let go = |p: &mut Page, w: i32, h: i32| { p.env = Env { s, vw: w as f32, vh: h as f32, rem: 0., paper: false, cq: [0.; 2] }; p.style_dirty = true; p.update(); };
+    catch_unwind(AssertUnwindSafe(|| { go(p, mw, 1); let w = (p.natural().ceil() as i32).clamp(min, mw); go(p, w, 1); let h = (p.lay.h.ceil() as i32).clamp(min, mh); go(p, w, h); (w, h) })).ok()
+}
 
 impl App {
     // ---------- botones ----------
@@ -71,25 +77,28 @@ impl App {
     /// ¿Está abierta y lo que se hace ahora es con lo de detrás?
     pub(super) fn behind(&self) -> bool { self.hub.pop.is_some() && self.under.is_none() }
     fn open_pop(&mut self, e: &Extension, page: &str, edge: i32) {
-        self.close_pop(); self.end_edit(); let id = self.next_id; self.next_id += 1; let (w, h) = (self.p(200.), self.p(60.)); self.hub.pop = Some(Pop { host: e.host.clone(), tab: Tab { id, ..Default::default() }, x: 0, y: self.p(4.), w, h, edge, strip: None });
+        self.close_pop(); self.end_edit(); let id = self.next_id; self.next_id += 1; let (w, h) = (self.p(200.), self.p(60.)); self.hub.pop = Some(Pop { host: e.host.clone(), tab: Tab { id, ..Default::default() }, x: 0, y: self.p(4.), w, h, edge, strip: None, pic: None }); self.split.kids.over = 0;
         self.set_pop(); self.in_pop(|a| a.navigate(a.cur, &e.url(page), vec![], true)); self.cmd(Cmd::View); self.cmd(Cmd::FocusView);
     }
     pub fn close_pop(&mut self) { if self.hub.pop.is_none() { return; } self.in_pop(App::end_edit); self.leave_pop(); self.hub.pop = None; self.hover.clear(); self.cmd(Cmd::View); }
-    fn set_pop(&mut self) { let (m, vw) = (self.p(4.), self.vw); if let Some(p) = &mut self.hub.pop { p.x = (p.edge - p.w).min(vw - p.w - m).max(m); } }
+    pub(super) fn set_pop(&mut self) { let (m, vw) = (self.p(4.), self.vw); if let Some(p) = &mut self.hub.pop { p.x = (p.edge - p.w).min(vw - p.w - m).max(m); } }
     /// El punto, dentro de la ventanita.
     pub(super) fn pop_at(&self, x: i32, y: i32) -> Option<(i32, i32)> { let p = self.hub.pop.as_ref()?; let (x, y) = (x - p.x, y - p.y); (x >= 0 && y >= 0 && x < p.w && y < p.h).then_some((x, y)) }
     pub(super) fn pop_off(&self) -> (i32, i32) { self.hub.pop.as_ref().map_or((0, 0), |p| (p.x, p.y)) }
     /// Si su contenido ha cambiado, le da el tamaño que pide, hasta 800 × 600 como en los demás navegadores.
     // límite: tres maquetaciones por cambio; son páginas pequeñas
     pub(super) fn fit_pop(&mut self) {
-        if !self.behind() { return; } let (min, mw, mh) = (self.p(25.), self.p(800.).min(self.vw - self.p(8.)).max(self.p(25.)), self.p(600.).min(self.vh - self.p(8.)).max(self.p(25.)));
+        if !self.behind() { return; } let lim = self.pop_max();
         self.in_pop(|a| {
-            let s = a.dpi; let Some(p) = a.tabs[a.cur].page.as_mut().filter(|p| p.dirty() || p.env.s != s) else { return }; let go = |p: &mut Page, w: i32, h: i32| { p.env = Env { s, vw: w as f32, vh: h as f32, rem: 0., paper: false, cq: [0.; 2] }; p.style_dirty = true; p.update(); }; let r = catch_unwind(AssertUnwindSafe(|| { go(p, mw, 1); let w = (p.natural().ceil() as i32).clamp(min, mw); go(p, w, 1); let h = (p.lay.h.ceil() as i32).clamp(min, mh); go(p, w, h); (w, h) })); if let Ok(r) = r { (a.vw, a.vh) = r; } a.ensure();
+            let s = a.dpi; let Some(p) = a.tabs[a.cur].page.as_mut().filter(|p| p.dirty() || p.env.s != s) else { return }; if let Some(r) = natural(p, s, lim) { (a.vw, a.vh) = r; } a.ensure();
         }); self.set_pop();
     }
+    /// Lo menos que puede medir, y lo más de ancho y de alto.
+    pub(super) fn pop_max(&self) -> (i32, i32, i32) { let m = self.p(25.); (m, self.p(800.).min(self.vw - self.p(8.)).max(m), self.p(600.).min(self.vh - self.p(8.)).max(m)) }
     /// Pinta su parte de una franja de la vista que empieza en `y`.
     pub(super) fn paint_pop(&mut self, c: &mut Canvas, y: i32, sh: i32) {
-        let Some(p) = &mut self.hub.pop else { return }; let (x0, y0, w, h) = (p.x, p.y, p.w, p.h); if y + sh < y0 || y > y0 + h { return; } let mut s = p.strip.take().filter(|s| s.w == w && s.h == sh).or_else(|| Canvas::new(w, sh)); c.no_clip(); let f = |v: i32| v as f32; c.fill(f(x0 - 1), f(y0 - 1 - y), f(x0 + w + 1), f(y0 + h + 1 - y), C_OFF); c.fill(f(x0), f(y0 - y), f(x0 + w), f(y0 + h - y), 0xFFFF_FFFF);
+        let apart = self.split.on(); let Some(p) = &mut self.hub.pop else { return }; let (x0, y0, w, h) = (p.x, p.y, p.w, p.h); if y + sh < y0 || y > y0 + h || (apart && p.pic.is_none() && p.tab.page.is_none()) { return; } let mut s = p.strip.take().filter(|s| s.w == w && s.h == sh).or_else(|| Canvas::new(w, sh)); c.no_clip(); let f = |v: i32| v as f32; c.fill(f(x0 - 1), f(y0 - 1 - y), f(x0 + w + 1), f(y0 + h + 1 - y), C_OFF); c.fill(f(x0), f(y0 - y), f(x0 + w), f(y0 + h - y), 0xFFFF_FFFF);
+        if let Some(i) = &p.pic { let n = w.min(c.w - x0).max(0) as usize; for j in y.max(y0)..(y + sh).min(y0 + h) { let b = ((j - y) * c.w + x0) as usize; i.row(0, j - y0, &mut c.px[b..b + n]); } p.strip = s; return; }
         if let Some(s) = &mut s { let ok = self.in_pop(|a| { let t = &mut a.tabs[a.cur]; let Some(p) = &mut t.page else { return false }; catch_unwind(AssertUnwindSafe(|| paint_page(p, s, t.sx, t.sy, (y - y0) as f32))).is_ok() }) == Some(true);
             if ok { let cw = c.w; for j in y.max(y0)..(y + sh).min(y0 + h) { let (a, b) = (((j - y) * w) as usize, ((j - y) * cw + x0) as usize); let n = w.min(cw - x0).max(0) as usize; c.px[b..b + n].copy_from_slice(&s.px[a..a + n]); } } }
         if let Some(p) = &mut self.hub.pop { p.strip = s; }

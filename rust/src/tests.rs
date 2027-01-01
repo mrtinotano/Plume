@@ -474,7 +474,7 @@ fn pestanas_dormidas() {
     a.close(1); until(&mut a, "vuelve", |a| page(a).title.starts_with("Larga")); assert!(!a.tabs[0].nap);
 }
 /// Lo que guarda un sitio sigue ahí al volver a cargarlo o despertarlo, y otro sitio no lo ve.
-#[cfg(windows)] #[test]
+#[test]
 fn guardado_por_sitio() {
     let page_ = |_: &str| answer("Content-Type: text/html\r\n", "<title></title><script>for (const s of [localStorage, sessionStorage]) { s.n = +(s.n || 0) + 1; document.title += s.n } document.cookie = 'k=' + localStorage.n; document.title += document.cookie</script>"); let ((p1, _), (p2, _)) = (server(page_), server(page_));
     let d = dir("guardado"); let mut a = App::new(&d, true); a.nap = std::time::Duration::ZERO; let title = |t: &'static str| move |a: &App| page(a).title == t; a.open(&format!("http://localhost:{p1}/a"), true); until(&mut a, "primera", title("11k=1")); a.reload(); until(&mut a, "segunda", title("22k=2"));
@@ -502,15 +502,13 @@ fn aplicacion_con_scripts() {
     js(&mut a, "setTimeout(() => { for (;;); }, 0); 0"); std::thread::sleep(std::time::Duration::from_millis(5)); let t = Instant::now(); a.run(); assert!(t.elapsed().as_millis() < 100, "{:?}", t.elapsed()); let t = Instant::now(); while t.elapsed().as_millis() < 1300 { a.run(); } click(&mut a, "si"); until(&mut a, "salir", |a| page(a).title.starts_with("Dos"));
 }
 /// Servidor de prueba: contesta lo que diga la función (primera línea y cabeceras de la petición) y apunta lo pedido.
-#[cfg(windows)]
 pub fn server(f: impl Fn(&str) -> String + Send + 'static) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     use std::io::{Read, Write}; let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let port = l.local_addr().unwrap().port(); let seen = std::sync::Arc::new(std::sync::Mutex::new(vec![])); let log = seen.clone();
     std::thread::spawn(move || for s in l.incoming() { let Ok(mut s) = s else { continue }; let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(500))); let mut b = vec![]; let mut t = [0; 4096]; while !b.windows(4).any(|w| w == b"\r\n\r\n") { match s.read(&mut t) { Ok(n) if n > 0 => b.extend(&t[..n]), _ => break } } if b.is_empty() { continue; }
         let h = String::from_utf8_lossy(&b).into_owned(); let end = h.find("\r\n\r\n").map_or(0, |i| i + 4); let want = h[..end].to_ascii_lowercase().split("content-length: ").nth(1).and_then(|n| n.lines().next()?.parse::<usize>().ok()).unwrap_or(0); while b.len() < end + want { match s.read(&mut t) { Ok(n) if n > 0 => b.extend(&t[..n]), _ => break } } let h = String::from_utf8_lossy(&b).into_owned(); log.lock().unwrap().push(h.split(" HTTP").next().unwrap().to_string()); let _ = s.write_all(f(&h).as_bytes()); }); (port, seen)
 }
-#[cfg(windows)]
 pub fn answer(heads: &str, body: &str) -> String { format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n{heads}\r\n{body}", body.len()) }
-#[cfg(windows)] #[test]
+#[test]
 fn red_y_permisos() {
     // El otro sitio (otro puerto = otro origen): cada dirección da un permiso distinto.
     let (other, asked) = server(|h| { let path = h.split(' ').nth(1).unwrap(); let org = h.lines().find_map(|l| l.strip_prefix("Origin: ")).unwrap_or("").to_string(); let pre = h.starts_with("OPTIONS");
@@ -529,7 +527,7 @@ fn red_y_permisos() {
 }
 #[test] fn nombres() { assert_eq!(a!("DIV"), atom(b"div")); assert_ne!(exact(b"A"), exact(b"a")); assert_eq!(num(b" -1.5em"), Some(-1.5)); assert_eq!(num(b"x"), None); }
 /// Las cookies van y vienen aunque haya una redirección en medio; las que pone un script llegan al servidor, y las que son solo del servidor no las ve ningún script.
-#[cfg(windows)] #[test]
+#[test]
 fn cookies_de_verdad() {
     let (port, _) = server(|h| match h.split(' ').nth(1).unwrap() { "/entrar" => "HTTP/1.1 302 Found\r\nConnection: close\r\nContent-Length: 0\r\nSet-Cookie: sesion=s1; HttpOnly; Path=/\r\nSet-Cookie: tema=claro; Path=/\r\nLocation: /casa#abajo\r\n\r\n".into(), "/casa" => answer("Content-Type: text/html\r\n", "<title></title><script>document.title = document.cookie; document.cookie = 'nueva=1; path=/'; fetch('/dato').then(r => r.text()).then(t => document.title += '|' + t)</script>"), "/dato" => { let c = h.lines().find_map(|l| l.strip_prefix("Cookie: ")).unwrap_or("nada").to_string(); answer("Set-Cookie: sesion=; Max-Age=0; Path=/\r\n", &c) } _ => answer("", "") });
     let mut a = App::new(&dir("cookies"), true); a.open(&format!("http://127.0.0.1:{port}/entrar"), true); until(&mut a, "ida y vuelta", |a| page(a).title == "tema=claro|sesion=s1; tema=claro; nueva=1"); assert!(a.tabs[0].url.ends_with("/casa#abajo"), "{}", a.tabs[0].url);

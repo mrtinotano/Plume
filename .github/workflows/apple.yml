@@ -1,0 +1,60 @@
+# Builds and tries Plume on the Macs of GitHub: Mac, and the iPhone simulator.
+name: Apple
+on:
+  push: { branches: [systems] }
+  workflow_dispatch:
+permissions: { contents: read }
+env: { NAV_LAB: 1, RUST: 1.101.0 }
+jobs:
+  check:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST && rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-darwin
+      - name: Rust, Mac
+        run: cd rust && cargo check --tests
+      - name: Rust, iPhone
+        if: always()
+        run: cd rust && cargo check --target aarch64-apple-ios
+      - name: Swift
+        if: always()
+        run: |
+          cd apple; sim=$(xcrun --sdk iphonesimulator --show-sdk-path); mac=$(xcrun --sdk macosx --show-sdk-path); f="-typecheck -parse-as-library -swift-version 5 -D LAB -import-objc-header plume.h"; e=0
+          xcrun swiftc $f -sdk "$mac" -target arm64-apple-macosx12.0 Comun.swift Red.swift Mac.swift || e=1
+          xcrun swiftc $f -sdk "$mac" -target arm64-apple-macosx12.0 Red.swift nido.swift || e=1
+          xcrun swiftc $f -sdk "$sim" -target arm64-apple-ios17.0-simulator Comun.swift Red.swift iOS.swift || e=1
+          exit $e
+  mac:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: python3 apple/build.py mac --debug
+      - name: Try it
+        if: always()
+        run: bash apple/prueba/prueba.sh mac
+        timeout-minutes: 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mac, path: apple/out/fotos }
+  tests:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: cd rust && cargo test --no-run
+      - run: cd rust && NAV_MUDO=1 cargo test
+        timeout-minutes: 15
+  sim:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST && rustup target add aarch64-apple-ios-sim
+      - run: python3 apple/build.py sim --debug
+      - name: Try it
+        if: always()
+        run: bash apple/prueba/prueba.sh sim
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: sim, path: apple/out/fotos }

@@ -94,7 +94,7 @@ impl Inflate<'_> {
                 Block::Codes(lit, dist) => loop {
                     if *w + 258 > buf.len() { return; } let s = r.sym(lit); if r.over() { *st = Block::End; return; } if s < 256 { buf[*w] = s as u8; *w += 1; continue; } if s == 256 { *st = Block::Head; break; }
                     let n = match s { 257..=264 => s - 254, 265..=284 => { let e = (s - 261) / 4; ((4 + (s - 261) % 4) << e) + 3 + r.get(e as u32) } 285 => 258, _ => 0 };
-                    let d = match r.sym(dist) { d @ 0..=3 => d + 1, d @ 4..=29 => { let e = d / 2 - 1; ((2 + d % 2) << e) + 1 + r.get(e as u32) } _ => usize::MAX }; if n == 0 || d > *w { *st = Block::End; return; }
+                    let d = match r.sym(dist) { d @ 0..=3 => d + 1, d @ 4..=29 => { let e = d / 2 - 1; ((2 + d % 2) << e) + 1 + r.get(e as u32) } _ => usize::MAX }; if n == 0 || d > *w || r.over() { *st = Block::End; return; }
                     if d >= n { buf.copy_within(*w - d..*w - d + n, *w); } else { for i in *w..*w + n { buf[i] = buf[i - d]; } } *w += n;
                 }
             }

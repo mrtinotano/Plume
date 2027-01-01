@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 /// Lo que contesta el lanzador: un archivo en el que escribir (nada: no ha podido) y cómo se llama; o cómo ha quedado uno que ya está entero.
-pub enum Filed { Open(u32, Option<File>, String), Kept(u32, Option<String>), /** los que ha elegido la persona: solo los puede leer la web que los pidió */ Picked(u32, Vec<crate::wire::Chosen>), /** por dónde mandar lo que se imprime (0: ha dicho que no) y cómo son las hojas */ Paper(u32, u64, Vec<u32>), /** cómo está puesto el navegador en Windows */ Set(String) }
+pub enum Filed { Open(u32, Option<File>, String), Kept(u32, Option<String>), /** los que ha elegido la persona: solo los puede leer la web que los pidió */ Picked(u32, Vec<crate::wire::Chosen>), /** por dónde mandar lo que se imprime (0: ha dicho que no) y cómo son las hojas */ Paper(u32, u64, Vec<u32>), /** cómo está puesto el navegador en Windows */ Set(String), /** si la persona ha demostrado a Windows que es la dueña de la cuenta */ Sure(bool) }
 /// De dónde sale el contenido.
 enum Src { Flow(Flow), Body(Vec<u8>) }
 enum State { /** falta que la persona diga que sí */ Ask(Src), /** falta el archivo */ Wait(Src), Run, Done, Failed(String) }
@@ -39,12 +39,12 @@ impl App {
         while let Some(m) = self.split.farm.as_mut().and_then(|f| f.nest.filed()) {
             match m {
                 Filed::Open(id, f, name) => {
-                    let Some(s) = self.saves.l.iter_mut().find(|s| s.id == id && !s.stop.load(Ordering::Relaxed)) else { drop(f); self.shelve(id, false); self.save_drop(id); continue }; let Some(f) = f else { self.save_end(id, State::Failed("No se ha podido crear el archivo en Descargas.".into())); continue }; let State::Wait(src) = std::mem::replace(&mut s.state, State::Run) else { continue }; s.name = name; s.pace.0 = Instant::now();
+                    let Some(s) = self.saves.l.iter_mut().find(|s| s.id == id && !s.stop.load(Ordering::Relaxed)) else { drop(f); self.shelve(id, false); self.save_drop(id); continue }; let Some(f) = f else { if name == "-" { self.save_drop(id); continue; } self.save_end(id, State::Failed("No se ha podido crear el archivo en Descargas.".into())); continue }; let State::Wait(src) = std::mem::replace(&mut s.state, State::Run) else { continue }; s.name = name; s.pace.0 = Instant::now();
                     let (tx, got, stop, total) = (self.saves.ends.get_or_insert_with(channel).0.clone(), s.got.clone(), s.stop.clone(), s.total); let _ = std::thread::Builder::new().stack_size(256 << 10).spawn(move || { let r = pour(src, f, total, &got, &stop); let _ = tx.send((id, r)); plat::wake(); }); self.save_card(id, false);
                 }
                 Filed::Picked(no, l) => if let Some((_, (to, tab, g), n)) = self.saves.pick.take_if(|p| p.0 == no) { if to == 0 && g == super::bring::OWN { self.brought(n, l); } else if to == 0 { let i = self.tabs.iter().position(|t| t.id == tab && t.page_gen == g); self.files_in(i, n, l); } else { self.split.send(to, tab, g, In::Files((n, l))); } }
                 Filed::Paper(no, h, l) => if let Some((_, (to, tab, g), n)) = self.saves.print.take_if(|p| p.0 == no) { if to == 0 { let i = self.tabs.iter().position(|t| t.id == tab && t.page_gen == g); self.paper_in(i, h, l, n); } else { self.split.send(to, tab, g, In::Paper((h, l, n))); } }
-                Filed::Set(s) => self.was_setup(s),
+                Filed::Set(s) => self.was_setup(s), Filed::Sure(ok) => self.proved(ok),
                 Filed::Kept(id, n) => if let Some(s) = self.saves.l.iter_mut().find(|s| s.id == id) { let state = match n { Some(n) => { s.name = n; State::Done } None => State::Failed("No se ha podido guardar el archivo en Descargas.".into()) }; self.save_end(id, state); }
             }
         }

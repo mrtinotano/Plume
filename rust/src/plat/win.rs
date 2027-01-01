@@ -11,7 +11,7 @@ use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 pub mod d3d;
-mod nest; mod shelf; mod press; mod deed; pub use nest::{card, given}; pub use deed::night;
+mod nest; mod shelf; mod press; mod deed; mod proof; mod raid; pub use nest::{card, given}; pub use deed::night; pub use shelf::{folder, rename_new, reveal, stamp};
 
 type H = *mut c_void;
 type Proc = unsafe extern "system" fn(H, u32, usize, isize) -> isize;
@@ -82,7 +82,7 @@ fn bgr(c: u32) -> u32 { (c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF }
 // ---------- fuentes ----------
 /// serif, sans-serif, monospace, interfaz, cursive, fantasy
 pub const FONTS: [&[&str]; 6] = [&["Times New Roman"], &["Arial"], &["Consolas", "Courier New"], &["Segoe UI"], &["Comic Sans MS"], &["Impact"]];
-pub const ICONS: &[u8] = b"Segoe MDL2 Assets"; pub const EMOJI: &str = "Segoe UI Emoji";
+/** letras que lleva dentro el navegador: aquí, ninguna */ pub const OWN: &[&str] = &[]; pub const ICONS: &[u8] = b"Segoe MDL2 Assets"; pub const EMOJI: &str = "Segoe UI Emoji";
 /// Cada píxel de una pantalla de ordenador son tres luces en fila.
 pub const LCD: bool = true;
 /// Quién dibuja los signos que no tiene la fuente pedida: de qué signo a cuál, y qué familia.
@@ -158,8 +158,8 @@ pub fn http(a: &Ask, r: &mut Response) {
         if a.flow > 2 { for o in [6, 7] { WinHttpSetOption(rq, o, &170_000, 4); } } if a.flow == 4 { WinHttpSetOption(rq, 133, &0, 4); WinHttpSetOption(rq, 114, null(), 0); }   // hay respuestas que tardan a propósito
         let me = crate::net::ua(&u.host); if me != crate::net::UA { WinHttpAddRequestHeaders(rq, wide(&format!("User-Agent: {me}\r\n")).as_ptr(), u32::MAX, 0xA000_0000); }
         for (k, v) in a.heads { WinHttpAddRequestHeaders(rq, wide(&format!("{k}: {v}\r\n")).as_ptr(), u32::MAX, if k.eq_ignore_ascii_case("user-agent") { 0xA000_0000 } else { 0x2000_0000 }); }
-        let see = Watch { cord, home: Cell::new(false) }; if a.public && WinHttpSetStatusCallback(rq, connecting, CONNECTING, 0) == usize::MAX { r.error = "No se pudo crear la petición.".into(); return; }
-        let n = a.body.len() as u32; if WinHttpSendRequest(rq, null_mut(), 0, if n > 0 { a.body.as_ptr() } else { null() }, n, n, if a.public { &raw const see as usize } else { 0 }) == 0 || see.home.get() || WinHttpReceiveResponse(rq, null_mut()) == 0 {
+        let see = Watch { cord, home: Cell::new(false) }; let look = a.public || OUTER.load(Ordering::Relaxed); if look && WinHttpSetStatusCallback(rq, connecting, CONNECTING, 0) == usize::MAX { r.error = "No se pudo crear la petición.".into(); return; }
+        let n = a.body.len() as u32; if WinHttpSendRequest(rq, null_mut(), 0, if n > 0 { a.body.as_ptr() } else { null() }, n, n, if look { &raw const see as usize } else { 0 }) == 0 || see.home.get() || WinHttpReceiveResponse(rq, null_mut()) == 0 {
             if see.home.get() { r.near = true; return; }
             let h = &u.host; r.error = match GetLastError() { 12007 => format!("No existe el sitio {h} o no hay conexión."), 12002 => "El sitio tarda demasiado en responder.".into(), 12029 => "El sitio rechaza la conexión.".into(), 12030 => format!("La conexión con {h} se ha cortado (el servidor, tu red o tu operador la rechazan)."), 12175 => format!("Conexión no segura: el certificado de {h} no es válido. No se ha cargado la página."), e => format!("Error de red {e}.") }; return;
         }
@@ -186,6 +186,8 @@ unsafe extern "system" fn connecting(_: H, ctx: usize, what: u32, info: H, n: u3
     let s = s.trim_start_matches('[').split([']', '%']).next().unwrap_or(""); if s.parse().map_or(true, near) { w.home.set(true); w.cord.cut(); }
 }
 const CONNECTING: u32 = 4;
+/// Este proceso de la red solo sale a internet: lo que vaya a la de casa se lo deja a otro.
+static OUTER: AtomicBool = AtomicBool::new(false);
 /// Un WebSocket ya aceptado: lo que llega va a `sink` (con 1 un texto y con 2 unos datos) y lo que se le dice sale en otro hilo. Al acabar quedan en la respuesta el código y el porqué.
 unsafe fn talk(a: &Ask, r: &mut Response, cord: &Cord, rq: H) { unsafe {
     WinHttpSetOption(rq, 6, &u32::MAX, 4); let h = WinHttpWebSocketCompleteUpgrade(rq, 0); if h.is_null() { r.error = format!("El sitio no acepta la conexión ({}).", GetLastError()); return; } cord.cut(); cord.hold(h); let Some(sink) = a.sink else { return }; if !sink(r, vec![]) { return; }
@@ -425,26 +427,36 @@ fn token(access: u32) -> H { let mut t = null_mut(); unsafe { OpenProcessToken(G
 /// ¿Estamos dentro?
 pub fn boxed() -> bool { static B: OnceLock<bool> = OnceLock::new(); *B.get_or_init(|| { let (mut v, mut n) = (0u32, 0); unsafe { GetTokenInformation(token(8), 29, &raw mut v as H, 4, &mut n) != 0 && v != 0 } }) }
 /// Los programas de este equipo no se alcanzan desde aquí: porque estamos dentro, o porque lo está el proceso de la red.
-pub fn caged() -> bool { boxed() || CAGED.load(Ordering::Relaxed) } static CAGED: AtomicBool = AtomicBool::new(false);
-/// Servidores y archivos de este equipo: la caja no deja llegar a ellos, así que la ventana se abre fuera. La red, solo si es un servidor.
+pub fn caged() -> bool { CAGED.load(Ordering::Relaxed) } static CAGED: AtomicBool = AtomicBool::new(false);
+/// Servidores y archivos de este equipo: a ellos no se llega desde ninguna caja. Los archivos se los presta el lanzador a la ventana; para los servidores, la red va fuera de la suya (ver `born`).
 fn nearby(a: &str) -> bool { let u = if a.contains("://") { a.to_string() } else { format!("http://{a}") }; crate::net::loopback(&crate::net::host(&u)) }
 fn homely(a: &str) -> bool { a.starts_with("file:") || std::path::Path::new(a).exists() || nearby(a) }
 /// Cuando no se puede crear ningún proceso: las webs no se abren, en vez de ir en el de la ventana.
 struct Nobody; impl crate::app::Nest for Nobody { fn born(&mut self, _: u32) -> Option<crate::wire::Pipe> { None } fn sheet(&mut self, _: u32, _: usize, _: u32) {} fn ready(&mut self) -> Option<(u32, u64, u64)> { None } fn kill(&mut self, _: u32) {} fn dial(&mut self) -> Option<crate::net::Dial> { Some(Box::new(|| None)) } }
-/// Da permiso a la caja en una carpeta nuestra y en lo que haya dentro. Con `write`, también para que lo menos fiable de Windows escriba en ella.
-fn admit(d: &std::path::Path, who: H, write: bool) {
+/// Deja a la caja leer una carpeta nuestra y lo que haya dentro. Escribir, solo el lanzador: si pudiera la ventana, podría cualquier otro programa de los menos fiables.
+fn admit(d: &std::path::Path, who: H) {
     let n = wide(&d.to_string_lossy()); let (mut old, mut new, mut sd) = (null_mut(), null_mut(), null_mut());
     unsafe {
-        if GetNamedSecurityInfoW(n.as_ptr(), 1, 4, null_mut(), null_mut(), &mut old, null_mut(), &mut sd) != 0 { return; } let g = Grant { access: if write { 0x1301BF } else { 0x1200A9 }, mode: 1, inherit: 3, multi: null_mut(), op: 0, form: 0, kind: 0, who };
+        if GetNamedSecurityInfoW(n.as_ptr(), 1, 4, null_mut(), null_mut(), &mut old, null_mut(), &mut sd) != 0 { return; } let g = Grant { access: 0x1200A9, mode: 2, inherit: 3, multi: null_mut(), op: 0, form: 0, kind: 0, who };
         if SetEntriesInAclW(1, &g, old, &mut new) == 0 { SetNamedSecurityInfoW(n.as_ptr(), 1, 4, null_mut(), null_mut(), new, null_mut()); LocalFree(new); } LocalFree(sd);
-        let (mut sd, mut acl, mut a, mut b) = (null_mut(), null_mut(), 0, 0); if write && ConvertStringSecurityDescriptorToSecurityDescriptorW(wide("S:(ML;OICI;NW;;;LW)").as_ptr(), 1, &mut sd, null_mut()) != 0 { GetSecurityDescriptorSacl(sd, &mut a, &mut acl, &mut b); SetNamedSecurityInfoW(n.as_ptr(), 1, 0x10, null_mut(), null_mut(), null_mut(), acl); LocalFree(sd); }
     }
+}
+/// ¿Puede escribir ahí lo menos fiable de Windows? Así quedaban nuestras carpetas hasta la 0.3.1.
+fn soft(d: &std::path::Path) -> bool { let n = wide(&d.to_string_lossy()); let (mut acl, mut sd) = (null_mut(), null_mut()); unsafe { if GetNamedSecurityInfoW(n.as_ptr(), 1, 0x10, null_mut(), null_mut(), null_mut(), &raw mut acl as H, &mut sd) != 0 { return false; } let a = acl as *const u8; let low = !a.is_null() && *(a.add(4) as *const u16) > 0 && *a.add(8) == 0x11 && *(a.add(8 + 8 + 8) as *const u32) < 0x2000; LocalFree(sd); low } }
+/// Que ya no pueda, ni en lo que hay dentro (`ME`, el nivel de los programas corrientes). Solo hace falta una vez.
+fn firm(d: &std::path::Path, level: &str) {
+    let (mut sd, mut acl, mut a, mut b) = (null_mut(), null_mut(), 0, 0); unsafe { if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(&format!("S:(ML;OICI;NW;;;{level})")).as_ptr(), 1, &mut sd, null_mut()) == 0 { return; } GetSecurityDescriptorSacl(sd, &mut a, &mut acl, &mut b); }
+    let mut todo = vec![d.to_path_buf()]; while let Some(p) = todo.pop() { unsafe { SetNamedSecurityInfoW(wide(&p.to_string_lossy()).as_ptr(), 1, 0x10, null_mut(), null_mut(), null_mut(), acl); } if p.symlink_metadata().is_ok_and(|m| m.is_dir()) { todo.extend(std::fs::read_dir(&p).into_iter().flatten().flatten().map(|f| f.path())); } } unsafe { LocalFree(sd); }
+}
+/// Las carpetas de la 0.3.1, en las que podía escribir cualquiera: dejan de serlo al abrir la nueva, con lo que tuvieran dentro.
+#[cfg(test)] #[test] fn carpetas_firmes() {
+    let d = crate::tests::dir("firmes"); let _ = std::fs::remove_dir_all(&d); let (a, f) = (d.join("datos"), d.join("datos/sitios/x.dat")); std::fs::create_dir_all(f.parent().unwrap()).unwrap(); std::fs::write(&f, b"x").unwrap(); firm(&a, "LW"); std::fs::write(a.join("permisos.txt"), format!("{}\n", d.display())).unwrap(); let all = |want: bool| for p in [&a, &a.join("sitios"), &f] { assert_eq!(soft(p), want, "{}", p.display()); }; all(true); prepare(&d); all(false); assert!(d.join("listas").exists() && !soft(&d.join("listas"))); std::fs::write(a.join("sitios/y.dat"), b"y").unwrap(); assert!(!soft(&a.join("sitios/y.dat")));
 }
 /// Los permisos de las carpetas, solo cuando hacen falta: la primera vez, si el navegador se ha movido o si hay extensiones nuevas.
 fn prepare(dir: &std::path::Path) {
     let who = sid(&box_sid(true)); if who.is_null() { return; }
-    let (data, ext) = (dir.join("datos"), dir.join("extensiones")); let mut l: Vec<String> = std::fs::read_dir(&ext).into_iter().flatten().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect(); l.sort(); let now = format!("{}\n{}", dir.display(), l.join("\n")); let mark = data.join("permisos.txt");
-    if std::fs::read_to_string(&mark).is_ok_and(|s| s == now) { return; } for d in [&data, &dir.join("listas"), &ext] { let _ = std::fs::create_dir_all(d); admit(d, who, *d != ext); } let _ = std::fs::write(mark, now);
+    let (data, ext) = (dir.join("datos"), dir.join("extensiones")); let mut l: Vec<String> = std::fs::read_dir(&ext).into_iter().flatten().flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect(); l.sort(); let now = format!("{}\n{}", dir.display(), l.join("\n")); let mark = data.join("permisos.txt"); let lists = dir.join("listas");
+    let old: Vec<&std::path::PathBuf> = [&data, &lists].into_iter().filter(|d| soft(d)).collect(); for d in &old { firm(d, "ME"); } if old.is_empty() && std::fs::read_to_string(&mark).is_ok_and(|s| s == now) { return; } for d in [&data, &lists, &ext] { let _ = std::fs::create_dir_all(d); admit(d, who); } let _ = std::fs::write(mark, now);
 }
 /// Los permisos de una caja, por su nombre o por su número.
 fn rights(l: &[&str]) -> Vec<SidAttr> { l.iter().map(|n| SidAttr { sid: sid(&if n.starts_with("S-1-") { n.to_string() } else { named(n, true) }), attr: 4 }).collect() }
@@ -480,11 +492,10 @@ pub fn main() {
     let job = args.get(1).map_or("", |a| a);
     // El idioma: el que ha elegido la persona o, si no, el de Windows. Lo averigua el lanzador; los demás lo heredan de él.
     let tongue = if boxed() || job.starts_with("--") && !matches!(job, "--privada" | "--nueva" | "--local" | "--accesos" | "--shot") || std::env::var_os(nest::PIPE).is_some() { std::env::var("NAV_IDIOMA").ok() } else { std::fs::read_to_string(dir.join("datos/ajustes.txt")).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("idioma=")).map(String::from)) }; crate::say::set(&tongue.unwrap_or_else(|| crate::say::of_windows(unsafe { GetUserDefaultUILanguage() }).into())); unsafe { std::env::set_var("NAV_IDIOMA", crate::say::code()); }
-    if job == "--elegir" { return shelf::choose(&args); } if job == "--imprimir" { return press::print(&args); } if job == "--accesos" { return deed::make_links(); } if matches!(job, "--web" | "--red" | "--voz" | "--tarjeta") { match job { "--web" => nest::web(&args), "--tarjeta" => nest::tarjeta(&args), "--voz" => nest::voz(&args), _ => nest::red(&args, dir) } unsafe { TerminateProcess(GetCurrentProcess(), 0); } }
-    // El que abre la persona es el lanzador. La ventana nace en la caja, salvo que haya que abrir algo de este equipo que no sea un PDF, que ese se le presta; las webs, cada una en la suya, siempre.
-    let sheet = || open.filter(|a| a.as_bytes().get(1) == Some(&b':') && a.to_ascii_lowercase().ends_with(".pdf")).and_then(|a| std::fs::File::open(a).ok());
+    if job == "--elegir" { return shelf::choose(&args); } if job == "--imprimir" { return press::print(&args); } if job == "--confirmar" { return proof::prove(&args); } if job == "--guardar" { return shelf::allow(&args); } if job == "--accesos" { return deed::make_links(); } if matches!(job, "--web" | "--red" | "--voz" | "--tarjeta") { match job { "--web" => nest::web(&args), "--tarjeta" => nest::tarjeta(&args), "--voz" => nest::voz(&args), _ => nest::red(&args, dir) } unsafe { TerminateProcess(GetCurrentProcess(), 0); } }
+    // El que abre la persona es el lanzador. La ventana y las webs, cada una en su caja, siempre.
     if !shot && marks == 0 && std::env::var_os(nest::PIPE).is_none() && open.is_some_and(|u| crate::app::web(u) && !homely(u) && deed::hand_over(u)) { return; }   // ya hay una ventana: se abre allí
-    let free = local || open.is_some_and(|a| nearby(a)); let hand = nest::Hand::new(open); if hand.is_none() && !boxed() && !shot && { let f = sheet(); nest::attend(dir, local || (f.is_none() && open.is_some_and(|a| homely(a))), free, f) } { return; } CAGED.store(!shot && !free, Ordering::Relaxed); harden(dir, !shot); crate::paint::keep_index(dir);
+    let free = local || open.is_some_and(|a| nearby(a)); let mut hand = nest::Hand::new(); if hand.is_none() && !boxed() && !shot && nest::attend(dir, free, open.and_then(|a| crate::plat::lent::Loan::new(a))) { return; } CAGED.store(!shot && !free, Ordering::Relaxed); harden(dir, !shot); if shelf::LAB && !shot { raid::go("ventana"); } if let Some(h) = &mut hand { crate::kept::by(h.scribe(dir)); *crate::net::LENDER.lock().unwrap() = Some(h.lender()); } crate::paint::keep_index(dir);
     unsafe {
         SetProcessDpiAwarenessContext(-4);
         if shot {
@@ -495,7 +506,7 @@ pub fn main() {
         let main = CreateWindowExW(0, cm.as_ptr(), wide("Plume").as_ptr(), 0x02CF_0000, DEF, DEF, DEF, DEF, null_mut(), null_mut(), inst, null_mut()); let dpi = GetDpiForWindow(main).max(96) as f32 / 96.; act(|a| a.set_dpi(dpi)); let mut moves = 1; SystemParametersInfoW(0x1042, 0, &mut moves, 0); crate::css::CALM.store(moves == 0, std::sync::atomic::Ordering::Relaxed); DwmSetWindowAttribute(main, 20, &1, 4); DwmSetWindowAttribute(main, 35, if private { &0x40_212D } else { &0x1F_1C1B }, 4);
         let view = CreateWindowExW(0, cv.as_ptr(), null(), 0x5220_0000, 0, 0, 100, 100, main, null_mut(), inst, null_mut()); let addr = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), 0x5000_0080, 0, 0, 10, 10, main, null_mut(), inst, null_mut());
         let old = SetWindowLongPtrW(addr, -4, addr_proc as *const () as isize); dusk(view); set(|w| { w.main = main; w.view = view; w.addr = addr; w.old_addr = old; }); MAIN.store(main as isize, Ordering::Relaxed);
-        place(); act(|a| a.begin(open.map(|u| &u[..]))); if !boxed() && !local && !open.is_some_and(|a| homely(a)) { act(App::loose); } ShowWindow(main, 10); UpdateWindow(main); UpdateWindow(view); act(App::warm); let mut m: Msg = zeroed();
+        place(); act(|a| a.begin(open.map(|u| &u[..]))); if !boxed() { act(App::loose); } ShowWindow(main, 10); UpdateWindow(main); UpdateWindow(view); act(App::warm); let mut m: Msg = zeroed();
         // Primero lo que haga la persona; el JavaScript, a ratos cortos entre medias. Sin nada que hacer, el proceso duerme.
         'todo: loop {
             // Lo que llega de las webs, solo si no espera nada más: una que no pare de hablar no deja a la persona sin ratón ni teclado.
