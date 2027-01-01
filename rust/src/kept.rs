@@ -1,6 +1,7 @@
 //! Lo que queda de las webs al cerrar el navegador: las cookies que tienen fecha y lo que cada sitio guarda (`localStorage` e IndexedDB).
 //! En el disco va cifrado (AES-256-GCM) con una llave que solo abre la cuenta de Windows de la persona: ver `nest::secret`. Escribe un hilo aparte, y solo los cambios sobre lo que haya: dos navegadores abiertos a la vez no se borran lo suyo.
 use crate::cookies::Cookie;
+use crate::net::Vow;
 use crate::plat;
 use crate::wire::Wire;
 use std::collections::BTreeMap;
@@ -16,11 +17,11 @@ pub type Seen = (String, String, u64, u32);
 pub type Pass = (String, String, String, u64);
 /// Las pestañas abiertas, dirección y título, y cuál está delante.
 pub type Tabs = (Vec<(String, String)>, u32);
-enum Job { Cookies(Vec<(Cookie, bool)>), Site(String, Change), /** se ha visto esa dirección, con ese título, una vez más o la misma */ Seen(String, String, bool), /** olvidarla; sin ella, todas */ Unseen(Option<String>), /** favorito, con su nombre; sin él, se quita */ Star(String, Option<String>), /** sitio, usuario y contraseña; sin ella, se quita */ Pass(String, String, Option<String>), Tabs(Tabs), /** cómo queda el historial */ Look(Sender<Vec<Seen>>), /** borrar lo de las webs */ Wipe, /** escribirlo ya, y avisar */ Now(Sender<()>) }
+enum Job { /** sitios que piden ir siempre cifrados */ Vows(Vec<Vow>), Cookies(Vec<(Cookie, bool)>), Site(String, Change), /** se ha visto esa dirección, con ese título, una vez más o la misma */ Seen(String, String, bool), /** olvidarla; sin ella, todas */ Unseen(Option<String>), /** favorito, con su nombre; sin él, se quita */ Star(String, Option<String>), /** sitio, usuario y contraseña; sin ella, se quita */ Pass(String, String, Option<String>), Tabs(Tabs), /** cómo queda el historial */ Look(Sender<Vec<Seen>>), /** borrar lo de las webs */ Wipe, /** escribirlo ya, y avisar */ Now(Sender<()>) }
 /// Lo que se junta antes de escribir, y lo más que pueden ocupar los sitios entre todos.
 const WAIT: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(5) }; const ROOM: u64 = 1 << 30;
 const PAUSE: Duration = Duration::from_secs(30); /** cuántas direcciones se recuerdan */ const MOST: usize = 4000;
-const PAST: &str = "historial.dat"; const STARS: &str = "favoritos.dat"; const TABS: &str = "pestanas.dat"; const COOKIES: &str = "cookies.dat"; const KEYS: &str = "claves.dat"; const SITES: &str = "sitios";
+const PAST: &str = "historial.dat"; const STARS: &str = "favoritos.dat"; const TABS: &str = "pestanas.dat"; const COOKIES: &str = "cookies.dat"; const KEYS: &str = "claves.dat"; const SITES: &str = "sitios"; const VOWS: &str = "cifrado.dat";
 
 struct Place { dir: PathBuf, key: [u8; 32] }
 impl Place {
@@ -52,16 +53,17 @@ impl Past {
     fn over(&self, l: Vec<Seen>) -> Vec<Seen> { let mut o: BTreeMap<String, (String, u64, u32)> = l.into_iter().filter(|_| !self.all).map(|(u, t, a, n)| (u, (t, a, n))).collect(); for (u, x) in &self.m { match x { None => { o.remove(u); } Some((t, a, n)) => { let e = o.entry(u.clone()).or_default(); if !t.is_empty() { e.0.clone_from(t); } e.1 = e.1.max(*a); e.2 = e.2.saturating_add(*n); } } } let mut o: Vec<Seen> = o.into_iter().map(|(u, (t, a, n))| (u, t, a, n)).collect(); o.sort_by(|a, b| b.2.cmp(&a.2)); o.truncate(MOST); o }
 }
 fn work(p: &Place, rx: &Receiver<Job>) {
-    let (mut c, mut s): (Vec<(Cookie, bool)>, BTreeMap<String, Diff>) = Default::default(); let mut bye: Option<Sender<()>> = None; let (mut past, mut stars, mut tabs, mut keys): (Past, Vec<(String, Option<String>)>, Option<Tabs>, Vec<(String, String, Option<String>)>) = Default::default(); p.prune();
+    let (mut c, mut s): (Vec<(Cookie, bool)>, BTreeMap<String, Diff>) = Default::default(); let mut bye: Option<Sender<()>> = None; let mut vows: Vec<Vow> = vec![]; let (mut past, mut stars, mut tabs, mut keys): (Past, Vec<(String, Option<String>)>, Option<Tabs>, Vec<(String, String, Option<String>)>) = Default::default(); p.prune();
     loop {
         let first = match past.due { None => match rx.recv() { Ok(j) => Some(j), Err(_) => return }, Some(t) => match rx.recv_timeout(t.saturating_duration_since(Instant::now())) { Ok(j) => Some(j), Err(RecvTimeoutError::Timeout) => None, Err(_) => return } };
         let till = Instant::now() + WAIT; if let Some(mut j) = first { loop {
-            match j { Job::Seen(u, t, more) => past.add(u, t, more), Job::Unseen(u) => { past.cut(u); break; } Job::Star(u, t) => { stars.retain(|s| s.0 != u); stars.push((u, t)); } Job::Pass(s, u, k) => keys.push((s, u, k)), Job::Tabs(t) => tabs = Some(t), Job::Look(t) => { let _ = t.send(past.over(p.read(PAST).ok().flatten().unwrap_or_default())); } Job::Cookies(l) => c.extend(l), Job::Site(n, x) => s.entry(n).or_default().add(x), Job::Now(t) => { bye = Some(t); break; } Job::Wipe => { c.clear(); s.clear(); let _ = (std::fs::remove_file(p.dir.join(COOKIES)), std::fs::remove_dir_all(p.dir.join(SITES))); } }
+            match j { Job::Seen(u, t, more) => past.add(u, t, more), Job::Unseen(u) => { past.cut(u); break; } Job::Star(u, t) => { stars.retain(|s| s.0 != u); stars.push((u, t)); } Job::Pass(s, u, k) => keys.push((s, u, k)), Job::Tabs(t) => tabs = Some(t), Job::Look(t) => { let _ = t.send(past.over(p.read(PAST).ok().flatten().unwrap_or_default())); } Job::Cookies(l) => c.extend(l), Job::Vows(l) => vows = l, Job::Site(n, x) => s.entry(n).or_default().add(x), Job::Now(t) => { bye = Some(t); break; } Job::Wipe => { c.clear(); s.clear(); vows.clear(); let _ = (std::fs::remove_file(p.dir.join(VOWS)), std::fs::remove_file(p.dir.join(COOKIES)), std::fs::remove_dir_all(p.dir.join(SITES))); } }
             match rx.recv_timeout(till.saturating_duration_since(Instant::now())) { Ok(x) => j = x, Err(_) => break }
         } }
         if !c.is_empty() { if let Ok(l) = p.read::<Vec<Cookie>>(COOKIES) { let mut l = l.unwrap_or_default(); for (x, gone) in &c { l.retain(|k| !k.twin(x)); if !gone { l.push(x.clone()); } } if p.write(COOKIES, &l) { c.clear(); } } }
         s.retain(|n, d| { let f = p.file(n); let Ok(l) = p.read(&f) else { return true }; let l = d.over(l.unwrap_or_default()); if l.is_empty() { let _ = std::fs::remove_file(p.dir.join(&f)); false } else { !p.write(&f, &l) } });   // lo que no se ha podido escribir espera a la próxima
         tabs.take_if(|t| p.write(TABS, t));
+        if !vows.is_empty() { if let Ok(l) = p.read::<Vec<Vow>>(VOWS) { let mut m: BTreeMap<String, (u64, bool)> = l.unwrap_or_default().into_iter().map(|(h, a, b)| (h, (a, b))).collect(); for (h, a, b) in &vows { if *a == 0 || m.get(h).is_none_or(|x| x.0 <= *a) { m.insert(h.clone(), (*a, *b)); } } let now = (crate::js::date::now() / 1000.) as u64; if p.write(VOWS, &m.into_iter().filter(|x| x.1.0 > now).map(|(h, (a, b))| (h, a, b)).collect::<Vec<Vow>>()) { vows.clear(); } } }
         if !stars.is_empty() { if let Ok(l) = p.read::<Vec<(String, String)>>(STARS) { let mut l = l.unwrap_or_default(); for (u, t) in &stars { l.retain(|x| x.0 != *u); if let Some(t) = t { l.push((u.clone(), t.clone())); } } if p.write(STARS, &l) { stars.clear(); } } }
         if !keys.is_empty() { if let Ok(l) = p.read::<Vec<Pass>>(KEYS) { if l.is_none() { let _ = std::fs::rename(p.dir.join(KEYS), p.dir.join("claves.anterior.dat")); }   /* lo que hay no se puede abrir: se aparta, no se pisa */ let mut l = l.unwrap_or_default(); for (s, u, k) in &keys { l.retain(|x| (&x.0, &x.1) != (s, u)); if let Some(k) = k { l.push((s.clone(), u.clone(), k.clone(), (crate::js::date::now() / 1000.) as u64)); } } if p.write(KEYS, &l) { keys.clear(); } } }
         if past.due.is_some_and(|t| bye.is_some() || t <= Instant::now()) { let l = if past.all { Ok(None) } else { p.read::<Vec<Seen>>(PAST) }; if l.is_ok_and(|l| p.write(PAST, &past.over(l.unwrap_or_default()))) { past = Past::default(); } else { past.due = Some(Instant::now() + PAUSE); } }
@@ -73,6 +75,8 @@ impl Kept {
     pub fn new(dir: PathBuf, key: [u8; 32]) -> Kept { let (tx, rx) = channel(); let at = Arc::new(Place { dir, key }); let p = at.clone(); let _ = std::thread::Builder::new().stack_size(256 << 10).spawn(move || work(&p, &rx)); Kept { at, tx } }
     pub fn cookies(&self) -> Vec<Cookie> { self.at.read(COOKIES).ok().flatten().unwrap_or_default() }
     pub fn site(&self, s: &str) -> Vec<(u8, String, String)> { self.at.read(&self.at.file(s)).ok().flatten().unwrap_or_default() }
+    pub fn vows(&self) -> Vec<Vow> { self.at.read(VOWS).ok().flatten().unwrap_or_default() }
+    pub fn vow(&self, l: Vec<Vow>) { let _ = self.tx.send(Job::Vows(l)); }
     pub fn bake(&self, l: Vec<(Cookie, bool)>) { let _ = self.tx.send(Job::Cookies(l)); }
     pub fn note(&self, site: &str, c: Change) { let _ = self.tx.send(Job::Site(site.into(), c)); }
     pub fn seen(&self, url: &str, title: &str, more: bool) { let _ = self.tx.send(Job::Seen(url.into(), title.into(), more)); }
@@ -106,8 +110,10 @@ impl Kept {
         let raw = std::fs::read(d.join(COOKIES)).unwrap(); assert!(!raw.windows(6).any(|w| w == b"sesion" || w == b"uno.ex")); let (_, j) = open(8); assert_eq!(j.sent(&u, 0), ""); let mut bad = raw.clone(); let n = bad.len() - 3; bad[n] ^= 1; std::fs::write(d.join(COOKIES), &bad).unwrap(); assert_eq!(open(7).1.sent(&u, 0), ""); std::fs::write(d.join(COOKIES), &raw).unwrap();
         let (s, t) = ("https://uno.example", "https://dos.example"); let set = |k: &Kept, s: &str, a: u8, n: &str, v: Option<&str>| k.note(s, (a, Some(n.into()), v.map(Into::into))); set(&a, s, 0, "x", Some("1")); set(&a, s, 2, "@base", Some("{}")); a.now(); set(&b, s, 0, "y", Some("ñ")); b.now(); set(&a, s, 0, "x", None); set(&a, t, 0, "z", Some("9")); a.now();
         let e = |a: u8, k: &str, v: &str| (a, k.to_string(), v.to_string()); assert_eq!((b.site(s), b.site(t), b.size().0), (vec![e(0, "y", "ñ"), e(2, "@base", "{}")], vec![e(0, "z", "9")], 2)); a.note(s, (0, None, None)); set(&a, s, 0, "w", Some("5")); a.now(); assert_eq!(a.site(s), [e(0, "w", "5"), e(2, "@base", "{}")]); a.note(t, (0, None, None)); a.now(); assert_eq!(a.size().0, 1);
+        // los sitios que piden ir siempre cifrados: juntos, sin los que se arrepienten ni los que caducan, y sin que se lea cuáles son
+        let far = (crate::js::date::now() / 1000.) as u64 + 9999; let v = |h: &str, n: u64| (h.to_string(), n, true); a.vow(vec![v("uno.example", far), v("viejo.example", 5)]); a.now(); b.vow(vec![v("dos.example", far)]); b.now(); assert_eq!(a.vows(), [v("dos.example", far), v("uno.example", far)]); a.vow(vec![v("uno.example", 0)]); a.now(); assert_eq!(b.vows(), [v("dos.example", far)]); assert!(!std::fs::read(d.join(VOWS)).unwrap().windows(4).any(|w| w == b"dos."));
         // el archivo de un sitio no vale para otro, y borrarlo todo no deja nada
-        let (f, g) = (d.join(a.at.file(s)), d.join(a.at.file(t))); std::fs::copy(&f, &g).unwrap(); assert!(a.site(t).is_empty() && !a.site(s).is_empty()); a.wipe(); assert_eq!((a.size(), a.cookies().len(), d.join(COOKIES).exists()), ((0, 0), 0, false));
+        let (f, g) = (d.join(a.at.file(s)), d.join(a.at.file(t))); std::fs::copy(&f, &g).unwrap(); assert!(a.site(t).is_empty() && !a.site(s).is_empty()); a.wipe(); assert_eq!((a.size(), a.cookies().len(), d.join(COOKIES).exists(), a.vows().len()), ((0, 0), 0, false, 0));
     }
     /// Las contraseñas: cifradas, sin pisarse entre dos navegadores, y no se van al cerrar las sesiones.
     #[test] fn contrasenas_guardadas() {

@@ -34,7 +34,7 @@ pub fn to_local(u: [u16; 8]) -> [u16; 8] { u }
 pub fn wake() {}
 pub fn given(_: u64) -> Option<std::fs::File> { None }
 pub fn private_bytes() -> usize { std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| s.split(' ').nth(5)?.parse::<usize>().ok()).map_or(0, |p| p * 4096) }
-pub fn boxed() -> bool { false }
+pub fn boxed() -> bool { false } pub fn caged() -> bool { false }
 pub fn night() -> bool { false }
 pub fn random(b: &mut [u8]) { std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, b)).expect("sin azar"); }
 // límite: sin llave no se guarda nada en el disco; hará falta un AES propio o el del sistema cuando haya ventana aquí

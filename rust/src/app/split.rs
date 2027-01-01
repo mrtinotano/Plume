@@ -23,11 +23,11 @@ impl Pane { pub fn is(&self, no: u32) -> bool { self.no == no } /** Los puntos d
 /// `wet`: ha mandado un dibujo que todavía no se ha visto, y no hará otro hasta entonces. `asked`: la memoria pedida para dibujar que aún no ha llegado: número, ancho, alto y desde qué fila.
 pub(super) struct Proc { pub id: u32, pub site: String, out: Sender<Vec<u8>>, tabs: Vec<u32>, front: u32, view: Option<(f32, f32, i32, i32, u8)>, pub pane: Option<Rc<Pane>>, asked: Vec<(u32, (i32, i32, i32))>, pub wet: bool, /** el marco que lleva, si es para uno */ kid: u32, /** desde dentro de qué web se le ve: ver `Jar::room` */ top: String, /** lo que pesan los mensajes que aún no ha leído */ pub owed: usize, /** la persona no quiere oírlo */ hush: bool }
 impl Proc { /** Cómo se guarda lo de su sitio: dentro de otra web, cada uno tiene lo suyo aparte. */ fn shelf(&self) -> String { if self.top.is_empty() || net::site(&net::host(&self.site)) == self.top { self.site.clone() } else { format!("{} {}", self.top, self.site) } } pub fn say(&self, tab: u32, gen_: u32, m: In) { let _ = self.out.send(pack(tab, gen_, &m)); } }   // límite: cola sin límite; si una web se cuelga, solo se le acumulan los clics
-pub(super) struct Farm { pub(super) nest: Box<dyn Nest>, pub(super) procs: Vec<Proc>, rx: Receiver<Inbox>, tx: SyncSender<Inbox>, last: u32, /** ya ha funcionado alguna vez */ ever: bool }
+pub(super) struct Farm { pub(super) nest: Box<dyn Nest>, pub(super) procs: Vec<Proc>, rx: Receiver<Inbox>, tx: SyncSender<Inbox>, last: u32 }
 /// Lo que lleva cada lado. En la ventana: los procesos, el dibujo a la vista (y de qué pestaña y página es) y de quién es el cuadro de texto abierto.
 /// En una web: dónde dibujar, si hay algo que dibujar, si lo último ya se ha visto, el número del cuadro de texto y lo que hay escrito en él según la ventana, y lo último que ha contado.
 #[derive(Default)]
-pub struct Split { pub(super) farm: Option<Farm>, pub(super) pic: Option<(u32, u32, Rc<Pane>)>, till: Option<Instant>, pub(super) edit: Option<(u32, u32, u32, u32)>, pane: Option<Pane>, want: bool, seen: bool, /** el dibujo anterior sigue en su sitio: se puede retocar solo un trozo */ pub(super) part: bool, field: u32, heard: String, said: HashMap<u32, (u32, String, bool, usize)>, shape: Option<Cursor>, /** los marcos; en una web, si el ratón está sobre uno, el color de detrás de ella y quién la contiene */ pub(super) kids: Kids, pub(super) within: bool, base: u32, pub(super) kin: Option<wire::Kin> }
+pub struct Split { pub(super) farm: Option<Farm>, pub(super) pic: Option<(u32, u32, Rc<Pane>)>, till: Option<Instant>, pub(super) edit: Option<(u32, u32, u32, u32)>, pane: Option<Pane>, want: bool, seen: bool, /** el dibujo anterior sigue en su sitio: se puede retocar solo un trozo */ pub(super) part: bool, field: u32, heard: String, said: HashMap<u32, (u32, String, bool, usize)>, shape: Option<Cursor>, /** los marcos; en una web, si el ratón está sobre uno, el color de detrás de ella y quién la contiene */ pub(super) kids: Kids, pub(super) within: bool, /** cuántas páginas sin sitio ni archivo ha habido */ loose: u32, base: u32, pub(super) kin: Option<wire::Kin> }
 impl Split {
     /** El color de detrás de la página, si está dentro de otra; si no, blanco. */ pub(super) fn back(&self) -> u32 { if self.base == 0 { 0xFFFF_FFFF } else { self.base } }
     pub(super) fn on(&self) -> bool { self.farm.is_some() }
@@ -36,14 +36,18 @@ impl Split {
 /// Lo que se sigue viendo lo de antes mientras lo nuevo dibuja, si es otra pestaña o si es otra página; y lo que vale una pulsación, que a una web ocupada puede llegarle tarde.
 const HOLD: [Duration; 2] = [Duration::from_millis(150), Duration::from_secs(1)]; const LATELY: Duration = Duration::from_secs(5);
 const LOG: usize = 1000;
+/// De un archivo del disco se puede ir a otro, si pulsa la persona. Desde una web, nunca.
+fn along(to: &str, from: &str) -> bool { to.starts_with("file:") && from.starts_with("file:") }
 pub(super) fn cap(mut s: String, n: usize) -> String { if s.len() > n { let e = (0..=n).rev().find(|&i| s.is_char_boundary(i)).unwrap_or(0); s.truncate(e); } s }
 
 impl App {
     // ---------- la ventana ----------
     /// Desde ahora, cada web en su proceso.
-    pub fn split_by(&mut self, mut nest: Box<dyn Nest>) { if let Some(k) = nest.key() { let k = crate::kept::Kept::new(self.guard.dir.join("datos"), k); self.log.stars = k.stars(); if self.bar.private { self.log.only = Some(k); } else { self.jar().fill(k.cookies()); self.kept = Some(k); } } if let Some(d) = nest.dial() { self.net.far(d); } if let Some(d) = nest.voice() { crate::sound::far(d); } let (tx, rx) = sync_channel(16); self.split.farm = Some(Farm { nest, procs: vec![], rx, tx, last: 0, ever: false }); }
+    pub fn split_by(&mut self, mut nest: Box<dyn Nest>) { if let Some(k) = nest.key() { let k = crate::kept::Kept::new(self.guard.dir.join("datos"), k); self.log.stars = k.stars(); self.net.vow(k.vows()); if self.bar.private { self.log.only = Some(k); } else { self.jar().fill(k.cookies()); self.kept = Some(k); } } if let Some(d) = nest.dial() { self.net.far(d); } if let Some(d) = nest.voice() { crate::sound::far(d); } let (tx, rx) = sync_channel(16); self.split.farm = Some(Farm { nest, procs: vec![], rx, tx, last: 0 }); }
     /// Proceso que lleva esa página de una pestaña, ya a la vista o cargando.
     pub(super) fn away_at(&self, i: usize, gen_: u32) -> Option<u32> { let t = self.tabs.get(i)?; [&t.away, &t.coming].into_iter().flatten().find(|a| a.gen_ == gen_).map(|a| a.proc_) }
+    /// La ventana no ha podido entrar en su caja, y nadie ha pedido abrirla fuera: que se sepa.
+    pub fn loose(&mut self) { self.new_card(crate::app::ext_ui::Card { title: loc("La ventana ha quedado fuera de su caja").into(), text: loc("Windows no ha dejado crear la protección en la que vive esta ventana. Cada web sigue encerrada en la suya. Si vuelve a pasar, reinicia el equipo.").into(), stay: true, ..Default::default() }); }
     /// Le pasa algo a la web de delante, si vive en su proceso.
     pub(super) fn relay(&mut self, m: In) -> bool { let Some((id, a)) = self.tabs.get(self.cur).and_then(|t| Some((t.id, t.away.as_ref()?))) else { return false }; let mut to = (id, a.gen_); if matches!(m, In::Key(_) | In::Pick(_) | In::Typed(_) | In::Paste(_) | In::Pic(_)) { to = self.aim().unwrap_or(to); } self.tell_page(to, m); true }
     pub(super) fn lately(&self) -> bool { self.acted.is_some_and(|t| t.elapsed() < LATELY) }
@@ -53,11 +57,11 @@ impl App {
     }
     /// Al pedir una web nueva se prepara ya su proceso: nace mientras contesta el servidor.
     pub(super) fn warm_for(&mut self, url: &str) { let site = net::origin(url); if self.split.farm.as_ref().is_some_and(|f| web(url) && !f.procs.iter().any(|p| p.site.is_empty() || p.site == site)) { self.hatch(); } }
-    /// El proceso de una web. Si no se puede crear ni el primero de todos, este sistema no sirve para esto y las webs se quedan en el de la ventana.
+    /// El proceso de una web, o de un archivo del disco: ninguno comparte el suyo con otro. Si no se puede crear, la página no se abre: jamás se mete en el de la ventana.
     pub(super) fn house(&mut self, url: &str) -> Option<u32> {
-        let site = if web(url) { net::origin(url) } else { format!("{NOWHERE} archivo") }; let had = |s: &App, x: &str| s.split.farm.as_ref().and_then(|f| f.procs.iter().find(|p| p.site == x && p.kid == 0)).map(|p| p.id);
+        let site = if web(url) { net::origin(url) } else if url.starts_with("file:") { format!("{NOWHERE} {}", bare(url).split('?').next().unwrap_or("")) } else { self.split.loose += 1; format!("{NOWHERE} {}", self.split.loose) }; let had = |s: &App, x: &str| s.split.farm.as_ref().and_then(|f| f.procs.iter().find(|p| p.site == x && p.kid == 0)).map(|p| p.id);
         if let Some(id) = had(self, &site) { return Some(id); }
-        let Some(id) = had(self, "").or_else(|| self.hatch()) else { if self.split.farm.as_ref().is_some_and(|f| !f.ever) { self.split.farm = None; } return None }; self.house_in(id, site, 0, ""); Some(id)
+        let id = had(self, "").or_else(|| self.hatch())?; self.house_in(id, site, 0, ""); Some(id)
     }
     /// El proceso de un marco: siempre uno para él.
     pub(super) fn hire(&mut self, kid: u32, site: String, top: &str) -> Option<u32> { let had = self.split.farm.as_ref()?.procs.iter().find(|p| p.site.is_empty()).map(|p| p.id); let id = had.or_else(|| self.hatch())?; self.house_in(id, site, kid, top); Some(id) }
@@ -68,11 +72,11 @@ impl App {
     /// Olvida todas las sesiones y lo que han guardado los sitios. Las webs abiertas se quedan dormidas: lo tienen también en su memoria, y así no lo vuelven a mandar.
     pub(super) fn forget(&mut self) {
         for i in 0..self.tabs.len() { self.cancel(i); let t = &mut self.tabs[i]; if !web(&t.url) { continue; } if let Some(p) = t.page.take() { t.title.clone_from(&p.title); } (t.away, t.next, t.due, t.loading, t.nap) = (None, None, None, false, true); t.gen_ += 1; }
-        self.sync(); self.jar().wipe(); self.stores.clear(); if let Some(k) = &self.kept { k.wipe(); } self.cmd(Cmd::Chrome);
+        self.sync(); self.jar().wipe(); self.net.vow(vec![]); self.stores.clear(); if let Some(k) = &self.kept { k.wipe(); } self.cmd(Cmd::Chrome);
     }
     /// Al cerrar: lo que quede por guardar va al disco.
     pub fn bye(&mut self) { self.past_tick(); self.ext_save(); self.keep_jar(); if let Some(k) = self.kept.as_ref().or(self.log.only.as_ref()) { k.now(); } }
-    pub(super) fn keep_jar(&mut self) { if let Some(k) = &self.kept { let l = self.jar().changes(); if !l.is_empty() { k.bake(l); } } }
+    pub(super) fn keep_jar(&mut self) { if let Some(k) = &self.kept { let l = self.jar().changes(); if !l.is_empty() { k.bake(l); } if let Some(l) = self.net.vows() { k.vow(l); } } }
     /// Le dice a un proceso a qué sitio pertenece desde ahora, y le da lo que ese sitio tenía guardado.
     fn house_in(&mut self, id: u32, site: String, kid: u32, top: &str) {
         let Some(p) = self.split.farm.as_mut().and_then(|f| f.procs.iter_mut().find(|p| p.id == id)) else { return }; (p.kid, p.top, p.site) = (kid, top.into(), site.clone()); let shelf = p.shelf(); let kept = self.store(&shelf).borrow().iter().enumerate().flat_map(|(a, m)| m.iter().map(move |(k, v)| (a as u8, k.clone(), v.clone()))).collect(); let (names, complex) = self.guard.adb.general();
@@ -115,11 +119,11 @@ impl App {
         while let Some(f) = &mut self.split.farm { let Some((no, ours, its)) = f.nest.ready() else { break }; let p = f.procs.iter_mut().find_map(|p| p.asked.iter().position(|a| a.0 == no).map(|k| (k, p))); let Some((k, p)) = p else { Sheet::open(ours, 1, false); continue }; let (_, (w, h, oy)) = p.asked.drain(..=k).next_back().unwrap();
             p.say(0, 0, In::Sheet((its, w, h, no, oy))); let sheet = Sheet::open(ours, w as usize * h as usize, false); if let Some(sheet) = sheet.filter(|_| p.front != 0 && p.asked.is_empty()) { p.pane = Some(Rc::new(Pane { sheet, w, h, no, oy })); p.wet = false; } else { p.pane = None; p.say(0, 0, In::Sheet((0, 0, 0, 0, 0))); }
         }
-        let t = Instant::now(); while t.elapsed() < Duration::from_millis(6) { let Some(Ok((id, m))) = self.split.farm.as_ref().map(|f| f.rx.try_recv()) else { return }; match m { Some((tab, g, m)) => { if let Some(f) = &mut self.split.farm { f.ever = true; } self.heard(id, tab, g, m) } None => self.lost(id) } } plat::wake();
+        let t = Instant::now(); while t.elapsed() < Duration::from_millis(6) { let Some(Ok((id, m))) = self.split.farm.as_ref().map(|f| f.rx.try_recv()) else { return }; match m { Some((tab, g, m)) => self.heard(id, tab, g, m), None => self.lost(id) } } plat::wake();
     }
     /// Un proceso ha terminado sin que se lo pidieran: ha fallado, o decía cosas sin sentido.
     fn lost(&mut self, id: u32) {
-        let Some(f) = &mut self.split.farm else { return }; let Some(k) = f.procs.iter().position(|p| p.id == id) else { return }; f.procs.swap_remove(k); f.nest.kill(id); if !f.ever { self.split.farm = None; for i in 0..self.tabs.len() { let t = &self.tabs[i]; if t.coming.is_some() { let u = t.url.clone(); self.navigate(i, &u, vec![], false); } } return; }   // no ha llegado ni a saludar, y es el primero: aquí no se pueden crear
+        let Some(f) = &mut self.split.farm else { return }; let Some(k) = f.procs.iter().position(|p| p.id == id) else { return }; f.procs.swap_remove(k); f.nest.kill(id);
         for k in self.split.kids.l.iter_mut().filter(|k| k.away.as_ref().is_some_and(|a| a.proc_ == id)) { (k.away, k.pic) = (None, None); } self.cmd(Cmd::View);   // el hueco se queda vacío
         if self.split.edit.is_some_and(|e| e.0 == id) { self.end_edit(); } const WHY: &str = "Esta página ha fallado. Las demás siguen funcionando: puedes volver a cargarla.";
         for i in 0..self.tabs.len() {
@@ -154,7 +158,7 @@ impl App {
             Out::Icon(b) => if b.len() == bar::ICON_LEN { t.icon = Some(b.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()); self.cmd(Cmd::Chrome); },
             Out::State((s, busy, n)) => { (a.busy, a.blocked) = (busy, n); let s = cap(s, LOG); if s != t.title { t.title = s; if front { self.show_title(); } } self.cmd(Cmd::Chrome); }
             Out::Nap(s) => { t.title = cap(s, LOG); t.away = None; if front { let u = t.url.clone(); self.navigate(i, &u, vec![], false); } else { t.nap = true; self.cmd(Cmd::Chrome); } }
-            Out::Nav((u, post, push)) => if web(&u) { self.asks(i); self.navigate(i, &u, post, push); }, Out::Open((u, fore)) => if web(&u) && front && self.lately() { self.asks(i); self.open(&u, fore); if fore { self.acted = None; } }, Out::Files((n, s, many)) => if front { let u = a.url.clone(); self.page_picks((id, tab, gen_), n, &s, many, &u); } Out::Save(s) => if front { let (page, public) = (a.url.clone(), a.public); self.page_saves(s, page, public); },
+            Out::Nav((u, post, push)) => if web(&u) || along(&u, &a.url) && front && self.lately() { self.asks(i); self.navigate(i, &u, post, push); }, Out::Open((u, fore)) => if (web(&u) || along(&u, &a.url)) && front && self.lately() { self.asks(i); self.open(&u, fore); if fore { self.acted = None; } }, Out::Files((n, s, many)) => if front { let u = a.url.clone(); self.page_picks((id, tab, gen_), n, &s, many, &u); } Out::Save(s) => if front { let (page, public) = (a.url.clone(), a.public); self.page_saves(s, page, public); },
             Out::Travel(n) => if n != 0 { self.asks(i); self.travel(i, n); self.asker = Default::default(); }
             Out::Push((u, token, over, sy)) => if net::twin(&u, &a.url) { a.url.clone_from(&u); t.sy = sy.max(0.); if !t.loading { self.pushed(i, u, token, over); } }
             Out::Hop((u, push, sy)) => if bare(&u) == bare(&a.url) { a.url.clone_from(&u); t.sy = sy.max(0.); if !t.loading { let from = std::mem::replace(&mut t.url, u.clone()); if let Some(h) = t.hist.get_mut(t.pos) { h.sy = t.sy; if !push { h.url.clone_from(&u); } } if push && from != u { t.record(Entry { url: u, sy: 0., doc: gen_, token: 0 }); } if front { self.show_url(); } self.cmd(Cmd::Chrome); } }

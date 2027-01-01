@@ -26,6 +26,9 @@ fn bar(a: &mut App) -> String { a.cmds.clear(); a.show_url(); a.cmds.iter().find
     land(&mut a, "data:text/html,<p>x", &[], "<p>1"); assert_eq!(js(&mut a, "try { history.replaceState(0, '', 'data:text/html,banco'); 'entra' } catch (e) { e.name }"), "SecurityError");
     // letras invisibles o que dan la vuelta al texto, y webs sin cifrar
     land(&mut a, "https://malo.invalid/#\u{202E}moc.ocnab\u{200B}", &[], "x"); assert_eq!(bar(&mut a), "https://malo.invalid/#%202Emoc.ocnab%200B"); assert!(!a.bare); land(&mut a, "http://malo.invalid/", &[], "x"); a.show_url(); assert!(a.bare);
+    // un nombre larguísimo que empieza como el del banco: se ve el final, que es de quién es; entera, al ir a escribir
+    let u = format!("https://www.banco.example.{}malo.invalid/entrar", "cuenta.segura.".repeat(14)); land(&mut a, &u, &[], "x"); let (all, fit) = (bar(&mut a), a.addr_fit(&u)); assert_eq!(all, u); assert!(fit.starts_with("https://…") && fit.ends_with("segura.malo.invalid/entrar") && !fit.contains("banco"), "{fit}"); let ([_, _, w, _], f) = a.addr_box(); assert!(f.width(fit.trim_end_matches("/entrar")) <= w as f32);
+    assert_eq!((a.addr_turn(&fit, true), a.addr_turn(&u, false), a.addr_turn("lo que escribe", true), a.addr_turn("lo que escribe", false)), (Some(u.clone()), Some(fit), None, None)); let short = format!("https://uno.invalid/{}", "x".repeat(400)); land(&mut a, &short, &[], "x"); assert_eq!((a.addr_fit(&short), a.addr_turn(&short, false)), (short, None));
 }
 /// Desde una web de internet, entrar en el equipo o en la red de casa.
 #[test] fn ataque_red_de_casa() {
@@ -33,6 +36,9 @@ fn bar(a: &mut App) -> String { a.cmds.clear(); a.show_url(); a.cmds.iter().find
     land(&mut a, "http://malo.invalid/", &[], &format!("<title>Malo</title><img src={u}/i><link rel=stylesheet href={u}/c><script src={u}/s></script><form id=f method=post action={u}/borrar><input name=a value=1></form><script>var O = []; for (const [u, o] of [['{u}/f'], ['{u}/n', {{ mode: 'no-cors' }}], ['{u}/p', {{ method: 'PUT' }}], ['http://localhost:{port}/l'], ['http://192.168.1.1/'], ['http://[::1]:{port}/6']]) fetch(u, o).then(() => O.push('entra'), () => O.push('no'));</script>"));
     until(&mut a, "bloqueo", |a| a.net.inflight == 0); spend(&mut a, 30); assert_eq!(js(&mut a, "O.join()"), "no,no,no,no,no,no"); js(&mut a, "f.submit(); 0"); until(&mut a, "formulario", |a| !a.tabs[0].loading); assert_eq!(title(&a), "No se puede abrir"); assert!(seen.lock().unwrap().is_empty(), "{:?}", seen.lock().unwrap());
     land(&mut a, "http://malo.invalid/", &[], "<title>Malo</title>"); a.navigate(0, &format!("{u}/persona"), vec![], true); until(&mut a, "la persona sí", |a| title(a) == "Casa"); assert_eq!(seen.lock().unwrap().len(), 1);
+    // llevar hasta ella a la persona: solo si acaba de pulsar algo
+    land(&mut a, "http://malo.invalid/", &[], "<title>Malo</title>"); a.acted = None; js(&mut a, &format!("location.href = '{u}/apagar'; 0")); until(&mut a, "no la lleva", |a| !a.tabs[0].loading); assert_eq!((title(&a), seen.lock().unwrap().len()), ("No se puede abrir", 1));
+    land(&mut a, "http://malo.invalid/", &[], "<title>Malo</title>"); a.acted = Some(Instant::now()); js(&mut a, &format!("location.href = '{u}/enlace'; 0")); until(&mut a, "el enlace", |a| title(a) == "Casa"); assert_eq!(seen.lock().unwrap().len(), 2);
 }
 /// Código metido en una web por un tercero: la política de la web lo para. Y archivos cambiados por el camino: no pasan la huella.
 #[test] fn ataque_inyectar() {

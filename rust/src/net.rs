@@ -78,16 +78,20 @@ pub fn resolve(base: &str, r: &[u8]) -> String {
 pub fn origin(u: &str) -> String { match parse(u.as_bytes()) { Some(u) if u.sited() => if u.port == u.def_port() { format!("{}://{}", u.scheme, u.host) } else { format!("{}://{}:{}", u.scheme, u.host, u.port) }, _ => "null".into() } }
 /// ¿Puede una página pasar a llamarse así sin cargar nada? Dentro de su mismo sitio; si no es de la web, solo cambia lo de detrás de la almohadilla.
 pub fn twin(a: &str, b: &str) -> bool { let (o, f) = (origin(a), |s: &str| s.split(|c| c == '#' || (c == '?' && s.starts_with("file:"))).next().unwrap_or("").to_string()); if o == "null" { f(a) == f(b) } else { o == origin(b) } }
-/// Dominios en los que cada subdominio es de alguien distinto: alojamientos y terminaciones de países, por orden alfabético.
-const SHARED: [&str; 233] = ["000webhostapp.com", "ac.at", "ad.jp", "adv.br", "altervista.org", "amplifyapp.com", "appspot.com", "art.br", "asn.au", "asso.fr", "av.tr", "awsapprunner.com", "azureedge.net", "azurefd.net", "azurestaticapps.net", "azurewebsites.net", "beget.app", "bel.tr", "bitbucket.io", "biz.pl", "blob.core.windows.net", "blog.br", "blogspot.com", "br.com", "bubbleapps.io", "canva.site", "carrd.co", "cloudapp.azure.com", "cloudapp.net", "cloudfront.net", "cloudfunctions.net", "cn.com", "co.at", "co.com", "codeberg.page", "coder.app", "codesandbox.io", "cri.nz", "csb.app", "ddns.net", "de.com", "deno.dev", "desa.id", "digitaloceanspaces.com", "dr.tr", "duckdns.org", "dyndns.org", "dynu.net", "eco.br", "ed.cr", "ed.jp", "editorx.io", "elasticbeanstalk.com", "elb.amazonaws.com", "eng.br", "eu.com", "eu.org", "fi.cr", "firebaseapp.com", "firm.in", "fly.dev", "framer.app", "framer.website", "freeddns.org", "gb.net", "geek.nz", "gen.in", "gen.nz", "gen.tr", "ghost.io", "gitbook.io", "github.io", "githubusercontent.com", "gitlab.io", "gitpod.io", "glitch.me", "go.cr", "go.id", "go.jp", "go.ke", "go.kr", "go.th", "go.tz", "go.ug", "gouv.fr", "govt.nz", "gr.jp", "gradio.live", "gv.at", "hatenablog.com", "health.nz", "herokuapp.com", "hf.space", "hopto.org", "id.au", "idf.il", "idv.hk", "idv.tw", "in.net", "in.th", "ind.br", "ind.in", "inf.br", "infinityfreeapp.com", "info.pl", "info.tr", "info.ve", "int.ar", "iwi.nz", "jimdosite.com", "jpn.com", "jus.br", "k12.il", "k12.tr", "kiwi.nz", "lambda-url.us-east-1.on.aws", "law.za", "leg.br", "lg.jp", "loca.lt", "localtunnel.me", "lovable.app", "ltd.uk", "maori.nz", "me.uk", "med.br", "mi.th", "msk.ru", "muni.il", "mus.br", "my.canva.site", "my.id", "myportfolio.com", "myshopify.com", "mystrikingly.com", "name.tr", "ne.jp", "ne.ke", "ne.kr", "ne.tz", "ne.ug", "neocities.org", "netlify.app", "ngrok-free.app", "ngrok.app", "ngrok.dev", "ngrok.io", "nhs.uk", "nic.in", "nip.io", "no-ip.com", "no-ip.org", "nom.br", "nom.es", "nom.fr", "nom.za", "notion.site", "now.sh", "ondigitalocean.app", "onrender.com", "or.at", "or.cr", "or.id", "or.jp", "or.ke", "or.kr", "or.th", "or.tz", "or.ug", "pages.dev", "pe.kr", "plc.uk", "pol.tr", "police.uk", "prd.fr", "pro.br", "psi.br", "pythonanywhere.com", "r2.dev", "re.kr", "readthedocs-hosted.com", "readthedocs.io", "repl.co", "replit.app", "replit.dev", "res.in", "ru.com", "run.app", "s3.amazonaws.com", "sa.com", "sa.cr", "sch.id", "sch.uk", "school.nz", "se.net", "seesaa.net", "serveo.net", "softr.app", "spb.ru", "square.site", "sslip.io", "stackblitz.io", "streamlit.app", "strikingly.com", "surge.sh", "sytes.net", "tm.fr", "trafficmanager.net", "translate.goog", "trycloudflare.com", "tur.ar", "tur.br", "tv.br", "uk.com", "up.railway.app", "us.com", "vercel.app", "waw.pl", "web.app", "web.core.windows.net", "web.id", "web.tr", "web.ve", "web.za", "webcontainer.io", "webflow.io", "weebly.com", "wiki.br", "wixsite.com", "wixstudio.com", "workers.dev", "za.com", "zapto.org"];
-/// Dominio registrable aproximado: hasta dónde llega un mismo dueño.
-pub fn site(h: &str) -> &str {
-    // límite: los más usados en vez de la Public Suffix List entera (15.000 reglas); añadirla si algún alojamiento raro falla.
-    if h.ends_with(|c: char| c.is_ascii_digit() || c == ']') { return h; } let mut k = h; while let Some((_, up)) = k.split_once('.') { if SHARED.binary_search(&up).is_ok() { return k; } k = up; } let mut dots = h.rmatch_indices('.').map(|d| d.0);
-    let (Some(a), Some(b)) = (dots.next(), dots.next()) else { return h }; if h.len() - a <= 3 && matches!(&h[b + 1..a], "co" | "com" | "org" | "net" | "edu" | "gov" | "gob" | "gub" | "gouv" | "mil" | "ac") { return dots.next().map_or(h, |c| &h[c + 1..]); }   // co.uk, com.ar...
-    &h[b + 1..]
+/// Terminaciones en las que cada nombre es de alguien distinto (`co.uk`, `github.io`): la lista pública que usan todos los navegadores, por orden. Cómo se lee cada línea lo dice `tools/suffixes.py`.
+static SUFFIXES: &str = include_str!("datos/sufijos.txt");
+/// Lo que pone detrás de ese nombre en la lista; nada: no está.
+fn suffix(k: &str) -> Option<u8> {
+    let t = SUFFIXES.as_bytes(); let (mut a, mut b) = (0, t.len());
+    while a < b { let m = (a + b) / 2; let i = t[a..m].iter().rposition(|&c| c == b'\n').map_or(a, |p| a + p + 1); let e = i + t[i..].iter().position(|&c| c == b'\n').unwrap_or(t.len() - i); let n = t[i..e].iter().position(|c| b"*+!".contains(c)).map_or(e, |p| i + p); match t[i..n].cmp(k.as_bytes()) { std::cmp::Ordering::Equal => return Some(if n < e { t[n] } else { 0 }), std::cmp::Ordering::Less => a = e + 1, _ => b = i } } None
 }
-#[cfg(test)] pub fn sorted() -> bool { SHARED.is_sorted() }
+/// El nombre de un sitio para enseñárselo a la persona en poco hueco: si es largo se ve el final, que es el que dice de quién es, y nunca menos que el dominio.
+pub fn brief(h: &str) -> String { let n = h.chars().count(); if n <= 40 { return h.into(); } let s = site(h); let t: String = h.chars().skip(n - 39).collect(); format!("…{}", if t.len() < s.len() { s } else { &t }) }
+/// Dominio registrable: hasta dónde llega un mismo dueño.
+pub fn site(h: &str) -> &str {
+    if h.ends_with(|c: char| c.is_ascii_digit() || c == ']') { return h; } let (mut k, mut last, mut own) = (h, None, None);   // `last` y `own`: con una palabra y con dos más por delante
+    loop { match suffix(k) { Some(b'!') => return k, Some(b'*' | b'+') if last.is_some() => return own.unwrap_or(h), Some(0 | b'+') => return last.unwrap_or(h), _ => {} } own = last; last = Some(k); match k.split_once('.') { Some((_, up)) => k = up, None => return own.unwrap_or(h) } }
+}
 /// ¿Es una terminación, como `com` o `github.io`, y no un sitio?
 pub fn shared(d: &str) -> bool { site(&format!("x.{d}")).len() > d.len() }
 /// ¿Es de este equipo o de la red de casa?
@@ -110,10 +114,10 @@ pub struct Request {
     pub file: Option<std::path::PathBuf>, pub free: bool, /** qué JavaScript de la página lo pide: 0 el suyo, los demás de extensiones */ pub who: u32, /** número de la petición, para las extensiones que vigilan la red */ pub num: u32, /** la pide una web de internet: no puede llegar a este equipo ni a la red de casa */ pub public: bool, /** lo que esa web se ha prohibido */ pub csp: Arc<crate::csp::Csp>, /** la pide una página que está dentro de esa web, o es para ponerla en ella: ver `Jar::room` */ pub top: String, /** es para guardarla: el nombre que propone la página, y si lo ha pedido la persona */ pub save: Option<(String, bool)>,
 }
 /// Una petición suelta: el sistema ni sigue las redirecciones ni guarda cookies.
-pub struct Ask<'a> { pub u: &'a Url, pub method: &'a str, pub heads: &'a [(String, String)], pub body: &'a [u8], /** el contenido puede venir a trozos: 0 no, 1 si es para guardarlo, 2 sí, 3 si tarda; 4: es un WebSocket */ pub flow: u8, /** a dónde van: primero las cabeceras y luego cada trozo. Falso: ya no hace falta */ pub sink: Option<&'a dyn Fn(&Response, Vec<u8>) -> bool>, /** lo que se le va diciendo a un WebSocket */ pub talk: Option<Receiver<(u8, Vec<u8>)>>, /** para poder cortarla desde otro hilo */ pub cord: Option<&'a plat::Cord> }
+pub struct Ask<'a> { pub u: &'a Url, pub method: &'a str, pub heads: &'a [(String, String)], pub body: &'a [u8], /** es para una web de internet: si resulta que quien contesta está en la red de casa, no se le manda nada */ pub public: bool, /** el contenido puede venir a trozos: 0 no, 1 si es para guardarlo, 2 sí, 3 si tarda; 4: es un WebSocket */ pub flow: u8, /** a dónde van: primero las cabeceras y luego cada trozo. Falso: ya no hace falta */ pub sink: Option<&'a dyn Fn(&Response, Vec<u8>) -> bool>, /** lo que se le va diciendo a un WebSocket */ pub talk: Option<Receiver<(u8, Vec<u8>)>>, /** para poder cortarla desde otro hilo */ pub cord: Option<&'a plat::Cord> }
 /// Lo que mide un trozo de una descarga.
 pub const PIECE: usize = 256 << 10;
-impl Request { /** vale guardada en memoria para otra página */ fn cacheable(&self) -> bool { (matches!(self.kind, Kind::Css | Kind::Img | Kind::Script) && !self.cors) || self.kind == Kind::Font } /** cada sitio tiene la suya: lo que uno haya cargado no lo nota ni lo recibe otro */ fn key(&self) -> String { format!("{} {} {}", self.top, site(&host(&self.page)), self.url) } pub fn dead(&self) -> bool { self.alive.as_ref().is_some_and(|a| !a.load(Ordering::Relaxed)) } }
+impl Request { /** vale guardada en memoria para otra página */ fn cacheable(&self) -> bool { (matches!(self.kind, Kind::Css | Kind::Img | Kind::Script) && !self.cors) || self.kind == Kind::Font } /** cada origen tiene las suyas: lo que uno haya cargado no lo nota ni lo recibe otro, y su permiso solo vale para él */ fn key(&self) -> String { format!("{} {} {}", self.top, origin(&self.page), self.url) } pub fn dead(&self) -> bool { self.alive.as_ref().is_some_and(|a| !a.load(Ordering::Relaxed)) } }
 #[derive(Default)]
 pub struct Response { pub req: Request, pub url: String, pub ctype: String, pub body: Vec<u8>, pub error: String, pub status: u16, pub heads: Vec<(String, String)>, /** de otro sitio, y sin permiso para leerla */ pub cross: bool, pub opaque: bool, /** la ha desviado una extensión */ pub swapped: bool, /** ha contestado alguien de este equipo o de la red de casa */ pub near: bool, /** se pidió sin cifrar y se ha cambiado a cifrado */ pub raised: bool, /** el contenido, si viene a trozos */ pub flow: Option<Flow>, /** lo que pide un script, si no llega de una vez: 1 el principio, 2 otro trozo, 3 el final */ pub part: u8 }
 impl Response { pub fn head(&self, k: &str) -> &str { self.heads.iter().find(|h| h.0 == k).map_or("", |h| &h.1) } }
@@ -132,7 +136,19 @@ struct Cache { m: HashMap<String, (String, Arc<[u8]>)>, size: usize }
 pub type Jar = Arc<Mutex<crate::cookies::Jar>>;
 /// Pestaña, página, quién de ella y qué número le puso.
 pub type Line = (u32, u32, u32, usize); /** abiertas a la vez en todo el navegador, y en una sola pestaña */ const LINES: usize = 256; const PER_TAB_LINES: usize = 64;
-struct Pool { jar: Jar, q: Mutex<Queue>, cv: Condvar, tx: Mutex<Sender<Response>>, cache: Mutex<Cache>, /** qué momentos vigila alguna extensión y, 16 bits más arriba, en cuáles quiere decidir */ watch: AtomicU32, asks: Mutex<Sender<Event>>, /** sitios que la persona ha aceptado ver sin cifrar, y los que han dicho que nunca */ clear: Mutex<HashSet<String>>, strict: Mutex<HashSet<String>>, far: Mutex<Option<Far>> }
+/// Un sitio que ha pedido no abrirse nunca sin cifrar: cuál, hasta cuándo (segundos desde 1970; 0: ya no) y si vale para los que cuelgan de él.
+pub type Vow = (String, u64, bool);
+#[derive(Default)] struct Vows { m: HashMap<String, (u64, bool)>, /** hay algo que guardar */ fresh: bool }
+fn secs() -> u64 { (crate::js::date::now() / 1000.) as u64 }
+impl Vows {
+    fn holds(&self, h: &str) -> bool { let t = secs(); let mut k = h; loop { if self.m.get(k).is_some_and(|v| v.0 > t && (v.1 || k == h)) { return true; } match k.split_once('.') { Some((_, up)) => k = up, None => return false } } }
+    /// Lo que dice la cabecera `Strict-Transport-Security`, que solo vale si ha llegado cifrada.
+    fn hear(&mut self, h: &str, v: &str) {
+        let get = |k: &str| v.split(';').find_map(|d| { let (a, b) = d.split_once('=').unwrap_or((d, "")); a.trim().eq_ignore_ascii_case(k).then(|| b.trim().trim_matches('"')) }); let Some(n) = get("max-age").and_then(|n| n.parse::<u64>().ok()) else { return }; if h.parse::<IpAddr>().is_ok() || h.starts_with('[') { return; }
+        let new = (if n == 0 { 0 } else { secs() + n.min(63_072_000) }, get("includesubdomains").is_some()); let old = self.m.get(h); if n == 0 && old.is_none() || self.m.len() > 5000 && old.is_none() { return; } self.fresh |= old.is_none_or(|o| o.1 != new.1 || o.0.abs_diff(new.0) > 86400 || n == 0); self.m.insert(h.into(), new);
+    }
+}
+struct Pool { jar: Jar, q: Mutex<Queue>, cv: Condvar, tx: Mutex<Sender<Response>>, cache: Mutex<Cache>, /** qué momentos vigila alguna extensión y, 16 bits más arriba, en cuáles quiere decidir */ watch: AtomicU32, asks: Mutex<Sender<Event>>, /** sitios que la persona ha aceptado ver sin cifrar, y los que han dicho que nunca */ clear: Mutex<HashSet<String>>, strict: Mutex<Vows>, far: Mutex<Option<Far>> }
 pub struct Net { pub jar: Jar, pool: Arc<Pool>, pub rx: Receiver<Response>, pub inflight: usize, pub asks: Receiver<Event>, count: u32 }
 
 pub fn b64(s: &[u8]) -> Vec<u8> {
@@ -203,7 +219,7 @@ impl Pool {
     /// Le dice algo a lo que sigue abierto: 0 que se deje; a un WebSocket, 5 un texto, 6 unos datos y 7 que se cierre (dos bytes con el código, y por qué).
     fn say(&self, line: Line, op: u8, b: Vec<u8>) {
         let q = self.q.lock().unwrap_or_else(|e| e.into_inner()); let Some((n, desk, cut)) = q.lines.get(&line) else { return }; if op == 0 { cut.store(true, Ordering::Relaxed); } else if !matches!(op, 5..=7) { return; }
-        let m: Errand = (if op == 0 { None } else { Some((Url::default(), String::new(), vec![], b)) }, op); if let Some(w) = &desk.lock().unwrap_or_else(|e| e.into_inner()).out { let _ = w.send(pack(*n, 0, &m)); }
+        let m: Errand = (if op == 0 { None } else { Some((Url::default(), String::new(), vec![], b, false)) }, op); if let Some(w) = &desk.lock().unwrap_or_else(|e| e.into_inner()).out { let _ = w.send(pack(*n, 0, &m)); }
     }
     fn cached(&self, r: &mut Response) -> bool { let c = self.cache.lock().unwrap_or_else(|e| e.into_inner()); let Some((t, b)) = c.m.get(&r.req.key()) else { return false }; r.ctype = t.clone(); r.body = b.to_vec(); r.status = 200; true }
 }
@@ -212,7 +228,7 @@ impl Pool {
 /// Abre el proceso de la red, en vez del que hubiera, y da por dónde hablarle.
 pub type Dial = Box<dyn FnMut() -> Option<Pipe> + Send>;
 /// Lo que se le encarga: una petición suelta, sin decirle de qué página es, y si puede venir a trozos (`Ask::flow`). Sin petición: 1, el siguiente trozo de la de ese número; 0, ya no hace falta.
-type Errand = (Option<(Url, String, Vec<(String, String)>, Vec<u8>)>, u8);
+type Errand = (Option<(Url, String, Vec<(String, String)>, Vec<u8>, bool)>, u8);
 /// Lo que contesta: estado, cabeceras, contenido, qué ha fallado, y suma de: 1 si era de la red de casa, 2 si hay más trozos. Con el número 0, saluda.
 type Reply = (u16, Vec<(String, String)>, Vec<u8>, String, u8); const MORE: u8 = 2;
 /// Un contenido que llega a trozos, y solo cuando se pide el siguiente: por grande que sea, no ocupa memoria.
@@ -227,37 +243,39 @@ impl Flow {
 impl Drop for Flow { fn drop(&mut self) { self.desk.lock().unwrap_or_else(|e| e.into_inner()).waits.remove(&self.n); self.say(0); } }
 /// Quién espera cada respuesta, y por dónde se habla con el proceso (nada: ha terminado). `met`: ya ha saludado.
 #[derive(Default)] struct Desk { waits: HashMap<u32, Sender<Reply>>, out: Option<Sender<Vec<u8>>>, met: bool }
-/// El proceso de la red, visto desde la ventana. Nace cuando hace falta, y otra vez si se cae o se va. `met`: alguno ha llegado a saludar.
-struct Far { dial: Dial, now: Arc<Mutex<Desk>>, n: u32, met: Arc<AtomicBool> }
+/// El proceso de la red, visto desde la ventana. Nace cuando hace falta, y otra vez si se cae o se va.
+struct Far { dial: Dial, now: Arc<Mutex<Desk>>, n: u32 }
 impl Far {
     /// Que haya uno en marcha.
     fn up(&mut self) -> Option<()> {
-        if self.now.lock().unwrap_or_else(|e| e.into_inner()).out.is_some() { return Some(()); } let desk = Arc::new(Mutex::new(Desk::default())); let (d, met) = (desk.clone(), self.met.clone()); let mut g = desk.lock().unwrap_or_else(|e| e.into_inner());
+        if self.now.lock().unwrap_or_else(|e| e.into_inner()).out.is_some() { return Some(()); } let desk = Arc::new(Mutex::new(Desk::default())); let d = desk.clone(); let mut g = desk.lock().unwrap_or_else(|e| e.into_inner());
         g.out = Some(hear((self.dial)()?, HUGE, move |m: Option<(u32, u32, Reply)>| {
             let mut d = d.lock().unwrap_or_else(|e| e.into_inner());
             match m {
-                None => { d.out = None; d.waits.clear(); } Some((0, ..)) if !d.met => { d.met = true; met.store(true, Ordering::Relaxed); }
+                None => { d.out = None; d.waits.clear(); } Some((0, ..)) if !d.met => { d.met = true; }
                 Some((0, ..)) => if d.waits.is_empty() { d.out = None; }   // saludar otra vez es querer irse. Lo decide la ventana: así nunca se va con algo recién pedido
                 Some((n, _, r)) => if r.4 & MORE != 0 { if let Some(t) = d.waits.get(&n) { let _ = t.send(r); } } else if let Some(t) = d.waits.remove(&n) { let _ = t.send(r); }
             } true
         })?); drop(g); self.now = desk; Some(())
     }
     fn send(&mut self, a: &Ask) -> Option<(u32, Arc<Mutex<Desk>>, Receiver<Reply>)> {
-        self.n = self.n.checked_add(1).unwrap_or(1); let m: Errand = (Some((a.u.clone(), a.method.into(), a.heads.to_vec(), a.body.to_vec())), a.flow); let b = pack(self.n, 0, &m); drop(m); if b.len() > MAX { return None; }
+        self.n = self.n.checked_add(1).unwrap_or(1); let m: Errand = (Some((a.u.clone(), a.method.into(), a.heads.to_vec(), a.body.to_vec(), a.public)), a.flow); let b = pack(self.n, 0, &m); drop(m); if b.len() > MAX { return None; }
         self.up()?; let (tx, rx) = channel(); { let mut d = self.now.lock().unwrap_or_else(|e| e.into_inner()); if let Some(w) = &d.out { let _ = w.send(b); d.waits.insert(self.n, tx); } } Some((self.n, self.now.clone(), rx))
     }
 }
 impl Pool {
-    /// Una petición suelta, desde el proceso de la red. Sin él (en las pruebas, o si este sistema no puede crear ninguno), desde este mismo.
+    /// ¿Ha pedido ese sitio que nunca se abra sin cifrar? Y si es una dirección sin cifrar de uno que sí.
+    fn sworn(&self, h: &str) -> bool { self.strict.lock().unwrap_or_else(|e| e.into_inner()).holds(h) }
+    fn vowed(&self, url: &str) -> bool { url.starts_with("http:") && self.sworn(&host(url)) }
+    /// Una petición suelta, desde el proceso de la red. Sin él (solo en las pruebas), desde este mismo.
     fn http(&self, a: &Ask, r: &mut Response) {
-        let (call, met) = { let mut f = self.far.lock().unwrap_or_else(|e| e.into_inner()); let Some(f) = f.as_mut() else { drop(f); return plat::http(a, r) }; (f.send(a), f.met.clone()) }; let Some((n, desk, rx)) = call else { r.error = "No se ha podido hacer la petición.".into(); return }; let t0 = std::time::Instant::now();
+        let call = { let mut f = self.far.lock().unwrap_or_else(|e| e.into_inner()); let Some(f) = f.as_mut() else { drop(f); return plat::http(a, r) }; f.send(a) }; let Some((n, desk, rx)) = call else { r.error = "No se ha podido hacer la petición.".into(); return }; let t0 = std::time::Instant::now();
         loop {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok((status, heads, body, error, how)) => { (r.status, r.body, r.error, r.near) = (status, body, error, how & 1 != 0); if how & MORE != 0 { r.flow = Some(Flow { n, desk, rx }); } r.heads = heads.into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).collect(); r.ctype = r.head("content-type").to_ascii_lowercase(); return; }
                 Err(RecvTimeoutError::Timeout) if !r.req.dead() && t0.elapsed().as_secs() < 180 => {}
                 Err(RecvTimeoutError::Timeout) => { let mut d = desk.lock().unwrap_or_else(|e| e.into_inner()); d.waits.remove(&n); if let Some(w) = &d.out { let m: Errand = (None, 0); let _ = w.send(pack(n, 0, &m)); } r.error = "El sitio tarda demasiado en responder.".into(); return; }
-                // Uno que se cae puede haberlo tirado un sitio: jamás se repite aquí. Solo si nunca ha nacido ninguno, y la ventana tampoco tiene caja.
-                Err(_) if !met.load(Ordering::Relaxed) && !plat::boxed() => { *self.far.lock().unwrap_or_else(|e| e.into_inner()) = None; return plat::http(a, r); }
+                // Uno que se cae puede haberlo tirado un sitio, y uno que no nace no es excusa: jamás se hace desde la ventana.
                 Err(_) => { r.error = "La conexión se cortó.".into(); return; }
             }
         }
@@ -272,12 +290,12 @@ pub fn serve(p: Pipe) {
     let (tx, rx) = channel(); let Some(w) = hear(p, MAX, move |m: Option<(u32, u32, Errand)>| tx.send(m).is_ok()) else { return }; let hello = || { let _ = w.send(pack(0, 0, &Reply::default())); }; hello(); let live = Arc::new(Mutex::new(HashMap::<u32, Live>::new()));
     loop {
         let (n, _, m) = match rx.recv_timeout(IDLE) { Ok(Some(m)) => m, Err(RecvTimeoutError::Timeout) => { if live.lock().unwrap_or_else(|e| e.into_inner()).is_empty() { hello(); } continue; } _ => return };
-        let (Some((u, method, heads, body)), flow) = m else { if let Some(t) = live.lock().unwrap_or_else(|e| e.into_inner()).get(&n) { if m.1 == 0 { t.on.store(false, Ordering::Relaxed); t.cord.cut(); } let _ = t.go.send(()); } continue }; if flow > 4 { if let Some(t) = live.lock().unwrap_or_else(|e| e.into_inner()).get(&n) { let _ = t.say.send((flow, body)); } continue; }
+        let (Some((u, method, heads, body, public)), flow) = m else { if let Some(t) = live.lock().unwrap_or_else(|e| e.into_inner()).get(&n) { if m.1 == 0 { t.on.store(false, Ordering::Relaxed); t.cord.cut(); } let _ = t.go.send(()); } continue }; if flow > 4 { if let Some(t) = live.lock().unwrap_or_else(|e| e.into_inner()).get(&n) { let _ = t.say.send((flow, body)); } continue; }
         let (alive, (go, more), (say, talk), cord) = (Arc::new(AtomicBool::new(true)), channel(), channel(), Arc::new(plat::Cord::default())); live.lock().unwrap_or_else(|e| e.into_inner()).insert(n, Live { on: alive.clone(), go, say, cord: cord.clone() }); let (out, live) = (w.clone(), live.clone());
         let ok = std::thread::Builder::new().stack_size(512 << 10).spawn(move || {
             let mut r = Response { req: Request { alive: Some(alive), ..Default::default() }, ..Default::default() }; let met = std::cell::Cell::new(false);   // las cabeceras salen solas; después, cada trozo espera a que lo pidan
             let sink = |r: &Response, b: Vec<u8>| { if met.replace(true) { return more.recv().is_ok() && !r.req.dead() && out.send(pack(n, 0, &(r.status, Vec::<(String, String)>::new(), b, String::new(), MORE))).is_ok(); } let m: Reply = (r.status, r.heads.clone(), vec![], String::new(), r.near as u8 | MORE); out.send(pack(n, 0, &m)).is_ok() };
-            plat::http(&Ask { u: &u, method: &method, heads: &heads, body: &body, flow, sink: (flow > 0).then_some(&sink), talk: Some(talk), cord: Some(&cord) }, &mut r); if met.get() { let _ = more.recv(); } if !r.req.dead() { let m: Reply = (r.status, r.heads, r.body, r.error, r.near as u8); let _ = out.send(pack(n, 0, &m)); }
+            plat::http(&Ask { u: &u, method: &method, heads: &heads, body: &body, public, flow, sink: (flow > 0).then_some(&sink), talk: Some(talk), cord: Some(&cord) }, &mut r); if met.get() { let _ = more.recv(); } if !r.req.dead() { let m: Reply = (r.status, r.heads, r.body, r.error, r.near as u8); let _ = out.send(pack(n, 0, &m)); }
             let idle = { let mut l = live.lock().unwrap_or_else(|e| e.into_inner()); l.remove(&n); l.is_empty() }; if idle { plat::trim(); }
         }).is_ok(); if !ok { let m: Reply = (0, vec![], vec![], "No se ha podido hacer la petición.".into(), 0); let _ = w.send(pack(n, 0, &m)); }
     }
@@ -286,9 +304,11 @@ pub fn serve(p: Pipe) {
 /// Una dirección `data:`, que lleva dentro su contenido.
 fn inline(u: &Url, r: &mut Response) { if let Some((t, d)) = u.path.split_once(',') { let t = t.to_ascii_lowercase(); let cut = t.trim_end().strip_suffix("base64").and_then(|t| t.trim_end().strip_suffix(';')); let d = unpct(d.as_bytes()); r.body = if cut.is_some() { b64(&d) } else { d }; let t = cut.unwrap_or(&t); r.ctype = if t.contains('/') { t.into() } else if t.starts_with(';') { format!("text/plain{t}") } else { "text/plain;charset=us-ascii".into() }; r.heads.push(("content-type".into(), r.ctype.clone())); r.status = 200; } }
 /// La única salida a la red. Lo que pide una web de internet no llega a este equipo ni a la red de casa (el router, una impresora, un programa abierto),
-/// tampoco si su dominio cambia de dirección a mitad.
-fn out(p: &Pool, a: &Ask, public: bool, r: &mut Response) {
-    const NO: &str = "Bloqueado: una web de internet intentaba entrar en este equipo o en la red de casa."; if public && near_host(&a.u.host) { r.error = NO.into(); return; } p.http(a, r); if public && r.near { *r = Response { req: std::mem::take(&mut r.req), url: std::mem::take(&mut r.url), error: NO.into(), ..Default::default() }; }
+/// tampoco si el nombre parece de fuera y lleva dentro: quien conecta (`plat::http`) mira a qué dirección va y lo deja antes de decir nada. Por una conexión que ya estuviera
+/// abierta no se vuelve a mirar, así que los nombres que han llevado a casa se recuerdan lo que Windows las guarda, y algo más.
+fn out(p: &Pool, a: &Ask, r: &mut Response) {
+    static HOMES: Mutex<Vec<(String, std::time::Instant)>> = Mutex::new(vec![]); let home = |on: bool| { let mut l = HOMES.lock().unwrap_or_else(|e| e.into_inner()); l.retain(|h| h.1.elapsed().as_secs() < 300 && !(on && h.0 == a.u.host)); if on { l.push((a.u.host.clone(), std::time::Instant::now())); } l.iter().any(|h| h.0 == a.u.host) };
+    const NO: &str = "Bloqueado: una web de internet intentaba entrar en este equipo o en la red de casa."; if a.public && (near_host(&a.u.host) || home(false)) { r.error = NO.into(); return; } p.http(a, r); if r.near { home(true); } if a.public && r.near { *r = Response { req: std::mem::take(&mut r.req), url: std::mem::take(&mut r.url), error: NO.into(), ..Default::default() }; }
 }
 /// Quién pide y para qué, como lo cuentan los demás navegadores: así el servidor puede rechazar lo que venga de otra web.
 fn meta(q: &Request, far: u8, mode: &str) -> [(String, String); 3] { [pair("Sec-Fetch-Site", ["none", "same-origin", "same-site", "cross-site"][far as usize]), pair("Sec-Fetch-Mode", mode), pair("Sec-Fetch-Dest", match q.kind { Kind::Doc => "document", Kind::Css => "style", Kind::Img => "image", Kind::Script => "script", Kind::Font => "font", Kind::Media => "video", Kind::Frame => "iframe", _ => "empty" })] }
@@ -296,6 +316,8 @@ fn meta(q: &Request, far: u8, mode: &str) -> [(String, String); 3] { [pair("Sec-
 fn far(page: &str, url: &str) -> u8 { if page.is_empty() { 0 } else if origin(page) == origin(url) { 1 } else if site(&host(page)) == site(&host(url)) && page.starts_with("https:") == url.starts_with("https:") { 2 } else { 3 } }
 /// ¿Es de un tipo que no puede ser un script o una hoja de estilos? Con `nosniff`, solo vale el tipo exacto.
 fn wrong(r: &Response) -> bool { let t = r.ctype.split(';').next().unwrap_or("").trim(); let firm = r.head("x-content-type-options").trim().eq_ignore_ascii_case("nosniff"); match r.req.kind { Kind::Script => t == "text/csv" || ["image/", "audio/", "video/"].iter().any(|k| t.starts_with(k)) || (firm && !matches!(t, "text/javascript" | "application/javascript" | "application/x-javascript" | "text/ecmascript" | "application/ecmascript" | "text/x-javascript")), Kind::Css => firm && t != "text/css", _ => false } }
+/// ¿Ha dicho su sitio que no se use desde otros (`Cross-Origin-Resource-Policy`)? A lo que se pide con permiso (CORS) y a las páginas no les afecta.
+fn kept_in(r: &Response) -> bool { let (a, b) = (&r.req.page, &r.url); !r.req.cors && a.starts_with("http") && matches!(r.req.kind, Kind::Css | Kind::Img | Kind::Script | Kind::Media) && match r.head("cross-origin-resource-policy").trim() { "same-origin" => origin(a) != origin(b), "same-site" => origin(a) != origin(b) && (site(&host(a)) != site(&host(b)) || a.starts_with("https:") != b.starts_with("https:")), _ => false } }
 /// Una petición con las cookies que tocan, contándosela a las extensiones que vigilen la red; se queda con las cookies que manden de vuelta.
 fn send(p: &Arc<Pool>, url: &str, u: &Url, method: &str, mut heads: Vec<(String, String)>, body: &[u8], cookies: bool, cross: u8, r: &mut Response) {
     r.flow = None; r.body.clear(); r.heads.clear(); r.status = 0; let h = Hop { p, url, method }; let mut v = h.tell(0, r, &[], body, "", false); if h.obey(&mut v, r) { return; }
@@ -304,9 +326,9 @@ fn send(p: &Arc<Pool>, url: &str, u: &Url, method: &str, mut heads: Vec<(String,
         heads.push(pair("User-Agent", ua(&host(&url)))); let mut v = h.tell(1, r, &heads, &[], "", false); if h.obey(&mut v, r) { return; } if let Some(l) = v.heads { heads = l; heads.retain(|(k, v)| token(k) && !v.bytes().any(|c| c < 32 && c != b'\t' || c == 127) && !matches!(&k.to_ascii_lowercase()[..], "host" | "content-length" | "transfer-encoding" | "connection" | "expect" | "te" | "trailer" | "upgrade" | "keep-alive")); }
         h.tell(3, r, &heads, &[], "", false); heads.retain(|h| h.0 != "User-Agent" || h.1 != ua(&host(&url))); if r.req.cacheable() && url == r.req.url && p.cached(r) { for s in [5, 6] { h.tell(s, r, &[], &[], "", true); } return; }
     }
-    let public = r.req.public && (r.req.kind != Kind::Doc || !body.is_empty()); let flow = if r.req.save.is_some() { 2 } else if r.req.kind == Kind::Xhr && !r.req.whole { 3 } else { matches!(r.req.kind, Kind::Doc | Kind::Frame) as u8 }; out(p, &Ask { u, method, heads: &heads, body, flow, sink: None, talk: None, cord: None }, public, r); if r.body.len() > BODY_MAX && r.req.kind != Kind::Xhr && !crate::save::pdf(&r.ctype) { r.body.clear(); r.error = "Respuesta demasiado grande.".into(); } if !r.error.is_empty() { h.tell(7, r, &[], &[], "net::ERR_FAILED", false); return; }
+    let flow = if r.req.save.is_some() { 2 } else if r.req.kind == Kind::Xhr && !r.req.whole { 3 } else { matches!(r.req.kind, Kind::Doc | Kind::Frame) as u8 }; out(p, &Ask { u, method, heads: &heads, body, public: r.req.public, flow, sink: None, talk: None, cord: None }, r); if r.body.len() > BODY_MAX && r.req.kind != Kind::Xhr && !crate::save::pdf(&r.ctype) { r.body.clear(); r.error = "Respuesta demasiado grande.".into(); } if !r.error.is_empty() { h.tell(7, r, &[], &[], "net::ERR_FAILED", false); return; }
     let mut v = h.tell(2, r, &r.heads, &[], "", false); if h.obey(&mut v, r) { return; } if let Some(l) = v.heads { r.heads = l.into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v)).collect(); r.ctype = r.head("content-type").to_ascii_lowercase(); }
-    if u.scheme == "https" && r.head("strict-transport-security").split("max-age=").nth(1).is_some_and(|v| numd(v.trim_start_matches('"').as_bytes(), 0.) > 0.) { p.strict.lock().unwrap_or_else(|e| e.into_inner()).insert(u.host.clone()); }
+    if u.scheme == "https" && let v = r.head("strict-transport-security") && !v.is_empty() { p.strict.lock().unwrap_or_else(|e| e.into_inner()).hear(&u.host, v); }
     if cookies { let mut j = p.jar.lock().unwrap_or_else(|e| e.into_inner()); for (_, v) in r.heads.iter().filter(|h| h.0 == "set-cookie") { j.room(&r.req.top, u).set(u, v, true); } }
     if moved(r) { h.tell(4, r, &r.heads, &[], &resolve(url, r.head("location").as_bytes()), false); } else { for s in [5, 6] { h.tell(s, r, &r.heads, &[], "", false); } }
 }
@@ -323,9 +345,9 @@ fn plain(p: &Arc<Pool>, r: &mut Response) {
     let q = &mut r.req; let doc = matches!(q.kind, Kind::Doc | Kind::Frame); let mut body = std::mem::take(&mut q.post); let extra = std::mem::take(&mut q.heads); let home = host(&q.page); let safe = q.kind != Kind::Doc && q.page.starts_with("https:"); let (mut way, mut last) = (0, String::new()); let accept = match q.kind { Kind::Img => "image/webp,image/png,image/jpeg,image/*;q=0.8", Kind::Css => "text/css,*/*;q=0.1", Kind::Script | Kind::Media => "*/*", _ => "text/html,application/xhtml+xml,*/*;q=0.8" }; let mut url = r.url.clone();
     for _ in 0..20 {
         // Las páginas se piden siempre cifradas; si un sitio no puede, lo decide la persona.
-        r.raised = doc && url.starts_with("http:") && { let h = host(&url); !near_host(&h) && (!p.clear.lock().unwrap_or_else(|e| e.into_inner()).contains(&h) || p.strict.lock().unwrap_or_else(|e| e.into_inner()).contains(&h)) }; if r.raised { url.replace_range(..5, "https:"); } r.url.clone_from(&url); if r.raised && url == last { r.error = "El sitio solo funciona sin cifrar.".into(); return; }
+        r.raised = doc && url.starts_with("http:") && { let h = host(&url); !near_host(&h) && (!p.clear.lock().unwrap_or_else(|e| e.into_inner()).contains(&h) || p.sworn(&h)) }; if r.raised || p.vowed(&url) { url.replace_range(..5, "https:"); } r.url.clone_from(&url); if r.raised && url == last { r.error = "El sitio solo funciona sin cifrar.".into(); return; }
         let Some(u) = parse(url.as_bytes()).filter(|u| u.web()) else { r.error = "Dirección no válida.".into(); return }; last.clone_from(&url); way = far(&r.req.page, &url).max(way); let mut h = vec![pair("Accept", accept), lang()]; if !body.is_empty() { h.push(pair("Content-Type", &form_type(&body))); if !r.req.page.is_empty() { h.push(pair("Origin", &origin(&r.req.page))); } } h.extend(meta(&r.req, way, if doc { "navigate" } else { "no-cors" })); if r.req.kind == Kind::Frame && r.req.page.starts_with("http") { h.push(pair("Referer", &(origin(&r.req.page) + "/"))); } if option_env!("NAV_LAB").is_some() && r.req.kind == Kind::Doc && let Ok(v) = std::env::var("NAV_REF") { h.push(pair("Referer", &v)); }   // la única vez que se dice de dónde se viene, y solo el sitio: hay vídeos que sin eso no se dejan poner
-         h.extend(extra.iter().cloned()); let same = site(&home) == site(&u.host);
+         h.extend(extra.iter().filter(|(k, v)| k.eq_ignore_ascii_case("range") && span(v)).cloned()); let same = site(&home) == site(&u.host);
         send(p, &url, &u, if body.is_empty() { "GET" } else { "POST" }, h, &body, doc || same, if same || r.req.page.is_empty() { 0 } else if body.is_empty() && r.req.kind == Kind::Doc { 1 } else { 2 }, r); if !r.error.is_empty() || r.req.dead() || !moved(r) { return; }
         let mut to = resolve(&url, r.head("location").as_bytes()); if safe && to.starts_with("http:") { to.replace_range(..5, "https:"); } if !to.contains('#') && !u.frag.is_empty() { to.push('#'); to += &u.frag; } if barred(r, &to, true) { r.error = BARRED.into(); r.body.clear(); return; } if r.status < 304 { body.clear(); } url = to;
     }
@@ -347,10 +369,10 @@ fn scripted(p: &Arc<Pool>, r: &mut Response) {
     let q = &mut r.req; let me = origin(&q.page); let mut org = me.clone(); let safe = q.page.starts_with("https:"); let mut url = std::mem::take(&mut r.url); url.truncate(url.find('#').unwrap_or(url.len())); let (mut body, mut method) = (std::mem::take(&mut q.post), std::mem::take(&mut q.method)); if method.is_empty() { method = "GET".into(); }
     if !token(&method) || ["CONNECT", "TRACE", "TRACK"].iter().any(|m| method.eq_ignore_ascii_case(m)) { return fail(r, "Método no permitido."); } let mut heads: Vec<(String, String)> = std::mem::take(&mut q.heads).into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_string())).filter(|(k, v)| token(k) && !reserved(k) && !v.bytes().any(|c| c < 32 && c != b'\t' || c == 127)).collect(); let creds = q.creds == 2;
     for _ in 0..12 {
-        let Some(u) = parse(url.as_bytes()).filter(|u| u.web()) else { return fail(r, "Dirección no válida.") }; r.cross |= origin(&url) != me && !r.req.free; if r.cross && r.req.same { return fail(r, "Esta petición solo puede ir al mismo sitio."); }
+        if p.vowed(&url) { url.replace_range(..5, "https:"); } let Some(u) = parse(url.as_bytes()).filter(|u| u.web()) else { return fail(r, "Dirección no válida.") }; r.cross |= origin(&url) != me && !r.req.free; if r.cross && r.req.same { return fail(r, "Esta petición solo puede ir al mismo sitio."); }
         let mut odd: Vec<&str> = heads.iter().filter(|(k, v)| !simple(k, v) && !(r.req.cors && k == "range" && span(v))).map(|h| &h.0[..]).collect(); odd.sort_unstable(); odd.dedup(); let easy = matches!(&method[..], "GET" | "HEAD" | "POST"); if r.cross && !r.req.cors { if !easy { return fail(r, "Método no permitido entre sitios distintos."); } let l: Vec<String> = odd.iter().map(|s| s.to_string()).collect(); heads.retain(|h| !l.contains(&h.0)); }
         else if r.cross && (!easy || !odd.is_empty()) {
-            let mut h = vec![pair("Origin", &org), pair("Access-Control-Request-Method", &method)]; if !odd.is_empty() { h.push(pair("Access-Control-Request-Headers", &odd.join(","))); } let mut o = Response::default(); out(p, &Ask { u: &u, method: "OPTIONS", heads: &h, body: &[], flow: 0, sink: None, talk: None, cord: None }, r.req.public, &mut o); let (ms, hs) = (o.head("access-control-allow-methods"), o.head("access-control-allow-headers"));
+            let mut h = vec![pair("Origin", &org), pair("Access-Control-Request-Method", &method)]; if !odd.is_empty() { h.push(pair("Access-Control-Request-Headers", &odd.join(","))); } let mut o = Response::default(); out(p, &Ask { u: &u, method: "OPTIONS", heads: &h, body: &[], public: r.req.public, flow: 0, sink: None, talk: None, cord: None }, &mut o); let (ms, hs) = (o.head("access-control-allow-methods"), o.head("access-control-allow-headers"));
             if !(200..300).contains(&o.status) || !allows(&o, &org, creds) || !(easy || lists(ms, &method) || (lists(ms, "*") && !creds)) || !odd.iter().all(|k| lists(hs, k) || (lists(hs, "*") && !creds && *k != "authorization")) { return fail(r, "El otro sitio no permite esta petición (CORS)."); }
         }
         let mut h = heads.clone(); if !h.iter().any(|h| h.0 == "accept") { h.push(pair("Accept", "*/*")); } if !h.iter().any(|h| h.0 == "accept-language") { h.push(lang()); } if (r.cross && r.req.cors) || !matches!(&method[..], "GET" | "HEAD") { h.push(pair("Origin", &org)); }
@@ -368,10 +390,12 @@ fn scripted(p: &Arc<Pool>, r: &mut Response) {
 /// Una conexión que se queda abierta para hablar en los dos sentidos (WebSocket). Quien la pide, sus cookies y a dónde puede ir lo dice la ventana, como en lo demás.
 // límite: las extensiones que vigilan la red no la ven; el bloqueador sí
 fn socket(p: &Arc<Pool>, r: &mut Response) {
-    let Some(mut u) = parse(r.url.as_bytes()).filter(|u| u.sock()) else { r.error = "Dirección no válida.".into(); return }; u.scheme = if u.scheme == "wss" { "https" } else { "http" }.into(); if plat::boxed() && loopback(&u.host) { r.error = STOPPED.into(); return; } let q = &r.req; let mut h = vec![pair("Origin", &origin(&q.page))];
+    let Some(mut u) = parse(r.url.as_bytes()).filter(|u| u.sock()) else { r.error = "Dirección no válida.".into(); return }; if u.scheme == "ws" && p.sworn(&u.host) { u.scheme = "wss".into(); if u.port == 80 { u.port = 443; } } u.scheme = if u.scheme == "wss" { "https" } else { "http" }.into(); if plat::caged() && loopback(&u.host) { r.error = STOPPED.into(); return; } let q = &r.req; let mut h = vec![pair("Origin", &origin(&q.page))];
     h.extend(q.heads.iter().filter(|(k, v)| k == "sec-websocket-protocol" && v.split(',').all(|v| token(v.trim()))).cloned()); if site(&host(&q.page)) == site(&u.host) { let c = p.jar.lock().unwrap_or_else(|e| e.into_inner()).room(&q.top, &u).sent(&u, 0); if !c.is_empty() { h.push(pair("Cookie", &c)); } }
-    let public = q.public; out(p, &Ask { u: &u, method: "GET", heads: &h, body: &[], flow: 4, sink: None, talk: None, cord: None }, public, r); r.heads.retain(|h| h.0 == "sec-websocket-protocol"); if r.error.is_empty() && r.flow.is_none() { r.error = "El sitio no acepta la conexión.".into(); }
+    let public = q.public; out(p, &Ask { u: &u, method: "GET", heads: &h, body: &[], public, flow: 4, sink: None, talk: None, cord: None }, r); r.heads.retain(|h| h.0 == "sec-websocket-protocol"); if r.error.is_empty() && r.flow.is_none() { r.error = "El sitio no acepta la conexión.".into(); }
 }
+/// Una página del disco solo carga lo que está en su carpeta o más adentro: la que se ha descargado no llega a lo demás.
+fn beside(page: &str, url: &str) -> bool { let f = |u: &str| u.strip_prefix("file:").map(|p| { let p = unpct(p.split(['?', '#']).next().unwrap_or("").as_bytes()).text().replace('\\', "/"); if cfg!(windows) { p.to_lowercase() } else { p } }); let (Some(a), Some(b)) = (f(page), f(url)) else { return false }; !b.split('/').any(|s| s == "..") && a.rfind('/').is_some_and(|i| b.starts_with(&a[..=i])) }
 fn work(req: Request, p: &Arc<Pool>) -> Response {
     let mut r = Response { url: req.url.clone(), req, ..Default::default() }; if r.req.dead() { return r; } if barred(&r, &r.url, false) { r.error = BARRED.into(); return r; }
     let cacheable = r.req.cacheable(); if cacheable && p.watch.load(Ordering::Relaxed) == 0 && p.cached(&mut r) { return r; }
@@ -379,13 +403,15 @@ fn work(req: Request, p: &Arc<Pool>) -> Response {
     match &u.scheme[..] {
         "data" => inline(&u, &mut r),
         "file" if plat::boxed() && r.req.kind == Kind::Doc => match lent(&unpct(u.path.split('?').next().unwrap_or("").as_bytes()).text()) { Some(b) => (r.body, r.status, r.ctype) = (b, 200, "application/pdf".into()), None => r.error = "El navegador está encerrado para que ninguna web pueda llegar a tus archivos, así que él tampoco los ve. Para abrir uno, arrástralo sobre el icono del navegador.".into() },
-        "file" => if r.req.kind == Kind::Xhr || (r.req.kind != Kind::Doc && !r.req.page.starts_with("file:")) { r.error = STOPPED.into(); } else { let p = unpct(u.path.split('?').next().unwrap_or("").as_bytes()).text(); if !cfg!(windows) { read_file(&p, &mut r); } else { let p = p.trim_start_matches('/'); let b = p.as_bytes(); if b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && b"/\\".contains(&b[2]) && !p[2..].contains(':') { read_file(p, &mut r); } else { r.error = "Solo se pueden abrir archivos de un disco, como C:/carpeta/archivo.html.".into(); } } },   // una web no lee archivos locales
+        "file" => if r.req.kind == Kind::Xhr || (r.req.kind != Kind::Doc && !beside(&r.req.page, &r.url)) { r.error = STOPPED.into(); } else { let p = unpct(u.path.split('?').next().unwrap_or("").as_bytes()).text(); if !cfg!(windows) { read_file(&p, &mut r); } else { let p = p.trim_start_matches('/'); let b = p.as_bytes(); if b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && b"/\\".contains(&b[2]) && !p[2..].contains(':') { read_file(p, &mut r); } else { r.error = "Solo se pueden abrir archivos de un disco, como C:/carpeta/archivo.html.".into(); } } },   // una web no lee archivos locales
         "ws" | "wss" if r.req.kind == Kind::Xhr && r.req.method.is_empty() => socket(p, &mut r),
         EXT => match r.req.file.take() { Some(f) => read_file(&f.to_string_lossy(), &mut r), None => r.error = STOPPED.into() },
-        "http" | "https" if plat::boxed() && loopback(&u.host) => r.error = "El navegador está encerrado y no llega a los programas de este equipo. Para esta dirección, ábrelo con: Plume.exe --local dirección".into(),
+        "http" | "https" if plat::caged() && loopback(&u.host) => r.error = "El navegador está encerrado y no llega a los programas de este equipo. Para esta dirección, ábrelo con: Plume.exe --local dirección".into(),
         "http" | "https" => {
+            if r.req.kind == Kind::Font { (r.req.cors, r.req.creds) = (true, 1); }   // una fuente de otro sitio, solo si él la deja, como en los demás navegadores
             if r.req.kind == Kind::Xhr || r.req.cors { scripted(p, &mut r); } else { plain(p, &mut r); }
             if r.error.is_empty() && r.status == 200 && !r.opaque && wrong(&r) { r.error = "El tipo de archivo no es el que tocaba.".into(); r.body.clear(); }
+            if r.error.is_empty() && !r.swapped && kept_in(&r) { r.error = "El otro sitio no deja que se use desde fuera (CORP).".into(); r.body.clear(); }
             // una foto que ha acabado en otro sitio no se guarda: al volver parecería de este, y los guiones podrían leerla
             if cacheable && !r.swapped && (r.req.kind != Kind::Img || origin(&r.url) == origin(&r.req.url)) && r.status == 200 && (r.req.kind != Kind::Script || lasting(&r)) && r.error.is_empty() && r.body.len() < 2 << 20 {
                 let mut c = p.cache.lock().unwrap_or_else(|e| e.into_inner()); if c.size + r.body.len() > CACHE_MAX { *c = Cache::default(); }   // límite: se vacía entera al llenarse; LRU si se nota
@@ -415,20 +441,25 @@ impl Response {
     /// Antes de entregarla al proceso de una web: fuera las cookies y, si es de otro sitio, lo que no es lo que dice ser.
     /// Si una web pide como imagen o guion el correo de la persona, ni su proceso, aunque lo controle un atacante, llega a verlo.
     pub fn shield(&mut self) {
-        self.heads.retain(|h| h.0 != "set-cookie" && h.0 != "set-cookie2"); if !matches!(self.req.kind, Kind::Img | Kind::Script | Kind::Css) || self.req.cors || origin(&self.req.page) == origin(&self.url) || self.url.starts_with("data:") { return; } self.heads.clear();
+        self.heads.retain(|h| h.0 != "set-cookie" && h.0 != "set-cookie2"); if !matches!(self.req.kind, Kind::Img | Kind::Script | Kind::Css | Kind::Media) || self.req.cors || origin(&self.req.page) == origin(&self.url) || self.url.starts_with("data:") { return; } self.heads.clear();
         let t = self.ctype.split(';').next().unwrap_or("").trim(); let b = self.body.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&self.body).trim_ascii_start(); let html = [&b"<!doctype html"[..], b"<html", b"<?xml", b"<head", b"<body", b"<script"].iter().any(|k| istarts(b, k)) && !t.contains("svg");
         let j = t.contains("json"); let data = b.starts_with(b")]}'") || (j && self.req.kind != Kind::Script) || ((j || b.starts_with(b"{")) && crate::ext::json(b).is_some()); let other = matches!(t, "application/pdf" | "application/zip" | "text/csv");
         let plain = self.req.kind == Kind::Img && !["image/", "application/octet-stream", "binary/"].iter().any(|k| t.starts_with(k)) && !t.is_empty() && ![&b"\x89PNG"[..], b"\xFF\xD8\xFF", b"GIF8", b"BM", b"RIFF"].iter().any(|k| b.starts_with(k));   // solo la firma: leer imágenes de fuera es cosa de los procesos de las webs
-        if html || data || other || plain { self.body = vec![]; }
+        // De un vídeo o un sonido, que lo diga su tipo o su principio; el trozo de en medio de uno no se puede mirar, y ahí manda el tipo.
+        let odd = self.req.kind == Kind::Media && !["audio/", "video/", "application/octet-stream", "binary/", "application/ogg", "application/mp4"].iter().any(|k| t.starts_with(k)) && !b.get(4..8).is_some_and(|k| k == b"ftyp") && ![&b"ID3"[..], b"RIFF", b"OggS", b"fLaC", b"\x1A\x45\xDF\xA3", b"\xFF\xFB", b"\xFF\xF1"].iter().any(|k| b.starts_with(k));
+        if html || data || other || plain || odd { self.body = vec![]; }
     }
 }
 impl Net {
     pub fn new() -> Net { let (tx, rx) = channel(); let (ask, asks) = channel(); let jar = Jar::default(); Net { jar: jar.clone(), pool: Arc::new(Pool { jar, q: Mutex::default(), cv: Condvar::new(), tx: Mutex::new(tx), cache: Mutex::default(), watch: AtomicU32::new(0), asks: Mutex::new(ask), clear: Mutex::default(), strict: Mutex::default(), far: Mutex::default() }), rx, inflight: 0, asks, count: 0 } }
     /// La persona acepta ver este sitio sin cifrar mientras el navegador esté abierto. Falso: el sitio ha dicho que nunca.
     pub fn allow_clear(&self, h: &str) -> bool { let ok = !self.strict(h); if ok { self.pool.clear.lock().unwrap_or_else(|e| e.into_inner()).insert(h.into()); } ok }
-    pub fn strict(&self, h: &str) -> bool { self.pool.strict.lock().unwrap_or_else(|e| e.into_inner()).contains(h) }
+    pub fn strict(&self, h: &str) -> bool { self.pool.sworn(h) }
+    /// Los sitios que piden ir siempre cifrados, si hay alguno nuevo que guardar; y los que se guardaron otra vez.
+    pub fn vows(&self) -> Option<Vec<Vow>> { let mut v = self.pool.strict.lock().unwrap_or_else(|e| e.into_inner()); std::mem::take(&mut v.fresh).then(|| v.m.iter().map(|(h, x)| (h.clone(), x.0, x.1)).collect()) }
+    pub fn vow(&self, l: Vec<Vow>) { let mut v = self.pool.strict.lock().unwrap_or_else(|e| e.into_inner()); *v = Vows { m: l.into_iter().map(|(h, a, b)| (h, (a, b))).collect(), fresh: false }; }
     /// Desde ahora, a internet solo sale el proceso que abra `dial`.
-    pub fn far(&self, dial: Dial) { *self.pool.far.lock().unwrap_or_else(|e| e.into_inner()) = Some(Far { dial, now: Arc::default(), n: 0, met: Arc::default() }); }
+    pub fn far(&self, dial: Dial) { *self.pool.far.lock().unwrap_or_else(|e| e.into_inner()) = Some(Far { dial, now: Arc::default(), n: 0 }); }
     /// Se va a pedir algo enseguida: que el proceso de la red vaya naciendo.
     pub fn warm(&self) { if let Some(f) = self.pool.far.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { f.up(); } }
     pub fn watch(&self, w: u32) { self.pool.watch.store(w, Ordering::Relaxed); }
@@ -468,13 +499,43 @@ mod tests {
         // una web de internet no llega así a este equipo
         n.fetch(Request { url: format!("ws://127.0.0.1:{port}/sock"), page: "https://uno.example/x".into(), kind: Kind::Xhr, public: true, ..Default::default() }); let a = next(&n); assert!(a.part == 0 && a.error.starts_with("Bloqueado"));
     }
+    /// Lo que se para aunque el otro sitio lo mande, y lo que una web no puede añadir a lo que pide.
+    #[test] fn cerrojos() {
+        let (tx, born) = channel::<Ends>(); let mut n = Net::new(); n.far(Box::new(move || { let ((r1, w1), (r2, w2)) = (std::io::pipe().ok()?, std::io::pipe().ok()?); tx.send((r1, w2)).ok()?; Some((Box::new(r2), Box::new(w1))) })); let (mut ends, mut asked): (Option<Ends>, u32) = (None, 0);
+        let mut go = |n: &mut Net, kind: Kind, url: &str, heads: &[(&str, &str)], body: &[u8], more: &[(&str, &str)]| -> (Url, Vec<(String, String)>, Response) {
+            asked += 1; let url = &if kind == Kind::Img { format!("{url}?{asked}") } else { url.into() };   // que ninguna salga de las guardadas
+            n.fetch(Request { url: url.into(), page: format!("{}://uno.example/x", url.split(':').next().unwrap()), kind, heads: more.iter().map(|h| pair(h.0, h.1)).collect(), ..Default::default() }); let (r, w) = ends.get_or_insert_with(|| { let mut e = born.recv_timeout(wait()).unwrap(); e.1.write_all(&pack(0, 0, &Reply::default())).unwrap(); e });
+            let (id, _, m): Asked = unpack(r, MAX).unwrap(); let (u, _, sent, ..) = m.0.unwrap(); w.write_all(&pack(id, 0, &(200u16, heads.iter().map(|h| pair(h.0, h.1)).collect::<Vec<_>>(), body.to_vec(), String::new(), 0u8))).unwrap(); (u, sent, n.rx.recv_timeout(wait()).unwrap())
+        };
+        let has = |l: &[(String, String)], k: &str| l.iter().any(|h| h.0.eq_ignore_ascii_case(k)); let any = "Access-Control-Allow-Origin"; let kind = "Content-Type";
+        // a una foto o un vídeo solo se le puede pedir un trozo
+        let (_, s, _) = go(&mut n, Kind::Media, "https://dos.example/v", &[], b"", &[("Range", "bytes=0-9"), ("Cookie", "robada=1"), ("Host", "tres.example"), ("X-Api", "1")]); assert!(has(&s, "range") && !has(&s, "cookie") && !has(&s, "host") && !has(&s, "x-api"), "{s:?}"); let (_, s, _) = go(&mut n, Kind::Img, "https://dos.example/v", &[], b"", &[("Range", "bytes=0-9\r\nCookie: x")]); assert!(!has(&s, "range"));
+        // una fuente de otro sitio, solo con su permiso
+        let (_, s, r) = go(&mut n, Kind::Font, "https://dos.example/f", &[], b"letra", &[]); assert!(has(&s, "origin") && r.body.is_empty() && !r.error.is_empty()); let (_, _, r) = go(&mut n, Kind::Font, "https://dos.example/f", &[(any, "*")], b"letra", &[]); assert_eq!((&r.body[..], &r.error[..]), (&b"letra"[..], "")); let (_, _, r) = go(&mut n, Kind::Font, "https://uno.example/f", &[], b"letra", &[]); assert_eq!(r.body, b"letra");
+        // lo que su sitio dice que no se use desde fuera
+        for (u, v, ok) in [("https://dos.example/i", "same-origin", false), ("https://dos.example/i", "same-site", false), ("https://a.uno.example/i", "same-site", true), ("https://a.uno.example/i", "same-origin", false), ("https://uno.example/i", "same-origin", true), ("https://dos.example/i", "cross-origin", true)] { let (_, _, r) = go(&mut n, Kind::Img, u, &[("Cross-Origin-Resource-Policy", v)], b"foto", &[]); assert_eq!(r.body == b"foto", ok, "{u} {v}"); }
+        // como vídeo o sonido, solo lo que lo es
+        for (t, b, ok) in [("text/html", &b"<!doctype html>correo"[..], false), ("text/plain", b"secreto", false), ("application/json", b"{\"a\":1}", false), ("video/mp4", b"xx", true), ("application/octet-stream", b"xx", true), ("", b"\0\0\0\x18ftypmp42", true), ("text/plain", b"ID3\x04", true)] { let (_, _, mut r) = go(&mut n, Kind::Media, "https://dos.example/v", &[(kind, t)], b, &[]); r.shield(); assert_eq!(!r.body.is_empty(), ok, "{t}"); }
+        // un sitio que pide ir siempre cifrado, él y los que cuelgan de él, hasta que diga lo contrario
+        let sts = "Strict-Transport-Security"; let at = |r: (Url, Vec<(String, String)>, Response)| r.0.scheme; assert_eq!(at(go(&mut n, Kind::Img, "http://seg.example/", &[(sts, "max-age=99")], b"", &[])), "http"); assert_eq!(at(go(&mut n, Kind::Img, "http://seg.example/", &[], b"", &[])), "http", "sin cifrar no vale"); go(&mut n, Kind::Img, "https://seg.example/", &[(sts, "Max-Age=\"99\" ; IncludeSubDomains")], b"", &[]); go(&mut n, Kind::Img, "https://solo.example/", &[(sts, "max-age=99")], b"", &[]);
+        for (u, s) in [("http://seg.example/a", "https"), ("http://b.a.seg.example/a", "https"), ("http://xseg.example/a", "http"), ("http://solo.example/a", "https"), ("http://a.solo.example/a", "http")] { assert_eq!(at(go(&mut n, Kind::Img, u, &[], b"", &[])), s, "{u}"); } let mut l = n.vows().unwrap(); l.sort(); assert_eq!(l.iter().map(|v| (&v.0[..], v.2)).collect::<Vec<_>>(), [("seg.example", true), ("solo.example", false)]); assert!(n.vows().is_none());
+        go(&mut n, Kind::Img, "https://seg.example/", &[(sts, "max-age=0")], b"", &[]); assert!(!n.strict("a.seg.example") && n.vows().is_some()); n.vow(vec![("de.antes.example".into(), u64::MAX, false), ("caducado.example".into(), 5, true)]); assert!(n.strict("de.antes.example") && !n.strict("caducado.example") && !n.strict("solo.example"));
+        // una página del disco, solo lo que tiene al lado
+        let p = "file:///C:/Users/yo/Descargas/pag%20a.html?x#y"; for (u, ok) in [("file:///C:/Users/yo/Descargas/a.png", true), ("file:///c:/users/YO/descargas/pag_files/b.js?1", cfg!(windows)), ("file:///C:/Users/yo/clave.txt", false), ("file:///C:/Users/yo/Descargas/../clave.txt", false), ("file:///C:/Users/yo/Descargas/%2e%2e/clave.txt", false), ("file:///C:/Users/yo/Descargas/..%5Cclave.txt", false), ("file:///C:/Users/yo/Descargas2/a.png", false), ("https://uno.example/", false)] { assert_eq!(beside(p, u), ok, "{u}"); } assert!(!beside("https://uno.example/", "file:///C:/a"));
+        assert_eq!((brief("uno.example"), brief("www.banco.com.entrar.cuenta.segura.1234567890.malo.example")), ("uno.example".into(), "…r.cuenta.segura.1234567890.malo.example".to_string()).clone()); let long = format!("a.{}.example", "x".repeat(60)); assert_eq!(brief(&long), format!("…{}.example", "x".repeat(60)));
+    }
+    /// Un nombre de internet que lleva a la red de casa: se deja antes de mandar nada, así que ese programa ni se entera.
+    #[cfg(windows)] #[test] fn no_llega_ni_un_byte() {
+        let (port, seen) = crate::tests::server(|_| crate::tests::answer("", "dentro")); let go = |public: bool, u: &str| { let u = parse(u.as_bytes()).unwrap(); let mut r = Response::default(); plat::http(&Ask { u: &u, method: "POST", heads: &[], body: b"orden", public, flow: 0, sink: None, talk: None, cord: None }, &mut r); (r.status, r.near) };
+        assert_eq!(go(true, &format!("http://127.0.0.1:{port}/a")), (0, true)); assert_eq!(go(true, &format!("http://localhost:{port}/b")), (0, true)); std::thread::sleep(Duration::from_millis(100)); assert!(seen.lock().unwrap().is_empty()); assert_eq!(go(false, &format!("http://127.0.0.1:{port}/c")), (200, true)); assert_eq!(*seen.lock().unwrap(), ["POST /c"]);
+    }
     /// El proceso de la red en manos de un atacante: habla la prueba.
     #[test] fn red_en_malas_manos() {
         let (tx, born) = channel::<Ends>(); let mut n = Net::new(); n.far(Box::new(move || { let ((r1, w1), (r2, w2)) = (std::io::pipe().ok()?, std::io::pipe().ok()?); tx.send((r1, w2)).ok()?; Some((Box::new(r2), Box::new(w1))) }));
         let ask = |n: &mut Net, u: &str, alive: Option<Arc<AtomicBool>>| n.fetch(Request { url: format!("https://banco.example/{u}"), page: "https://banco.example/privado?saldo".into(), tab: 77, kind: Kind::Xhr, creds: 2, alive, ..Default::default() }); let hello = |w: &mut PipeWriter| w.write_all(&pack(0, 0, &Reply::default())).unwrap();
         n.jar.lock().unwrap().set(&parse(b"https://banco.example/").unwrap(), "sesion=1", true); n.jar.lock().unwrap().set(&parse(b"https://otra.example/").unwrap(), "secreta=1", true); let next = |r: &mut PipeReader| -> Asked { unpack(r, MAX).unwrap() };
         // solo sabe lo de esa petición: ni qué página o pestaña la pide, ni cookies de otros sitios
-        ask(&mut n, "a", None); let (mut r, mut w) = born.recv_timeout(wait()).unwrap(); hello(&mut w); let (id, _, m) = next(&mut r); let (u, method, heads, _) = m.0.unwrap(); let all = format!("{u:?} {method} {heads:?}"); assert!(u.path == "/a" && all.contains("sesion=1") && !all.contains("secreta") && !all.contains("saldo"), "{all}");
+        ask(&mut n, "a", None); let (mut r, mut w) = born.recv_timeout(wait()).unwrap(); hello(&mut w); let (id, _, m) = next(&mut r); let (u, method, heads, ..) = m.0.unwrap(); let all = format!("{u:?} {method} {heads:?}"); assert!(u.path == "/a" && all.contains("sesion=1") && !all.contains("secreta") && !all.contains("saldo"), "{all}");
         // contestar a lo que nadie ha pedido, o dos veces, no llega a ninguna parte
         for k in [id + 1, id + 7, u32::MAX, 0] { say(&mut w, k, "falsa"); } say(&mut w, id, "buena"); say(&mut w, id, "otra"); let a = n.rx.recv_timeout(wait()).unwrap(); assert_eq!((&a.body[..], a.status, &a.ctype[..], a.req.tab, a.head("set-cookie")), (&b"buena"[..], 200, HEAD, 77, "")); assert!(n.jar.lock().unwrap().sent(&parse(b"https://banco.example/").unwrap(), 0).contains("k=v"));
         // lo que ya no hace falta se le dice, y no deja a nadie esperando

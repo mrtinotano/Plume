@@ -17,11 +17,11 @@ impl App {
     }
     /// Una página pide permiso (0), avisa (1) o quita lo que avisó (2). `ok`: es la que se ve y la persona acaba de tocar algo.
     pub(super) fn bell(&mut self, to: (u32, u32), site: &str, (what, n, title, text, tag): (u8, u32, String, String, String), ok: bool) {
-        let may = self.bell_may(site); let host = net::host(site); let find = |s: &App, f: &dyn Fn(&Bell) -> bool| s.hub.cards.iter().position(|c| c.bell.as_ref().is_some_and(f));
+        let may = self.bell_may(site); let host = net::brief(&net::host(site)); let find = |s: &App, f: &dyn Fn(&Bell) -> bool| s.hub.cards.iter().position(|c| c.bell.as_ref().is_some_and(f));
         let c = match what {
             0 => { if may != "default" || !ok { return self.bell_tell(to, n, may); } while let Some(k) = find(self, &|b| b.ask && b.site == site) { self.card_end(k, false); } Card { title: loc("¿Dejar que esta web te avise?").into(), text: loc(&format!("{host} quiere mandarte avisos, por ejemplo cuando te llegue un mensaje. Solo salen mientras la tengas abierta en una pestaña.")).into(), buttons: vec![loc("Permitir").into(), loc("No permitir").into()], stay: true, ..Default::default() } }
             1 if may != "granted" => return self.bell_tell(to, n, "error"),
-            1 => { while let Some(k) = find(self, &|b| !b.ask && b.site == site && !tag.is_empty() && b.tag == tag) { self.card_end(k, false); } while self.hub.cards.iter().filter(|c| c.bell.as_ref().is_some_and(|b| !b.ask && b.site == site)).count() >= FEW { let k = find(self, &|b| !b.ask && b.site == site).unwrap(); self.card_end(k, false); } Card { title: cap(title, 200), text: format!("{}\n{host}", cap(text, 500)), ..Default::default() } }
+            1 => { while let Some(k) = find(self, &|b| !b.ask && b.site == site && !tag.is_empty() && b.tag == tag) { self.card_end(k, false); } while self.hub.cards.iter().filter(|c| c.bell.as_ref().is_some_and(|b| !b.ask && b.site == site)).count() >= FEW { let k = find(self, &|b| !b.ask && b.site == site).unwrap(); self.card_end(k, false); } Card { title: cap(title, 200), text: format!("{host}\n{}", cap(text, 500)), ..Default::default() } }
             _ => { if let Some(k) = find(self, &|b| !b.ask && b.to == to && b.n == n) { self.card_end(k, false); } return; }
         };
         self.new_card(Card { bell: Some(Bell { to, site: site.into(), n, tag: cap(tag, 200), ask: what == 0 }), ..c });

@@ -129,9 +129,10 @@ impl Adblock {
     // ---------- desactivarlo en una web ----------
     pub fn is_off(&self, host: &str) -> bool { let s = site(host); self.off.iter().any(|x| x == s) }
     pub fn sites_off(&self) -> &[String] { &self.off }
-    pub fn toggle(&mut self, host: &str) {
+    /// `keep`: que siga así la próxima vez. En una ventana privada no: quedaría escrito qué web era.
+    pub fn toggle(&mut self, host: &str, keep: bool) {
         let s = site(host).to_string(); if let Some(i) = self.off.iter().position(|x| *x == s) { self.off.remove(i); } else { self.off.push(s); }
-        if let Some(d) = self.off_path.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(&self.off_path, self.off.join("\n"));
+        if !keep { return; } if let Some(d) = self.off_path.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(&self.off_path, self.off.join("\n"));
     }
 
     // ---------- consultas ----------

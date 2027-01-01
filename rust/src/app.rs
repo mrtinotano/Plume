@@ -201,10 +201,19 @@ impl App {
     }
 
     // ---------- carga ----------
+    /// Los caracteres que no se ven, o que dan la vuelta al texto, salen con su número.
+    fn addr_all(&self) -> String {
+        let u: String = self.tabs.get(self.cur).map_or("", |t| t.shown()).chars().map(|c| if c.is_control() || matches!(c as u32, 0xAD | 0x61C | 0x180E | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFE00..=0xFE0F | 0xFEFF | 0xE0000..=0xE0FFF) { format!("%{:X}", c as u32) } else { c.to_string() }).collect(); if u == HOME { String::new() } else { u }
+    }
+    /// Esa dirección como cabe en su casilla: si el nombre del sitio es más largo que ella, lo que se ve es su final, que es el que dice de quién es.
+    pub fn addr_fit(&self, u: &str) -> String {
+        let ([_, _, w, _], f) = self.addr_box(); let Some(k) = u.find("://").map(|k| k + 3) else { return u.into() }; let e = u[k..].find(['/', '?', '#']).map_or(u.len(), |e| k + e); if f.width(&u[..e]) <= w as f32 { return u.into(); }
+        let mut h = &u[k..e]; loop { let mut c = h.chars(); let s = format!("{}…{h}", &u[..k]); if c.next().is_none() || f.width(&s) <= w as f32 { return s + &u[e..]; } h = c.as_str(); }
+    }
+    /// Lo que tiene que poner la casilla al coger el teclado (`on`), entera, o al dejarlo. Nada: lo que hay lo ha escrito la persona, y se queda.
+    pub fn addr_turn(&self, now: &str, on: bool) -> Option<String> { let u = self.addr_all(); let s = self.addr_fit(&u); let (from, to) = if on { (&s, &u) } else { (&u, &s) }; (s != u && now == from).then(|| to.clone()) }
     pub fn show_url(&mut self) {
-        // Los caracteres que no se ven, o que dan la vuelta al texto, salen con su número.
-        let u: String = self.t().shown().chars().map(|c| if c.is_control() || matches!(c as u32, 0xAD | 0x61C | 0x180E | 0x200B..=0x200F | 0x2028..=0x202E | 0x2060..=0x206F | 0xFE00..=0xFE0F | 0xFEFF | 0xE0000..=0xE0FFF) { format!("%{:X}", c as u32) } else { c.to_string() }).collect();
-        let bare = self.t().shown().starts_with("http:") && !net::near_host(&net::host(&u)); if bare != self.bare { self.bare = bare; self.cmd(Cmd::Bar); self.cmd(Cmd::Chrome); } self.cmd(Cmd::Addr(if u == HOME { String::new() } else { u }));
+        let u = self.addr_all(); let bare = self.t().shown().starts_with("http:") && !net::near_host(&net::host(&u)); if bare != self.bare { self.bare = bare; self.cmd(Cmd::Bar); self.cmd(Cmd::Chrome); } self.cmd(Cmd::Addr(u));
     }
     fn show_title(&mut self) { let private = self.bar.private; let s = format!("{} - Plume{}", self.t().name(), if private { format!(" ({})", loc("ventana privada")) } else { String::new() }); self.cmd(Cmd::Title(s)); self.cmd(Cmd::Chrome); }
     fn sync_scroll(&mut self) {
@@ -256,7 +265,7 @@ impl App {
     }
     /// `bad`: es un aviso del navegador y no la página pedida.
     fn load(&mut self, i: usize, url: String, mut body: Vec<u8>, ctype: &str, csp: String, bad: bool) {
-        let (mut pack, exts) = self.extras(&url, bad); if self.split.on() && (web(&url) || crate::save::pdf(ctype)) && !bad { match self.house(&url) { Some(id) => { let public = !self.tabs[i].near; return self.send_off(i, id, Trip { url, body, ctype: ctype.into(), csp, public, posted: false, hist: 0, sy: 0., pack, kin: None }, exts); } None if self.split.on() => { body = error_page(&url, "No se ha podido crear el proceso en el que tenía que abrirse. Prueba a cerrar otras pestañas."); pack.main.clear(); return self.build(i, url, body, "text/html; charset=utf-8", String::new(), true, pack, vec![]); } None => {} } }
+        let (mut pack, exts) = self.extras(&url, bad); if self.split.on() && (web(&url) || url.starts_with("file:") || url.starts_with("data:") || crate::save::pdf(ctype)) && !bad { match self.house(&url) { Some(id) => { let public = !self.tabs[i].near && (web(&url) || crate::plat::caged()); return self.send_off(i, id, Trip { url, body, ctype: ctype.into(), csp, public, posted: false, hist: 0, sy: 0., pack, kin: None }, exts); } None => { body = error_page(&url, "No se ha podido crear el proceso en el que tenía que abrirse. Prueba a cerrar otras pestañas."); pack.main.clear(); return self.build(i, url, body, "text/html; charset=utf-8", String::new(), true, pack, vec![]); } } }
         self.build(i, url, body, ctype, csp, bad, pack, exts);
     }
     /// Construye la página en este mismo proceso.
@@ -290,7 +299,7 @@ impl App {
         let (tab, g) = (t.id, r.req.page_gen); if let Some(to) = self.away_at(i, g) { r.shield(); self.split.send(to, tab, g, In::Got(Box::new(r))); return; } let Some(t) = self.at(i) else { return };
         let next = t.next.is_some() && r.req.page_gen == t.next_gen; if !next && r.req.page_gen != t.page_gen { return; }
         if matches!(r.req.kind, Kind::Script | Kind::Xhr) { if r.error == net::STOPPED && link().is_some() { let p = if next { &mut t.next } else { &mut t.page }; if let Some(p) = p { p.blocked += 1; } } let id = r.req.idx as u32; Page::vm(if next { &mut t.next } else { &mut t.page }, r.req.who, |v| v.native_top(|v| web::arrived(v, id, r))); self.gets(i, next); return; } let Some(p) = (if next { &mut t.next } else { &mut t.page }) else { return };
-        if r.req.kind == Kind::Media { let span = r.head("content-range").to_string(); let clean = r.req.cors || crate::page::mine(&p.url, &r.url); if let Some(m) = p.im.av.values_mut().find(|m| m.no as usize == r.req.idx) { m.clear(clean); m.got(r.status, &span, r.body); } return; }
+        if r.req.kind == Kind::Media { let span = r.head("content-range").to_string(); let clean = r.req.cors || crate::page::mine(&p.url, &r.url); if let Some(m) = p.im.av.values_mut().find(|m| m.no as usize == r.req.idx) { if !clean { m.clear(false); } m.got(r.status, &span, r.body); } return; }
         if r.req.kind == Kind::Css {
             let mut done = None; t.css -= 1; if let Some(k) = p.sheets.iter().position(|s| s.asked && !s.ready && s.url == r.req.url) { p.sheets[k].ready = true; let n = p.sheets[k].node; let d = &p.dom; let main = is!(d.n[n].tag, "link") && upgrade(&p.url, net::resolve(&p.base, d.attr(n, a!("href")))) == r.req.url; let ok = r.status == 200 && !r.ctype.contains("html") && (!main || crate::csp::intact(&d.attr(n, a!("integrity")).text(), &r.body)); p.sheets[k].bad = !ok; if p.sheets.iter().rposition(|s| s.node == n) == Some(k) { done = Some((n, ok)); } if ok { p.sheets[k].text = to_utf8(std::mem::take(&mut r.body), &r.ctype, false); p.imports(k); } } p.style_dirty = true;
             self.want_css(i, next); if next { if self.tabs[i].css <= 0 { self.commit(i); } } else { if let Some((n, ok)) = done { self.js_all(i, |v| web::sheet_done(v, n, ok)); } if front { self.cmd(Cmd::View); } }
@@ -466,12 +475,13 @@ impl App {
         self.cancel(i); let t = &mut self.tabs[i]; if push { t.record(Entry { url: url.clone(), ..Default::default() }); } t.url = url.clone(); t.gen_ += 1; t.next = None; t.due = None; t.nap = false; t.led = !page.is_empty() && web(&page); t.want = page.is_empty() || lately; t.near = false; t.posted = !post.is_empty(); let id = t.id; self.hub.looks.leave(id); let t = &mut self.tabs[i];
         if about {
             if let Some((page, arg)) = url.clone().split_once('?') {
-                match page { "about:extensiones" => { self.guard.exts.toggle(arg); self.ext_sync(); } "about:bloqueador" => if arg == "actualizar" { self.update_lists(); } else if let Some(s) = arg.strip_prefix("sitio=") { if self.guard.adb.is_off(s) { self.guard.adb.toggle(s); } }, "about:datos" if arg == "borrar" => self.forget(), "about:descargas" => self.saves_go(arg), "about:historial" => self.past_go(arg), "about:favoritos" => self.stars_go(arg), "about:claves" => self.keys_go(arg), "about:ajustes" => self.prefs_go(arg), HOME => if let Some((_, q)) = bring::args(arg).into_iter().find(|a| a.0 == "q" && !a.1.trim().is_empty()) { let u = self.prefs.search(q.trim()); return self.navigate(i, &u, vec![], false); }, _ => {} }
+                match page { "about:extensiones" => { self.guard.exts.toggle(arg); self.ext_sync(); } "about:bloqueador" => if arg == "actualizar" { self.update_lists(); } else if let Some(s) = arg.strip_prefix("sitio=") { if self.guard.adb.is_off(s) { self.guard.adb.toggle(s, !self.bar.private); } }, "about:datos" if arg == "borrar" => self.forget(), "about:descargas" => self.saves_go(arg), "about:historial" => self.past_go(arg), "about:favoritos" => self.stars_go(arg), "about:claves" => self.keys_go(arg), "about:ajustes" => self.prefs_go(arg), HOME => if let Some((_, q)) = bring::args(arg).into_iter().find(|a| a.0 == "q" && !a.1.trim().is_empty()) { let u = self.prefs.search(q.trim()); return self.navigate(i, &u, vec![], false); }, _ => {} }
                 url = page.into(); let t = &mut self.tabs[i]; t.url = url.clone(); if let Some(h) = t.hist.get_mut(t.pos) { h.url = url.clone(); }
             }
             let b = self.internal(&url); self.load(i, url, b, "text/html; charset=utf-8", String::new(), false); return;
         }
-        t.loading = true; self.net.fetch(Request { file: self.guard.exts.lend(&url, &url), page, public, url, post, tab: t.id, page_gen: t.gen_, ..Default::default() }); if front { self.show_url(); } self.cmd(Cmd::Chrome); let u = self.tabs[i].url.clone(); self.warm_for(&u);
+        // Una web no lleva a la persona a su red de casa si ella no ha pulsado nada, y nunca con datos.
+        let public = public && (!lately || !post.is_empty()); t.loading = true; self.net.fetch(Request { file: self.guard.exts.lend(&url, &url), page, public, url, post, tab: t.id, page_gen: t.gen_, ..Default::default() }); if front { self.show_url(); } self.cmd(Cmd::Chrome); let u = self.tabs[i].url.clone(); self.warm_for(&u);
     }
     /// Salto dentro de la misma página (solo cambia lo de detrás de la almohadilla). Falso: hay que cargarla.
     fn hop(&mut self, i: usize, url: &str, push: bool) -> bool {
@@ -485,6 +495,7 @@ impl App {
     pub fn go(&mut self, s: &str) {
         self.acts += 1; let s = s.trim(); self.tips_shut(); if s.is_empty() { return; } self.close_pop(); let local = s.starts_with("localhost") || s.starts_with("127.0.0.1"); let b = s.as_bytes();
         let url = if b.len() > 2 && b[1] == b':' && b[0].is_ascii_alphabetic() { format!("file:///{}", s.replace('%', "%25").replace('#', "%23").replace('?', "%3F")) } else if s.starts_with('/') { format!("file://{s}") } else if net::parse(b).is_some_and(|u| u.web() || matches!(&u.scheme[..], "file" | "about" | net::EXT)) { s.into() } else if !s.contains(' ') && (s.contains('.') || local) { format!("{}://{s}", if local { "http" } else { "https" }) } else { self.prefs.search(s) };
+        let url = if cfg!(windows) && url.starts_with("file:") { url.replace('\\', "/") } else { url };   // si no, lo que cuelga de la página se busca en la raíz del disco
         self.navigate(self.cur, &url, vec![], true); self.cmd(Cmd::FocusView);
     }
     pub fn reload(&mut self) { let u = self.t().url.clone(); self.navigate(self.cur, &u, vec![], false); }
@@ -761,7 +772,7 @@ impl App {
         let k = self.tabs[i].pos; self.halt(i); let n = self.tabs.len(); let t = &mut self.tabs[i]; if t.here().is_some() { if k > t.pos && k + 1 == t.hist.len() { t.hist.pop(); } } else if n > 1 { self.close(i); } else { self.navigate(i, HOME, vec![], false); }
     }
     /// Activa o desactiva el bloqueador en la web que se está viendo.
-    pub fn shield(&mut self) { let h = net::host(&self.t().url); if h.is_empty() { self.open_own("about:bloqueador"); return; } self.guard.ready(); self.guard.adb.toggle(&h); self.reload(); }
+    pub fn shield(&mut self) { let h = net::host(&self.t().url); if h.is_empty() { self.open_own("about:bloqueador"); return; } self.guard.ready(); self.guard.adb.toggle(&h, !self.bar.private); self.reload(); }
     pub fn paint_chrome(&mut self) -> Option<&Canvas> {
         let (w, ch, h, tw) = (self.win_w.max(1), self.chrome_h(), self.tab_h(), self.tab_w()); if self.chrome.as_ref().is_none_or(|c| c.w != w || c.h != ch) { self.chrome = None; self.chrome = Canvas::new(w, ch); } let mut c = self.chrome.take()?; let p = |v: f32| self.p(v) as f32; let (wf, bf) = (w as f32, self.bar_w() as f32);
         let (ui, ic) = (font_family(b"system-ui"), font_family(plat::ICONS)); let (f, fi) = (font_at(ui, self.p(12.), 400, false), font_at(ic, self.p(14.), 400, false)); let hf = h as f32; c.no_clip(); c.fill(0., 0., wf, hf, C_BG); c.fill(0., hf, wf, ch as f32, C_TAB);

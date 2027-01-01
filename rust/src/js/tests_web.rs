@@ -10,7 +10,7 @@ use crate::util::{Id, NONE};
 use std::time::{Duration, Instant};
 
 pub type Slot = Option<Box<Page>>;
-fn load(html: &str) -> Slot { let mut p = Some(Box::new(Page::new("https://prueba.test/dir/pag.html?a=1#x", html.as_bytes().to_vec(), Env { s: 1., vw: 800., vh: 600., rem: 0., paper: false, cq: [0.; 2] }))); Page::boot(&mut p, vec![]); Page::js(&mut p, |v| v.d.live = true); p }
+pub fn load(html: &str) -> Slot { let mut p = Some(Box::new(Page::new("https://prueba.test/dir/pag.html?a=1#x", html.as_bytes().to_vec(), Env { s: 1., vw: 800., vh: 600., rem: 0., paper: false, cq: [0.; 2] }))); Page::boot(&mut p, vec![]); Page::js(&mut p, |v| v.d.live = true); p }
 /// Hace andar la página hasta que no le quede nada que hacer (o pase el tiempo). Devuelve lo que ha pedido, resumido.
 fn drive(p: &mut Slot, net: &[(&str, &str)], ms: u64) -> String {
     let (t0, mut asked) = (Instant::now(), vec![]);
@@ -171,7 +171,7 @@ fn estilos_por_partes() {
     }
     assert!(parts > 3000, "solo {parts} por partes");
 }
-fn pev(p: &mut Slot, s: &str) -> String { Page::js(p, |v: &mut Vm| ev(v, s)).unwrap_or_else(|| "sin motor".into()) }
+pub fn pev(p: &mut Slot, s: &str) -> String { Page::js(p, |v: &mut Vm| ev(v, s)).unwrap_or_else(|| "sin motor".into()) }
 fn log(p: &mut Slot) -> String { if let Some(l) = Page::js(p, |v| std::mem::take(&mut v.log)) { return l.join("|"); } p.as_mut().map_or(String::new(), |p| std::mem::take(&mut p.log).join("|")) }
 /// Página ya cargada y una lista de `expresión ==> resultado`; `espera`: deja acabar lo que esté a medias.
 /// Lo que dice una página al preguntarle varias cosas, y lo que haya dejado en la consola.

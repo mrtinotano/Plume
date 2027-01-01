@@ -17,7 +17,7 @@ impl App {
     pub(super) fn talk_new(&mut self, id: u32, at: (u32, u32), site: &str, (kind, text, word): (u8, String, String)) {
         let seen = match self.talks.n.iter_mut().find(|n| n.0 == at) { Some(n) => { n.1 = n.1.saturating_add(1); n.1 } None => { self.talks.n.push((at, 1)); 1 } };
         if seen == MUTE || kind > 2 || !self.talk_on(id, at) || self.talks.l.iter().any(|d| d.proc_ == id) { return self.split.send(id, 0, 0, In::Is(None)); }
-        self.talks.l.push(Dlg { proc_: id, at, kind, who: match net::host(site) { h if h.is_empty() => loc("Esta página dice").into(), h => loc(&format!("{h} dice")).into() }, text: cap(text, 4000), word: cap(word, 2000), typing: None, more: seen > 1, born: Instant::now() }); if self.talk_at().is_some() { self.end_edit(); self.find_rest(); self.cmd(Cmd::FocusView); } self.cmd(Cmd::View); self.cmd(Cmd::Flash);
+        self.talks.l.push(Dlg { proc_: id, at, kind, who: match net::host(site) { h if h.is_empty() => loc("Esta página dice").into(), h => loc(&format!("{} dice", net::brief(&h))).into() }, text: cap(text, 4000), word: cap(word, 2000), typing: None, more: seen > 1, born: Instant::now() }); if self.talk_at().is_some() { self.end_edit(); self.find_rest(); self.cmd(Cmd::FocusView); } self.cmd(Cmd::View); self.cmd(Cmd::Flash);
     }
     /// El de la pestaña que se está viendo.
     fn talk_at(&self) -> Option<usize> { let t = self.tabs.get(self.cur)?.id; self.talks.l.iter().position(|d| d.at.0 == t) }

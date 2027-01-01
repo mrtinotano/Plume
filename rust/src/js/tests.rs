@@ -313,6 +313,23 @@ D' ==> ABCD
     /[\p{Bidi_Control}\u0590-\u08ff\u{10800}-\u{10fff}]/u.test('a\u202e') + '' + /\p{Bidi_C}/u.test('a') ==> truefalse
     /^\p{Script=Greek}+$/u.test('αβγ') + '' + /\p{Script=Mandaic}/u.test('a') ==> truefalse
 "#); }
+/// Lo que se está tocando cambia de tamaño mientras se leen los argumentos: ningún método se sale de la lista. Todos los que hay, con cada argumento con trampa.
+#[test] fn cambiar_a_mitad() {
+    all(r#"
+    var a = [1,2,3,4,5]; a.fill(9, 0, { valueOf() { a.length = 2; return 5 } }); a.length + '|' + a.join() ==> 5|9,9,9,9,9
+    var a = [1,2,3,4,5]; var r = a.splice(1, { valueOf() { a.length = 0; return 3 } }, 'x'); a.length + '|' + r.length + '|' + a[1] ==> 3|3|x
+    var a = [1,2,3,4,5]; a.toSpliced(1, { valueOf() { a.length = 1; return 2 } }, 'x').join('-') ==> 1-x--
+    var a = [1,2,3]; a.splice({ valueOf() { for (let i = 0; i < 9; i++) a.push(i); return 1 } }, 1); a.length ==> 2
+"#);
+    let make = ["[1,2,3,4,5,6,7,8]", "[1,,3,,5]", "Object.assign([1,2,3,4], { x: 1 })", "new Uint8Array([1,2,3,4,5,6,7,8])", "new Float64Array(8)", "new BigInt64Array(8)", "new ArrayBuffer(8)", "new DataView(new ArrayBuffer(16), 3)", "'abcdefgh'", "/b/g", "new Map([[1,2],[3,4]])", "new Set([1,2,3,4])", "new Date(0)", "5.5", "5n", "function () {}", "({ length: 5, 0: 1, 3: 2 })", "new Proxy([1,2,3], {})"];
+    let src = r#"(() => { const o0 = MAKE, P = Object.getPrototypeOf(o0), L = [Array.prototype, P, Object.getPrototypeOf(P) || P], S = [Array, Object, Reflect, JSON, Math, String, Number, Date, Uint8Array, ArrayBuffer];
+      const C = [o => { o.length = 0 }, o => { o.length = 2 }, o => { if (o.length < 500) for (let i = 0; i < 40; i++) o.push(i) }, o => { o.length = 3000 }, o => { o.clear() }, o => { delete o[0]; delete o[3] }, o => { Object.freeze(o) }, o => { o.lastIndex = 1e9 }]; let n = 0;
+      const go = (f, change) => { for (const base of [-1, 0, 2, 1e9]) for (const spot of [0, 1, 2]) { const o = MAKE; const bad = Object.assign(() => { try { change(o) } catch {} return base }, { valueOf() { try { change(o) } catch {} return base }, toString() { try { change(o) } catch {} return 'b' } }); const a = [1, 1, 1]; a[spot] = bad; n++; try { f.apply(o, a) } catch {} } };
+      for (const p of L) for (const k of Reflect.ownKeys(p)) { const d = Object.getOwnPropertyDescriptor(p, k); if (k === 'constructor' || typeof d.value != 'function') continue; go(d.value, C[WHICH]) }
+      for (const s of S) for (const k of Reflect.ownKeys(s)) { const d = Object.getOwnPropertyDescriptor(s, k); if (k === 'prototype' || typeof d.value != 'function') continue; { const c = C[WHICH], o = MAKE; const b = { valueOf() { try { c(o) } catch {} return 2 }, toString() { try { c(o) } catch {} return '1' }, length: 3 }; n++; for (const a of [[o, b, b], [b, o, b], [o, () => { try { c(o) } catch {} return 1 }]]) try { d.value.apply(s, a) } catch {} } }
+      return n > 200 })()"#;
+    std::thread::scope(|s| for part in make.chunks(6) { std::thread::Builder::new().stack_size(32 << 20).spawn_scoped(s, move || for m in part { for w in 0..8 { let mut v = vm(); let r = ev(&mut v, &src.replace("MAKE", m).replace("WHICH", &w.to_string())); assert!(r == "true", "{m} {w}: {r}"); } }).unwrap(); });
+}
 #[test] fn hostiles() {
     let mut v = vm(); v.stop_at = std::time::Instant::now(); let f = v.compile_script(b"while (true) {}".to_vec(), "x", 1, false).unwrap(); v.stop_at = std::time::Instant::now() + Duration::from_millis(100); assert_eq!(v.call(f, V::Undef, &[]), Err(V::Empty)); assert!(v.fatal.contains("tardado"));
     for s in ["var a = []; while (true) a.push({ x: [1, 2, 3] })", "var s = 'x'; while (true) s += s", "var m = new Map; for (let i = 0;; i++) m.set(i, 'k' + i)", "var a = []; while (true) a.push(new Uint8Array(1e6))", "var f = () => {}; while (true) { const g = f; f = () => g }"] { let mut v = vm(); v.h.max = 32 << 20; let r = ev(&mut v, s); assert!(r.contains("memoria") || r.contains("Range"), "{s}: {r}"); }

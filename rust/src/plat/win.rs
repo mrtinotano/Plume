@@ -72,7 +72,7 @@ type Proc = unsafe extern "system" fn(H, u32, usize, isize) -> isize;
 #[link(name = "dwmapi")] unsafe extern "system" { fn DwmSetWindowAttribute(h: H, a: u32, v: *const u32, n: u32) -> i32; }
 #[link(name = "winhttp")] unsafe extern "system" {
     fn WinHttpOpen(ua: *const u16, acc: u32, p: H, b: H, fl: u32) -> H; fn WinHttpCloseHandle(h: H) -> i32; fn WinHttpSetOption(h: H, o: u32, v: *const u32, n: u32) -> i32; fn WinHttpSetTimeouts(h: H, a: i32, b: i32, c: i32, d: i32) -> i32; fn WinHttpConnect(s: H, host: *const u16, port: u16, r: u32) -> H;
-    fn WinHttpOpenRequest(c: H, verb: *const u16, path: *const u16, ver: H, refr: H, acc: H, fl: u32) -> H; fn WinHttpAddRequestHeaders(r: H, h: *const u16, n: u32, fl: u32) -> i32; fn WinHttpSendRequest(r: H, h: H, hn: u32, b: *const u8, n: u32, t: u32, ctx: usize) -> i32; fn WinHttpReceiveResponse(r: H, x: H) -> i32;
+    fn WinHttpOpenRequest(c: H, verb: *const u16, path: *const u16, ver: H, refr: H, acc: H, fl: u32) -> H; fn WinHttpAddRequestHeaders(r: H, h: *const u16, n: u32, fl: u32) -> i32; fn WinHttpSendRequest(r: H, h: H, hn: u32, b: *const u8, n: u32, t: u32, ctx: usize) -> i32; fn WinHttpReceiveResponse(r: H, x: H) -> i32; fn WinHttpSetStatusCallback(r: H, f: unsafe extern "system" fn(H, usize, u32, H, u32), what: u32, x: usize) -> usize;
     fn WinHttpQueryHeaders(r: H, i: u32, name: H, b: *mut c_void, n: *mut u32, ix: H) -> i32; fn WinHttpQueryOption(r: H, o: u32, b: *mut c_void, n: *mut u32) -> i32; fn WinHttpQueryDataAvailable(r: H, n: *mut u32) -> i32; fn WinHttpReadData(r: H, b: *mut u8, n: u32, got: *mut u32) -> i32;
     fn WinHttpWebSocketCompleteUpgrade(r: H, ctx: usize) -> H; fn WinHttpWebSocketSend(s: H, ty: u32, b: *const u8, n: u32) -> u32; fn WinHttpWebSocketReceive(s: H, b: *mut u8, n: u32, got: *mut u32, ty: *mut u32) -> u32; fn WinHttpWebSocketShutdown(s: H, st: u16, why: *const u8, n: u32) -> u32; fn WinHttpWebSocketClose(s: H, st: u16, why: *const u8, n: u32) -> u32; fn WinHttpWebSocketQueryCloseStatus(s: H, st: *mut u16, why: *mut u8, n: u32, got: *mut u32) -> u32;
 }
@@ -158,7 +158,9 @@ pub fn http(a: &Ask, r: &mut Response) {
         if a.flow > 2 { for o in [6, 7] { WinHttpSetOption(rq, o, &170_000, 4); } } if a.flow == 4 { WinHttpSetOption(rq, 133, &0, 4); WinHttpSetOption(rq, 114, null(), 0); }   // hay respuestas que tardan a propósito
         let me = crate::net::ua(&u.host); if me != crate::net::UA { WinHttpAddRequestHeaders(rq, wide(&format!("User-Agent: {me}\r\n")).as_ptr(), u32::MAX, 0xA000_0000); }
         for (k, v) in a.heads { WinHttpAddRequestHeaders(rq, wide(&format!("{k}: {v}\r\n")).as_ptr(), u32::MAX, if k.eq_ignore_ascii_case("user-agent") { 0xA000_0000 } else { 0x2000_0000 }); }
-        let n = a.body.len() as u32; if WinHttpSendRequest(rq, null_mut(), 0, if n > 0 { a.body.as_ptr() } else { null() }, n, n, 0) == 0 || WinHttpReceiveResponse(rq, null_mut()) == 0 {
+        let see = Watch { cord, home: Cell::new(false) }; if a.public && WinHttpSetStatusCallback(rq, connecting, CONNECTING, 0) == usize::MAX { r.error = "No se pudo crear la petición.".into(); return; }
+        let n = a.body.len() as u32; if WinHttpSendRequest(rq, null_mut(), 0, if n > 0 { a.body.as_ptr() } else { null() }, n, n, if a.public { &raw const see as usize } else { 0 }) == 0 || see.home.get() || WinHttpReceiveResponse(rq, null_mut()) == 0 {
+            if see.home.get() { r.near = true; return; }
             let h = &u.host; r.error = match GetLastError() { 12007 => format!("No existe el sitio {h} o no hay conexión."), 12002 => "El sitio tarda demasiado en responder.".into(), 12029 => "El sitio rechaza la conexión.".into(), 12030 => format!("La conexión con {h} se ha cortado (el servidor, tu red o tu operador la rechazan)."), 12175 => format!("Conexión no segura: el certificado de {h} no es válido. No se ha cargado la página."), e => format!("Error de red {e}.") }; return;
         }
         let (mut st, mut n) = (0u32, 4); WinHttpQueryHeaders(rq, 19 | 0x2000_0000, null_mut(), &raw mut st as H, &mut n, null_mut()); r.status = st as u16; let text = |b: &[u16]| String::from_utf16_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]);
@@ -176,6 +178,14 @@ pub fn http(a: &Ask, r: &mut Response) {
         if let Some(f) = sink { let b = std::mem::take(&mut r.body); if !b.is_empty() && r.error.is_empty() { f(r, b); } }
     }
 }
+/// Lo que hay que saber mientras se conecta: con qué se corta la petición, y si iba a la red de casa.
+struct Watch<'a> { cord: &'a Cord, home: Cell<bool> }
+/// Windows avisa de a qué dirección va a conectar justo antes de hacerlo, en el mismo hilo que hace la petición. Si es de la red de casa, se acaba ahí: no le llega ni un byte.
+unsafe extern "system" fn connecting(_: H, ctx: usize, what: u32, info: H, n: u32) {
+    if what != CONNECTING || ctx == 0 || info.is_null() { return; } let (w, s) = unsafe { (&*(ctx as *const Watch), std::slice::from_raw_parts(info as *const u16, n as usize)) }; let s = String::from_utf16_lossy(&s[..s.iter().position(|&c| c == 0).unwrap_or(s.len())]);
+    let s = s.trim_start_matches('[').split([']', '%']).next().unwrap_or(""); if s.parse().map_or(true, near) { w.home.set(true); w.cord.cut(); }
+}
+const CONNECTING: u32 = 4;
 /// Un WebSocket ya aceptado: lo que llega va a `sink` (con 1 un texto y con 2 unos datos) y lo que se le dice sale en otro hilo. Al acabar quedan en la respuesta el código y el porqué.
 unsafe fn talk(a: &Ask, r: &mut Response, cord: &Cord, rq: H) { unsafe {
     WinHttpSetOption(rq, 6, &u32::MAX, 4); let h = WinHttpWebSocketCompleteUpgrade(rq, 0); if h.is_null() { r.error = format!("El sitio no acepta la conexión ({}).", GetLastError()); return; } cord.cut(); cord.hold(h); let Some(sink) = a.sink else { return }; if !sink(r, vec![]) { return; }
@@ -235,7 +245,7 @@ unsafe fn exec(c: Cmd) {
         let w = wins();
         match c {
             Cmd::View => { InvalidateRect(w.view, null(), 0); } Cmd::Rows(a, b) => { InvalidateRect(w.view, &Rect { l: 0, t: a, r: 1 << 15, b }, 0); } Cmd::ViewNow => { InvalidateRect(w.view, null(), 0); UpdateWindow(w.view); } Cmd::Chrome => { InvalidateRect(w.main, null(), 0); } Cmd::Bar => place(), Cmd::Full(on, bare) => whole(w.main, w.view, on, bare), Cmd::Tie(on) => tie(w.view, on),
-            Cmd::Title(s) => { SetWindowTextW(w.main, wide(&s).as_ptr()); } Cmd::Addr(s) => { SetWindowTextW(w.addr, wide(&s).as_ptr()); } Cmd::FocusAddr => { SetFocus(w.addr); SendMessageW(w.addr, EM_SETSEL, 0, -1); } Cmd::FocusView => { SetFocus(w.view); } Cmd::FocusEdit => if !w.edit.is_null() { SetFocus(w.edit); }
+            Cmd::Title(s) => { SetWindowTextW(w.main, wide(&s).as_ptr()); } Cmd::Addr(s) => { let s = if GetFocus() == w.addr { s } else { act(|a| a.addr_fit(&s)).unwrap_or(s) }; SetWindowTextW(w.addr, wide(&s).as_ptr()); } Cmd::FocusAddr => { SetFocus(w.addr); SendMessageW(w.addr, EM_SETSEL, 0, -1); } Cmd::FocusView => { SetFocus(w.view); } Cmd::FocusEdit => if !w.edit.is_null() { SetFocus(w.edit); }
             Cmd::Hand(c) => if w.edit.is_null() { SetFocus(w.view); act(|a| a.stroke(Key::Char(c), Mods { ctrl: true, ..Default::default() }, 0)); if c == 'V' { paste(w.view); } } else { SetFocus(w.edit); match c { 'A' => SendMessageW(w.edit, EM_SETSEL, 0, -1), 'X' => SendMessageW(w.edit, 0x300, 0, 0), 'C' => SendMessageW(w.edit, 0x301, 0, 0), _ => SendMessageW(w.edit, 0x302, 0, 0) }; },
             Cmd::Caret(c) => { set(|w| w.caret = c); if GetFocus() == w.view { blink(); } }
             Cmd::Place(x, y) => { if !w.edit.is_null() { SetWindowPos(w.edit, null_mut(), x, y, 0, 0, 0x15); } } Cmd::Retype(s, (a, b)) => if !w.edit.is_null() {
@@ -307,7 +317,7 @@ fn xy(l: isize) -> (i32, i32) { (l as i16 as i32, (l >> 16) as i16 as i32) }
 unsafe fn place() {
     unsafe {
         let w = wins(); let (mut r, mut v) = (Rect::default(), Rect::default()); GetClientRect(w.main, &mut r); let Some(ch) = act(|a| a.chrome_h()) else { return }; ShowWindow(w.addr, if ch > 0 { 5 } else { 0 }); MoveWindow(w.view, 0, ch, r.r, (r.b - ch).max(0), 1); GetClientRect(w.view, &mut v);
-        if let Some(([x, y, ww, h], f)) = act(|a| { a.resize(r.r, v.r, v.b); a.addr_box() }) { let f = pen(&f); SendMessageW(w.addr, 0x30, f.0 as usize, 0); HELD.with_borrow_mut(|h| h[0] = Some(f)); MoveWindow(w.addr, x, y, ww, h, 1); }
+        let still = GetFocus() != w.addr; if still { addr_turn(w.addr, true); } if let Some(([x, y, ww, h], f)) = act(|a| { a.resize(r.r, v.r, v.b); a.addr_box() }) { let f = pen(&f); SendMessageW(w.addr, 0x30, f.0 as usize, 0); HELD.with_borrow_mut(|h| h[0] = Some(f)); MoveWindow(w.addr, x, y, ww, h, 1); } if still { addr_turn(w.addr, false); }
     }
 }
 // Mientras un juego tiene cogido el ratón: dónde se le devuelve tras cada movimiento, y dónde ha quedado.
@@ -393,10 +403,12 @@ unsafe extern "system" fn edit_proc(h: H, m: u32, w: usize, l: isize) -> isize {
         if m == 0x08 { PostMessageW(k.view, WM_BLUR, h as usize, 0); } CallWindowProcW(k.old_edit, h, m, w, l)
     }
 }
+/// La dirección, entera mientras tiene el teclado y como quepa cuando no.
+unsafe fn addr_turn(h: H, on: bool) { unsafe { let s = text_of(h); if let Some(s) = act(|a| a.addr_turn(&s, on)).flatten() { SetWindowTextW(h, wide(&s).as_ptr()); } } }
 unsafe extern "system" fn addr_proc(h: H, m: u32, w: usize, l: isize) -> isize {
     unsafe {
         let k = wins(); if m == 0x100 && w == 0x0D { let s = text_of(h); act(|a| a.go(&s)); return 0; } if m == 0x100 && w == 0x1B { act(|a| { a.tips_shut(); a.show_url(); }); SetFocus(k.view); return 0; } if m == 0x102 && (w < 32 && !matches!(w, 8 | 22 | 24 | 26)) { return if w == 13 || w == 27 { 0 } else { CallWindowProcW(k.old_addr, h, m, w, l) }; } if m == 0x102 { act(|a| a.net.warm()); }
-        if m == 0x100 && matches!(w, 0x26 | 0x28) { if let Some(Some(s)) = act(|a| a.tips_move(w == 0x28)) { let s = wide(&s); SetWindowTextW(h, s.as_ptr()); SendMessageW(h, EM_SETSEL, s.len() - 1, s.len() as isize - 1); return 0; } } if m == 0x08 { act(App::addr_blur); }
+        if m == 0x100 && matches!(w, 0x26 | 0x28) { if let Some(Some(s)) = act(|a| a.tips_move(w == 0x28)) { let s = wide(&s); SetWindowTextW(h, s.as_ptr()); SendMessageW(h, EM_SETSEL, s.len() - 1, s.len() as isize - 1); return 0; } } if m == 0x08 { act(App::addr_blur); } if matches!(m, 0x07 | 0x08) { addr_turn(h, m == 0x07); }
         if m == 0x07 { set(|w| w.fresh = true); } let r = CallWindowProcW(k.old_addr, h, m, w, l); if matches!(m, 0x102 | 0x300 | 0x302..=0x304) || (m == 0x100 && w == 0x2E) { let s = text_of(h); act(|a| a.addr_text(&s)); } if m == 0x202 && k.fresh { set(|w| w.fresh = false); SendMessageW(h, EM_SETSEL, 0, -1); } r
     }
 }
@@ -404,7 +416,7 @@ unsafe extern "system" fn addr_proc(h: H, m: u32, w: usize, l: isize) -> isize {
 // ---------- la caja ----------
 // Por si una web consiguiera colarse por un fallo: el navegador vive en una caja de Windows (AppContainer), la misma que usan otros navegadores
 // para las webs. Desde dentro no se ven los archivos de la persona ni sus otros programas, no se puede arrancar nada ni escribir fuera de sus carpetas.
-const IN: &str = "NAV_CAJA"; const BOX: &str = "navegador.propio";
+const BOX: &str = "navegador.propio";
 fn sid(s: &str) -> H { let mut p = null_mut(); unsafe { ConvertStringSidToSidW(wide(s).as_ptr(), &mut p); } p }
 /// El identificador de una caja sale de su nombre. El del permiso sobre las carpetas (`right`) es otro: si llevaran el de la caja, Windows no dejaría leerlas a un programa de nivel bajo de fuera de ella.
 fn box_sid(right: bool) -> String { named(BOX, right) }
@@ -412,8 +424,13 @@ fn named(n: &str, right: bool) -> String { let n: Vec<u8> = n.encode_utf16().fla
 fn token(access: u32) -> H { let mut t = null_mut(); unsafe { OpenProcessToken(GetCurrentProcess(), access, &mut t); } t }
 /// ¿Estamos dentro?
 pub fn boxed() -> bool { static B: OnceLock<bool> = OnceLock::new(); *B.get_or_init(|| { let (mut v, mut n) = (0u32, 0); unsafe { GetTokenInformation(token(8), 29, &raw mut v as H, 4, &mut n) != 0 && v != 0 } }) }
-/// Archivos y servidores de este equipo: la caja no deja llegar a ellos, así que se abren fuera.
-fn homely(a: &str) -> bool { let u = if a.contains("://") { a.to_string() } else { format!("http://{a}") }; a.starts_with("file:") || std::path::Path::new(a).exists() || crate::net::loopback(&crate::net::host(&u)) }
+/// Los programas de este equipo no se alcanzan desde aquí: porque estamos dentro, o porque lo está el proceso de la red.
+pub fn caged() -> bool { boxed() || CAGED.load(Ordering::Relaxed) } static CAGED: AtomicBool = AtomicBool::new(false);
+/// Servidores y archivos de este equipo: la caja no deja llegar a ellos, así que la ventana se abre fuera. La red, solo si es un servidor.
+fn nearby(a: &str) -> bool { let u = if a.contains("://") { a.to_string() } else { format!("http://{a}") }; crate::net::loopback(&crate::net::host(&u)) }
+fn homely(a: &str) -> bool { a.starts_with("file:") || std::path::Path::new(a).exists() || nearby(a) }
+/// Cuando no se puede crear ningún proceso: las webs no se abren, en vez de ir en el de la ventana.
+struct Nobody; impl crate::app::Nest for Nobody { fn born(&mut self, _: u32) -> Option<crate::wire::Pipe> { None } fn sheet(&mut self, _: u32, _: usize, _: u32) {} fn ready(&mut self) -> Option<(u32, u64, u64)> { None } fn kill(&mut self, _: u32) {} fn dial(&mut self) -> Option<crate::net::Dial> { Some(Box::new(|| None)) } }
 /// Da permiso a la caja en una carpeta nuestra y en lo que haya dentro. Con `write`, también para que lo menos fiable de Windows escriba en ella.
 fn admit(d: &std::path::Path, who: H, write: bool) {
     let n = wide(&d.to_string_lossy()); let (mut old, mut new, mut sd) = (null_mut(), null_mut(), null_mut());
@@ -434,11 +451,10 @@ fn rights(l: &[&str]) -> Vec<SidAttr> { l.iter().map(|n| SidAttr { sid: sid(&if 
 /// Arranca la ventana dentro de la caja, con sus carpetas y nada más: ni siquiera internet. Nada: este Windows no puede, y sigue sin ella.
 fn enclose(dir: &std::path::Path, line: &str, keep: &[H]) -> Option<(ProcInfo, nest::Own)> {
     unsafe {
-        SetProcessMitigationPolicy(16, &1, 4); let who = sid(&box_sid(false)); if who.is_null() { return None; } prepare(dir); std::env::set_var(IN, "1");
+        SetProcessMitigationPolicy(16, &1, 4); let who = sid(&box_sid(false)); if who.is_null() { return None; } prepare(dir);
         // Sus carpetas y lo justo que pide Windows: leer sus ajustes, el marco de la ventana y los teclados con varias letras por signo.
         let caps = rights(&[&box_sid(true), "REGISTRYREAD", "LPACAPPEXPERIENCE", "LPACIME"]);
-        let l = nest::Leash { who, caps: &caps, keep, mem: 0, ui: nest::WINDOW, blind: false }; let p = nest::spawn(line, &l, None, None).or_else(|| if nest::enroll(BOX, &caps) { nest::spawn(line, &l, None, None) } else { None });   // la primera vez hay que darla de alta en Windows
-        if p.is_none() { std::env::remove_var(IN); } p
+        let l = nest::Leash { who, caps: &caps, keep, mem: 0, ui: nest::WINDOW, blind: false }; nest::spawn(line, &l, None, None).or_else(|| if nest::enroll(BOX, &caps) { nest::spawn(line, &l, None, None) } else { None })   // la primera vez hay que darla de alta en Windows
     }
 }
 /// Sin código hecho en memoria; bibliotecas, solo de Windows y de este equipo; ni ganchos de otros programas, ni fuentes de fuera, ni atajos de carpetas con trampa.
@@ -468,18 +484,18 @@ pub fn main() {
     // El que abre la persona es el lanzador. La ventana nace en la caja, salvo que haya que abrir algo de este equipo que no sea un PDF, que ese se le presta; las webs, cada una en la suya, siempre.
     let sheet = || open.filter(|a| a.as_bytes().get(1) == Some(&b':') && a.to_ascii_lowercase().ends_with(".pdf")).and_then(|a| std::fs::File::open(a).ok());
     if !shot && marks == 0 && std::env::var_os(nest::PIPE).is_none() && open.is_some_and(|u| crate::app::web(u) && !homely(u) && deed::hand_over(u)) { return; }   // ya hay una ventana: se abre allí
-    let hand = nest::Hand::new(open); if hand.is_none() && !boxed() && !shot && { let f = sheet(); nest::attend(dir, local || std::env::var_os(IN).is_some() || (f.is_none() && open.is_some_and(|a| homely(a))), f) } { return; } harden(dir, !shot); crate::paint::keep_index(dir);
+    let free = local || open.is_some_and(|a| nearby(a)); let hand = nest::Hand::new(open); if hand.is_none() && !boxed() && !shot && { let f = sheet(); nest::attend(dir, local || (f.is_none() && open.is_some_and(|a| homely(a))), free, f) } { return; } CAGED.store(!shot && !free, Ordering::Relaxed); harden(dir, !shot); crate::paint::keep_index(dir);
     unsafe {
         SetProcessDpiAwarenessContext(-4);
         if shot {
             let n = |i: usize, d: i32| args.get(i).and_then(|a| a.parse().ok()).unwrap_or(d); let mut a = App::new(dir, true); a.set_size(n(4, 1280), n(5, 900)); a.net_near(); let r = catch_unwind(AssertUnwindSafe(|| a.shot(&args[2], &args[3], n(6, 0) as f32))).unwrap_or(2); TerminateProcess(GetCurrentProcess(), r as u32);
         }
         let inst = GetModuleHandleW(null_mut()); let (cm, cv) = (wide(CLASS[private as usize]), wide("NavegadorRustVista")); let class = |proc_, name| WndClass { style: 0, proc_, cls: 0, wnd: 0, inst, icon: { let i = LoadIconW(inst, 1); if i.is_null() { LoadIconW(null_mut(), 32512) } else { i } }, cursor: LoadCursorW(null_mut(), 32512), brush: null_mut(), menu: null(), name };
-        RegisterClassW(&class(main_proc, cm.as_ptr())); RegisterClassW(&class(view_proc, cv.as_ptr())); let mut app = App::new(dir, false); if private { app.go_private(); } if let Some(h) = hand { app.split_by(Box::new(h)); } APP.set(Some(app)); const DEF: i32 = i32::MIN;
+        RegisterClassW(&class(main_proc, cm.as_ptr())); RegisterClassW(&class(view_proc, cv.as_ptr())); let mut app = App::new(dir, false); if private { app.go_private(); } match hand { Some(h) => app.split_by(Box::new(h)), None => app.split_by(Box::new(Nobody)) } APP.set(Some(app)); const DEF: i32 = i32::MIN;
         let main = CreateWindowExW(0, cm.as_ptr(), wide("Plume").as_ptr(), 0x02CF_0000, DEF, DEF, DEF, DEF, null_mut(), null_mut(), inst, null_mut()); let dpi = GetDpiForWindow(main).max(96) as f32 / 96.; act(|a| a.set_dpi(dpi)); let mut moves = 1; SystemParametersInfoW(0x1042, 0, &mut moves, 0); crate::css::CALM.store(moves == 0, std::sync::atomic::Ordering::Relaxed); DwmSetWindowAttribute(main, 20, &1, 4); DwmSetWindowAttribute(main, 35, if private { &0x40_212D } else { &0x1F_1C1B }, 4);
         let view = CreateWindowExW(0, cv.as_ptr(), null(), 0x5220_0000, 0, 0, 100, 100, main, null_mut(), inst, null_mut()); let addr = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), 0x5000_0080, 0, 0, 10, 10, main, null_mut(), inst, null_mut());
         let old = SetWindowLongPtrW(addr, -4, addr_proc as *const () as isize); dusk(view); set(|w| { w.main = main; w.view = view; w.addr = addr; w.old_addr = old; }); MAIN.store(main as isize, Ordering::Relaxed);
-        place(); act(|a| a.begin(open.map(|u| &u[..]))); ShowWindow(main, 10); UpdateWindow(main); UpdateWindow(view); act(App::warm); let mut m: Msg = zeroed();
+        place(); act(|a| a.begin(open.map(|u| &u[..]))); if !boxed() && !local && !open.is_some_and(|a| homely(a)) { act(App::loose); } ShowWindow(main, 10); UpdateWindow(main); UpdateWindow(view); act(App::warm); let mut m: Msg = zeroed();
         // Primero lo que haga la persona; el JavaScript, a ratos cortos entre medias. Sin nada que hacer, el proceso duerme.
         'todo: loop {
             // Lo que llega de las webs, solo si no espera nada más: una que no pare de hablar no deja a la persona sin ratón ni teclado.
