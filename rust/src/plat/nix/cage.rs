@@ -20,7 +20,7 @@ fn rules(k: Kind) -> Vec<(i32, Rule)> {
     if k == Kind::Web { return l; }   // ni siquiera `fstat`: cada glibc usa una llamada distinta, y así falla igual en todos los Linux, también donde se prueba
     for (a, b) in [(5, 80), (262, 79), (332, 291), (4, -1), (6, -1), (21, -1), (269, 48), (439, 439), (89, -1), (267, 78), (217, 61), (79, 17), (137, 43), (138, 44), (16, 29)] { l.push((nr(a, b), Yes)); }
     let write = 0x40_0000 | 0x40 | 0x200 | 0x400; let ways = if k == Kind::Voice { vec![0, 2] } else { vec![0] }; l.push((nr(257, 56), If(2, write | 3, ways.clone()))); l.push((nr(2, -1), If(1, write | 3, ways)));   // leer archivos; escribir o crearlos, no
-    for (a, b) in [(302, 261), (97, 163)] { l.push((nr(a, b), Yes)); } if k == Kind::Window { return l; }
+    for (a, b) in [(302, 261), (97, 163)] { l.push((nr(a, b), Yes)); } if k == Kind::Window { l.push((nr(73, 32), Yes)); return l; }   // y marcar el archivo que dice qué ventana guarda las pestañas
     for (a, b) in [(42, 203), (49, 200), (51, 204), (52, 205), (55, 209), (54, 208), (299, 243), (307, 269), (290, 19), (291, 20), (233, 21), (232, -1), (281, 22), (293, 59)] { l.push((nr(a, b), Yes)); }
     l.push((nr(41, 198), If(0, !0, if k == Kind::Net { vec![2, 10, 16] } else { vec![1] })));   // la red, solo internet; el sonido, solo los programas de este equipo
     if k == Kind::Voice { for (a, b) in [(319, 279), (77, 46), (283, 85), (286, 86), (292, 24), (314, 274), (315, 275), (143, 121), (144, 119), (145, 120), (203, 122), (53, 199), (253, -1), (294, 26), (254, 27), (255, 28), (141, 140), (30, 196), (31, 195), (29, 194), (67, 197)] { l.push((nr(a, b), Yes)); } }

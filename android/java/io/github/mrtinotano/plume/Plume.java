@@ -2,11 +2,15 @@ package io.github.mrtinotano.plume;
 
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.app.PendingIntent;
 import android.app.role.RoleManager;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.hardware.biometrics.BiometricManager;
@@ -84,6 +88,7 @@ public class Plume extends Activity implements SurfaceHolder.Callback {
         String abrir = direccion(getIntent());
         if (empezado) { if (abrir != null) avisa(19, 0, 0, 0, 0, abrir); return; }
         empezado = true;
+        try { if (!instala()) android.system.Os.setenv("NAV_TIENDA", "1", true); } catch (android.system.ErrnoException e) { /* se queda como si no fuera de una tienda */ }
         borra(new File(getCacheDir(), "subidas"));
         byte[] dir = getFilesDir().getPath().getBytes(StandardCharsets.UTF_8), prog = getApplicationInfo().nativeLibraryDir.getBytes(StandardCharsets.UTF_8);
         Nexo.empieza(dir, prog, Locale.getDefault().toLanguageTag().getBytes(StandardCharsets.UTF_8), abrir == null ? null : abrir.getBytes(StandardCharsets.UTF_8), this instanceof Privada);
@@ -142,10 +147,41 @@ public class Plume extends Activity implements SurfaceHolder.Callback {
                 if (n == 1) { RoleManager r = getSystemService(RoleManager.class); if (r.isRoleAvailable(RoleManager.ROLE_BROWSER)) lanza(r.createRequestRoleIntent(RoleManager.ROLE_BROWSER), PAPEL); }
                 else if (n == 5) lanza(new Intent(this, Privada.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), -1);
                 break;
+            case 18: pone(n, t.split("\n", 2)); break;
             default: break;
         }
     }
     private boolean lanza(Intent i, int n) { try { if (n < 0) startActivity(i); else startActivityForResult(i, n); return true; } catch (RuntimeException e) { return false; } }
+
+    // ---------- la versión nueva ----------
+    /** ¿Puede poner aplicaciones? La de Google Play no lleva ese permiso: a ella la cambia la tienda. */
+    private boolean instala() {
+        try { String[] l = getPackageManager().getPackageInfo(getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions; return l != null && java.util.Arrays.asList(l).contains("android.permission.REQUEST_INSTALL_PACKAGES"); } catch (android.content.pm.PackageManager.NameNotFoundException e) { return false; }
+    }
+    /** La versión nueva, que ya viene comprobada: la pone Android, después de preguntar y de comprobar otra vez que es de quien hizo esta. */
+    private void pone(int n, String[] t) {
+        new Thread(() -> {
+            try {
+                PackageInstaller p = getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams q = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                q.setAppPackageName(getPackageName());
+                try (PackageInstaller.Session s = p.openSession(p.createSession(q)); FileInputStream e = new FileInputStream(t[1])) {
+                    e.getChannel().position(Long.parseLong(t[0]));
+                    try (OutputStream o = s.openWrite("plume", 0, -1)) { copia(e, o, 64 << 20); s.fsync(o); }
+                    s.commit(PendingIntent.getBroadcast(this, 0, new Intent(this, Pone.class), PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
+                }
+                avisa(21, n, 0, 0, 0, "");
+            } catch (IOException | RuntimeException e) { avisa(21, n, 0, 0, 0, "mal"); }
+        }).start();
+    }
+    /** Lo que contesta Android: que falta que la persona diga que sí. Cómo ha ido lo enseña él. */
+    public static final class Pone extends BroadcastReceiver {
+        @Override @SuppressWarnings("deprecation") public void onReceive(Context c, Intent i) {
+            if (i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE) != PackageInstaller.STATUS_PENDING_USER_ACTION) return;
+            Intent p = i.getParcelableExtra(Intent.EXTRA_INTENT); Plume v = yo;
+            if (p != null) try { (v != null ? v : c).startActivity(p.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException e) { /* se queda la de antes */ }
+        }
+    }
 
     private void pega() {
         ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();

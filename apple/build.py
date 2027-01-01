@@ -6,8 +6,12 @@
 `sim` is the iPhone simulator. Without --sign, the Mac app is signed for this computer only and the iPhone one is not
 signed at all: iOS will not run it until it is. With --sign, give the name of your certificate ("Developer ID
 Application: …" for Mac, "Apple Development: …" or "Apple Distribution: …" for iPhone) and, for iPhone, the profile.
+
+With the key of App Store Connect in $NOTARY ("--key FILE.p8 --key-id ID --issuer ID"), Apple notarizes the signed Mac app.
+For iPhone, that key (it needs the Admin role) and $TEAM are enough: Apple keeps the certificate and makes the profile. The
+.ipa is for TestFlight, and $TESTFLIGHT=1 sends it there.
 """
-import os, plistlib, re, shutil, subprocess, sys
+import datetime, os, plistlib, re, shlex, shutil, subprocess, sys, zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent; ROOT = HERE.parent
@@ -56,6 +60,8 @@ def info():
               'CFBundleURLTypes': [{'CFBundleURLName': 'Web', 'CFBundleURLSchemes': ['http', 'https'], 'CFBundleTypeRole': 'Viewer'}],
               'CFBundleDocumentTypes': [{'CFBundleTypeName': n, 'LSItemContentTypes': t, 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'Alternate'} for n, t in (('HTML', ['public.html', 'public.xhtml']), ('PDF', ['com.adobe.pdf']))]}
     else:
+        x = run('xcodebuild', '-version', '-sdk', SDK, stdout=subprocess.PIPE, text=True); at = lambda k: re.search(rf'^{k}: (.*)$', x, re.M)[1]; xc = run('xcodebuild', '-version', stdout=subprocess.PIPE, text=True).split(); major, minor, *_ = xc[1].split('.') + ['0']
+        p |= {'DTPlatformName': SDK, 'DTPlatformVersion': at('SDKVersion'), 'DTPlatformBuild': at('ProductBuildVersion'), 'DTSDKName': SDK + at('SDKVersion'), 'DTSDKBuild': at('ProductBuildVersion'), 'DTXcode': f'{int(major):02}{minor}0', 'DTXcodeBuild': xc[-1], 'DTCompiler': 'com.apple.compilers.llvm.clang.1_0', 'BuildMachineOSBuild': run('sw_vers', '-buildVersion', stdout=subprocess.PIPE, text=True).strip()}
         p |= {'MinimumOSVersion': MIN, 'UIDeviceFamily': [1, 2], 'LSRequiresIPhoneOS': True, 'CFBundleSupportedPlatforms': ['iPhoneOS' if what == 'ios' else 'iPhoneSimulator'], 'UILaunchScreen': {'UIColorName': 'fondo'}, 'UIRequiredDeviceCapabilities': ['arm64'],
               'UIApplicationSceneManifest': {'UIApplicationSupportsMultipleScenes': False, 'UISceneConfigurations': {}}, 'UIApplicationSupportsIndirectInputEvents': True, 'UIFileSharingEnabled': True, 'LSSupportsOpeningDocumentsInPlace': True,
               'UISupportedInterfaceOrientations': [f'UIInterfaceOrientation{o}' for o in ('Portrait', 'PortraitUpsideDown', 'LandscapeLeft', 'LandscapeRight')], 'NSFaceIDUsageDescription': 'To show your saved passwords only to you.'}
@@ -75,6 +81,20 @@ def icons(to):
     part = OUT / 'icon.plist'; run('xcrun', 'actool', a, '--compile', to, '--platform', SDK, '--minimum-deployment-target', MIN, '--app-icon', 'AppIcon', '--target-device', 'iphone', '--target-device', 'ipad', '--output-partial-info-plist', part, stdout=subprocess.DEVNULL); return plistlib.loads(part.read_bytes())
 
 
+def notarize(f):
+    """Apple looks at it and the answer is stapled to it, so that a Mac without internet trusts it too."""
+    if MAC and 'NOTARY' in os.environ: run('codesign', '--force', '--timestamp', '--sign', sign, f); run('xcrun', 'notarytool', 'submit', f, *shlex.split(os.environ['NOTARY']), '--wait'); [run('xcrun', 'stapler', 'staple', x) for x in (f, app)]
+
+
+def export(ipa):
+    """Signs the iPhone app with the certificate that Apple keeps, the way Xcode does: from an archive."""
+    a = OUT / 'Plume.xcarchive'; shutil.rmtree(a, ignore_errors=True); (a / 'Products/Applications').mkdir(parents=True); run('ditto', app, a / 'Products/Applications/Plume.app'); key = dict(zip(*[iter(shlex.split(os.environ.get('NOTARY', '')))] * 2)); to = OUT / 'export'; shutil.rmtree(to, ignore_errors=True)
+    (a / 'Info.plist').write_bytes(plistlib.dumps({'ArchiveVersion': 2, 'CreationDate': datetime.datetime.now(), 'Name': 'Plume', 'SchemeName': 'Plume', 'ApplicationProperties': {'ApplicationPath': 'Applications/Plume.app', 'Architectures': ['arm64'], 'CFBundleIdentifier': ID, 'CFBundleShortVersionString': version, 'CFBundleVersion': code, 'SigningIdentity': '', 'Team': os.environ['TEAM']}}))
+    o = OUT / 'export.plist'; o.write_bytes(plistlib.dumps({'method': 'app-store-connect', 'destination': 'upload' if os.environ.get('TESTFLIGHT') else 'export', 'signingStyle': 'automatic', 'teamID': os.environ['TEAM'], 'testFlightInternalTestingOnly': True, 'manageAppVersionAndBuildNumber': False}))
+    run('xcodebuild', '-exportArchive', '-archivePath', a, '-exportPath', to, '-exportOptionsPlist', o, '-allowProvisioningUpdates', '-authenticationKeyPath', key.get('--key', ''), '-authenticationKeyID', key.get('--key-id', ''), '-authenticationKeyIssuerID', key.get('--issuer', ''))
+    if not os.environ.get('TESTFLIGHT'): shutil.copy(next(to.glob('*.ipa')), ipa)
+
+
 def seal(app):
     if MAC:
         hard = ['--options', 'runtime', '--timestamp'] if sign else []
@@ -90,11 +110,14 @@ home = app / 'Contents' if MAC else app; bins, res = (home / 'MacOS', home / 'Re
 for p in (bins, res, home / 'Frameworks') if MAC else (app,): p.mkdir(parents=True, exist_ok=True)
 for n, to in [('Plume', bins), *([('nido', bins), ('libplume.dylib', home / 'Frameworks')] if MAC else [])]: run('lipo', '-create', *[d / n for d in dirs], '-output', to / n)
 if MAC:
-    for l in LANGS: (res / f'{l}.lproj').mkdir()
+    for l in LANGS: (res / f'{l}.lproj').mkdir(); (res / f'{l}.lproj/InfoPlist.strings').write_text('/* */\n')
 (home / 'Info.plist').write_bytes(plistlib.dumps(info() | icons(res))); (home / 'PkgInfo').write_text('APPL????'); seal(app)
 if MAC:
     dmg = OUT / f'Plume-{version}.dmg'; tray = OUT / 'dmg'; shutil.rmtree(tray, ignore_errors=True); tray.mkdir(); run('ditto', app, tray / 'Plume.app'); (tray / 'Applications').symlink_to('/Applications')
-    run('hdiutil', 'create', '-quiet', '-ov', '-volname', 'Plume', '-srcfolder', tray, '-format', 'ULFO', dmg); print(dmg, dmg.stat().st_size)
+    run('hdiutil', 'create', '-quiet', '-ov', '-volname', 'Plume', '-srcfolder', tray, '-format', 'ULFO', dmg); notarize(dmg); print(dmg, dmg.stat().st_size)
+    # the one Plume takes to update itself: a zip it can read, which has no links or modes
+    with zipfile.ZipFile(OUT / 'update-macos.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z: [z.write(f, f.relative_to(OUT)) for f in sorted(app.rglob('*')) if f.is_file()]
 elif what == 'ios':
     box = OUT / 'Payload'; shutil.rmtree(box, ignore_errors=True); box.mkdir(); run('ditto', app, box / 'Plume.app'); ipa = OUT / f'Plume-{version}.ipa'; ipa.unlink(missing_ok=True); run('ditto', '-c', '-k', '--keepParent', box, ipa); print(ipa, ipa.stat().st_size)
+    if 'TEAM' in os.environ: export(OUT / f'Plume-{version}-signed.ipa')
 print(app, sum(f.stat().st_size for f in app.rglob('*') if f.is_file()))

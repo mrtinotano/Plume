@@ -62,7 +62,7 @@ def readme(i):
 <p align="center">
   <a href="{page}"><img src="{b}badge/web-Plume-7a5cff?style=flat-square" alt="{t("site")}"></a>
   <a href="{REL}"><img src="{b}github/v/release/mrtinotano/Plume?style=flat-square&color=7a5cff" alt="release"></a>
-  <a href="{REPO}/releases"><img src="{b}github/downloads/mrtinotano/Plume/total?style=flat-square&color=4a4a4a" alt="downloads"></a>
+  <a href="{REPO}/releases"><img src="{b}endpoint?url=https%3A%2F%2Fmrtinotano.github.io%2FPlume%2Fdownloads.json&style=flat-square" alt="downloads"></a>
   <img src="{b}badge/languages-11-4a4a4a?style=flat-square" alt="11">
   <a href="{up}LICENSE"><img src="{b}github/license/mrtinotano/Plume?style=flat-square&color=4a4a4a" alt="MIT"></a>
   <a href="{KOFI}"><img src="{b}badge/Ko--fi-support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white" alt="Ko-fi"></a>

@@ -14,7 +14,7 @@ use std::time::Duration;
 /// Lo que se le pide al sistema: qué, un número y un texto. Los mismos números están en `Nexo.java` y en `Comun.swift`.
 pub mod ask {
     pub const TITLE: i32 = 1; /** qué cursor: su puesto en `CURSORS` */ pub const CURSOR: i32 = 2; pub const COPY: i32 = 3; /** sin que quede en el historial del portapapeles */ pub const SECRET: i32 = 4; pub const PASTE: i32 = 5; pub const FULL: i32 = 6; pub const TIE: i32 = 7; pub const FLASH: i32 = 8;
-    /** el teclado de la pantalla: 0 fuera, 1 dentro y 2 para algo secreto */ pub const KEYS: i32 = 9; /** dónde se está escribiendo */ pub const CARET: i32 = 10; pub const QUIT: i32 = 11; /** a un lado, sin cerrarse */ pub const LEAVE: i32 = 12; /** elegir archivos: el texto, si pueden ser varios, de qué tipo y para quién */ pub const PICK: i32 = 13; pub const PROVE: i32 = 14; pub const VIEW: i32 = 15; pub const REVEAL: i32 = 16; pub const SETUP: i32 = 17;
+    /** el teclado de la pantalla: 0 fuera, 1 dentro y 2 para algo secreto */ pub const KEYS: i32 = 9; /** dónde se está escribiendo */ pub const CARET: i32 = 10; pub const QUIT: i32 = 11; /** a un lado, sin cerrarse */ pub const LEAVE: i32 = 12; /** elegir archivos: el texto, si pueden ser varios, de qué tipo y para quién */ pub const PICK: i32 = 13; pub const PROVE: i32 = 14; pub const VIEW: i32 = 15; pub const REVEAL: i32 = 16; pub const SETUP: i32 = 17; /** poner la versión nueva: dónde empieza dentro del archivo, y cuál es */ pub const RENEW: i32 = 18;
 }
 static EVS: Mutex<Option<Sender<Ev>>> = Mutex::new(None);
 /// Lo que mide la ventana.
@@ -27,6 +27,8 @@ fn job(what: i32, text: &str, done: Done) -> bool { static LAST: AtomicI32 = Ato
 /// Lo elegido llega luego, separado por ceros.
 pub fn choose(many: bool, kinds: &str, who: &str, done: Done) -> bool { job(ask::PICK, &format!("{}\n{kinds}\n{who}", many as u8), done) }
 pub fn prove(done: Box<dyn FnOnce(bool) + Send>) -> bool { job(ask::PROVE, &crate::say::say("Abrir mis contraseñas"), Box::new(move |s| done(s == "1"))) }
+/// La versión nueva, que la ponga el sistema. Contesta algo solo si no ha podido.
+#[cfg(target_os = "android")] pub fn install(at: usize, f: &std::path::Path, done: Done) { job(ask::RENEW, &format!("{at}\n{}", f.to_string_lossy()), done); }
 pub fn reveal(f: &std::path::Path) { super::ask(ask::REVEAL, 0, &f.to_string_lossy()); }
 /// Un documento nuestro, con lo que tenga el sistema para eso.
 pub fn view(f: &std::path::Path) { super::ask(ask::VIEW, 0, &f.to_string_lossy()); }
@@ -62,10 +64,11 @@ fn late(e: &Ev, next: Option<&Ev>) -> bool { match (e, next) { (Ev::Move(..), So
 /// Arranca el navegador en su hilo, aparte del que atiende a la persona, y vuelve.
 pub fn start(dir: PathBuf, touch: bool, private: bool, open: Option<String>) -> bool { let (tx, rx) = channel(); *EVS.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx); std::thread::Builder::new().name("plume".into()).stack_size(16 << 20).spawn(move || live(dir, touch, private, open, rx)).is_ok() }
 fn live(dir: PathBuf, touch: bool, private: bool, open: Option<String>, rx: Receiver<Ev>) -> Option<()> {
+    let mac = cfg!(target_os = "macos"); if mac && !crate::renew::start(&dir) { crate::renew::redo(); super::ask(ask::QUIT, 0, ""); return None; }
     let bell = super::bell()?; let ring = bell.as_raw_fd(); let _ = std::fs::create_dir_all(&dir); let (a, b) = std::os::unix::net::UnixStream::pair().ok()?; let (at, loan) = (dir.clone(), open.as_deref().and_then(lent::Loan::new));
     std::thread::Builder::new().stack_size(1 << 20).spawn(move || nest::attend(&at, a, loan)).ok()?; let mut hand = nest::Hand::new(b)?; crate::kept::by(hand.scribe(&dir)); *crate::net::LENDER.lock().unwrap() = Some(hand.lender()); crate::paint::keep_index(&dir);
     let mut app = App::new(&dir, false); if private { app.go_private(); } app.split_by(Box::new(hand)); let first = loop { match rx.recv().ok()? { Ev::Size(w, h, d) if w > 0 && h > 0 => break Ev::Size(w, h, d), _ => {} } };
     let mut d = Desk::new(app, Box::new(View::default()), touch); d.on(first); d.act(|a| a.begin(open.as_deref())); let mut next = d.run(); d.act(App::warm);
     while !d.gone { let on = super::wait(&[ring], next); let mut m = rx.try_recv().ok(); while let Some(e) = m { m = rx.try_recv().ok(); if !late(&e, m.as_ref()) { d.on(e); if d.gone { break; } } } if on[0] && super::rung(&bell) { d.on(Ev::Net); } next = d.run().map(|t| t.min(Duration::from_secs(3600))); }
-    d.act(App::bye); super::ask(ask::QUIT, 0, ""); Some(())
+    d.act(App::bye); if mac { crate::renew::finish(&dir); } super::ask(ask::QUIT, 0, ""); Some(())
 }

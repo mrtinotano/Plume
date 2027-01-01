@@ -29,6 +29,11 @@ fn divide(a: &[u32], b: &[u32]) -> (Vec<u32>, Vec<u32>) {
     }
     trim(&mut q); trim(&mut u); (q, right(&u, s))
 }
+/// `b` elevado a 65537, módulo `n`, todo con el byte mayor delante: la cuenta con la que se comprueba una firma RSA.
+pub fn power65537(b: &[u8], n: &[u8]) -> Vec<u8> {
+    let de = |b: &[u8]| { let mut m: Vec<u32> = b.rchunks(4).map(|c| c.iter().fold(0, |v, &x| v << 8 | x as u32)).collect(); trim(&mut m); m }; let n_ = de(n); if n_.is_empty() { return vec![]; } let by = |a: &[u32], b: &[u32]| divide(&B { neg: false, m: a.to_vec() }.mul(&B { neg: false, m: b.to_vec() }).map_or(vec![], |r| r.m), &n_).1; let b = de(b);
+    let mut r = b.clone(); for _ in 0..16 { r = by(&r, &r); } r = by(&r, &b); r.resize(n.len().div_ceil(4), 0); let o: Vec<u8> = r.iter().rev().flat_map(|x| x.to_be_bytes()).collect(); o[o.len() - n.len()..].to_vec()
+}
 impl B {
     fn new(neg: bool, mut m: Vec<u32>) -> B { trim(&mut m); B { neg: neg && !m.is_empty(), m } }
     pub fn de(b: &[u8]) -> B { let Some((s, m)) = b.split_first() else { return B { neg: false, m: vec![] } }; B { neg: *s == 1, m: m.chunks(4).map(|c| c.iter().rev().fold(0, |v, &x| v << 8 | x as u32)).collect() } }

@@ -35,8 +35,11 @@ def native(abi):
 
 
 def pack(proto):
+    m = OUT / 'AndroidManifest.xml'; t = (HERE / 'AndroidManifest.xml').read_text(encoding='utf8'); net = '<uses-permission android:name="android.permission.INTERNET"/>'; assert net in t
+    # the one people download can update itself; the one in a store is updated by the store, and may not ask for this
+    m.write_text(t if proto else t.replace(net, net + net.replace('INTERNET', 'REQUEST_INSTALL_PACKAGES')), encoding='utf8')
     z = OUT / 'res.zip'; base = OUT / ('base.pb.apk' if proto else 'base.apk'); run(tool('aapt2', '.exe'), 'compile', '--dir', HERE / 'res', '-o', z)
-    run(tool('aapt2', '.exe'), 'link', *(['--proto-format', '--exclude-sources'] if proto else []), '-I', jar, '--manifest', HERE / 'AndroidManifest.xml', '--version-code', code, '--version-name', version, *(['--debug-mode'] if debug else []), '--auto-add-overlay', '-o', base, z); return base
+    run(tool('aapt2', '.exe'), 'link', *(['--proto-format', '--exclude-sources'] if proto else []), '-I', jar, '--manifest', m, '--version-code', code, '--version-name', version, *(['--debug-mode'] if debug else []), '--auto-add-overlay', '-o', base, z); return base
 
 
 def main():

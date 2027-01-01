@@ -1,0 +1,31 @@
+# The website (docs/), published when it changes on main and when there are new downloads to count
+name: Website
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "tools/downloads.py", ".github/workflows/pages.yml"]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      seen: { description: "Downloads of the files about to be deleted: {id: how many}", default: "{}" }
+permissions: { contents: read }
+concurrency: { group: pages }
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: { name: github-pages, url: "${{ steps.out.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Count the downloads, also those of the versions no longer there
+        id: count
+        env: { GH_TOKEN: "${{ github.token }}", SEEN: "${{ inputs.seen }}" }
+        run: python3 tools/downloads.py test && python3 tools/downloads.py
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'schedule' || steps.count.outputs.new == 'true'
+        with: { path: docs }
+      - id: out
+        uses: actions/deploy-pages@v4
+        if: github.event_name != 'schedule' || steps.count.outputs.new == 'true'

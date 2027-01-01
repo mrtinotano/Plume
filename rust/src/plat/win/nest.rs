@@ -110,6 +110,7 @@ pub fn secret(dir: &std::path::Path) -> Option<[u8; 32]> {
 }
 /// Abre la ventana en su caja y se queda a sus órdenes hasta que se cierre. Falso: no se ha podido. `free`: hay que llegar a los servidores de este equipo. `loan`: lo que ha abierto la persona.
 pub fn attend(dir: &std::path::Path, free: bool, loan: Option<Loan>) -> bool {
+    if !crate::renew::start(dir) { crate::renew::redo(); return true; }
     let at = dir.to_path_buf(); let key = std::thread::Builder::new().stack_size(256 << 10).spawn(move || secret(&at));   // mientras nace la ventana
     let (Some((r1, w1)), Some((r2, w2))) = (pipe(), pipe()) else { return false }; unsafe { std::env::set_var(PIPE, format!("{},{}", r1.0 as u64, w2.0 as u64)); } let line = unsafe { let mut c = GetCommandLineW(); let mut l = vec![]; while *c != 0 { l.push(*c); c = c.add(1); } String::from_utf16_lossy(&l) };
     let keep = [r1.0, w2.0]; let Some((p, _job)) = enclose(dir, &line, &keep).or_else(|| spawn(&line, &Leash { who: null_mut(), caps: &[], keep: &keep, mem: 0, ui: WINDOW, blind: false }, None, None)) else { unsafe { std::env::remove_var(PIPE); } return false }; unsafe { AllowSetForegroundWindow(p.pid); } let pid = p.pid; let main = Own(p.p); drop((r1, w2));
@@ -131,6 +132,7 @@ pub fn attend(dir: &std::path::Path, free: bool, loan: Option<Loan>) -> bool {
             PRINT => { if !printing.ask(face(pid), &text, more.clone(), [PAPER, id, no, 0]) && !say([PRINT, id, 0, 0], &[]) { break; } continue; }
             PAPER => { unsafe { EnableWindow(face(pid), 1); } let to = if n == 0 { main.0 } else { webs.iter().find(|w| w.id == n).map_or(null_mut(), |w| w.p.0) }; let (h, mut o) = (printing.done(&text).filter(|_| !to.is_null()), vec![]); let h = h.map_or(0, |(w, l)| { l.put(&mut o); lend(w.as_raw_handle() as H, to, 0x10_0002) }); if !say([PRINT, id, h, o.len() as u64], &o) { break; } continue; }
             CHOSE => { unsafe { EnableWindow(face(pid), 1); } let to = if n == 0 { main.0 } else { webs.iter().find(|w| w.id == n).map_or(null_mut(), |w| w.p.0) }; let l = if to.is_null() { vec![] } else { shelf::open(&text) }; let l: Vec<Chosen> = l.into_iter().map(|(f, name, len, date)| (lend(f.as_raw_handle() as H, to, 0x10_0001), name, len, date)).filter(|f| f.0 != 0).collect(); let mut o = vec![]; l.put(&mut o); if !say([PICK, id, 0, o.len() as u64], &o) { break; } continue; }   // la web los lee; ni su nombre completo ni nada más
+            RENEW => { if !say([RENEW, crate::renew::ask(dir, id == 1), 0, 0], &[]) { break; } continue; }
             SETUP => { let t = deed::setup(id); if !say([SETUP, 0, 0, t.len() as u64], t.as_bytes()) { break; } continue; }
             STORE => { let (h, t) = shelf.make(id, &text).map_or((0, String::new()), |(f, t)| (lend(f.as_raw_handle() as H, main.0, 0x10_0002), t)); if !say([STORE, id, h, t.len() as u64], t.as_bytes()) { break; } continue; }   // solo para escribir en ese
             SHELVE => { let t = shelf.keep(id, n == 1).unwrap_or_default(); if n == 1 && !say([SHELVE, id, 0, t.len() as u64], t.as_bytes()) { break; } continue; } SHOW => { shelf.show(id); continue; }
@@ -139,7 +141,7 @@ pub fn attend(dir: &std::path::Path, free: bool, loan: Option<Loan>) -> bool {
             _ => [0; 2] };
         if !say([what, no, a[0], a[1]], &[]) { break; }
     }
-    drop((webs, asking, proving)); unsafe { WaitForSingleObject(main.0, u32::MAX); drop(shelf); CloseDesktop(d); } sweep(); true   // aunque la ventana ya no pida nada: su corral muere con nosotros
+    drop((webs, asking, proving)); unsafe { WaitForSingleObject(main.0, u32::MAX); drop(shelf); CloseDesktop(d); } sweep(); crate::renew::finish(dir); true   // aunque la ventana ya no pida nada: su corral muere con nosotros
 }
 /// Quita las cajas que dejara otra vez un lanzador que no pudo despedirse.
 fn sweep() {
@@ -164,7 +166,7 @@ impl Hand {
         let s = std::env::var(PIPE).ok()?; unsafe { std::env::remove_var(PIPE); } let (r, w) = s.split_once(',')?; let (mut r, w) = (file(r.parse().ok()?), file(w.parse().ok()?)); let ((births, wait), (tx, sheets), (deals, cards), (keys, key), (shelf, files), (ack, acks), (loan, loans)) = (channel::<Wait>(), channel(), channel(), channel(), channel(), channel(), channel());
         std::thread::Builder::new().stack_size(64 << 10).spawn(move || { let mut k = [0; 33]; if r.read_exact(&mut k).is_err() { return; } if k[0] == 1 { let _ = keys.send(k[1..33].try_into().unwrap()); } drop(keys); let mut b = [0; 32]; while r.read_exact(&mut b).is_ok() {
             let n = |k: usize| u64::from_le_bytes(b[k * 8..][..8].try_into().unwrap()); let ok = n(2) != 0 && n(3) != 0;
-            if n(0) == KEEP { let _ = ack.send(n(1) == 1); continue; } if n(0) == LEND { let _ = loan.send(n(1)); continue; } if n(0) == PROVE { let _ = shelf.send(Filed::Sure(n(1) == 1)); wake(); continue; }
+            if n(0) == KEEP { let _ = ack.send(n(1) == 1); continue; } if n(0) == LEND { let _ = loan.send(n(1)); continue; } if n(0) == PROVE || n(0) == RENEW { let _ = shelf.send(if n(0) == PROVE { Filed::Sure(n(1) == 1) } else { Filed::New(n(1)) }); wake(); continue; }
             if matches!(n(0), STORE | SHELVE | PICK | PRINT | SETUP) { let mut t = vec![0; n(3).min(1 << 20) as usize]; if r.read_exact(&mut t).is_err() { return; } if n(0) == SETUP { let _ = shelf.send(Filed::Set(String::from_utf8_lossy(&t).into_owned())); wake(); continue; } if n(0) == PRINT { let _ = shelf.send(Filed::Paper(n(1) as u32, n(2), Vec::get(&mut &t[..]).unwrap_or_default())); wake(); continue; } if n(0) == PICK { let _ = shelf.send(Filed::Picked(n(1) as u32, Vec::get(&mut &t[..]).unwrap_or_default())); wake(); continue; } let (id, t) = (n(1) as u32, String::from_utf8_lossy(&t).into_owned()); let _ = shelf.send(if n(0) == STORE { Filed::Open(id, (n(2) != 0).then(|| file(n(2))), t) } else { Filed::Kept(id, (!t.is_empty()).then_some(t)) }); wake(); }
             else if n(0) == BORN { let Ok((w, r)) = wait.recv() else { return }; if ok { let _ = (w.send(file(n(2))), r.send(file(n(3)))); } } else if n(0) == CARD { if deals.send((n(1) as u32, n(2), n(3))).is_err() { return; } wake(); } else if ok { if tx.send((n(1) as u32, n(2), n(3))).is_err() { return; } wake(); }
         } }).ok()?; let say = Arc::new(Mutex::new(Say { w, births })); if shelf::LAB { let l = say.clone(); raid::storm(move |b| { let _ = l.lock().unwrap_or_else(|e: std::sync::PoisonError<std::sync::MutexGuard<Say>>| e.into_inner()).w.write_all(b); }); } Some(Hand { key, say, sheets, cards, files, acks: Some(acks), loans: Some(loans) })
@@ -194,6 +196,7 @@ impl crate::app::Nest for Hand {
     fn shelve(&mut self, id: u32, ok: bool) { self.say().say(SHELVE, id as u64, ok as u64, 0); }
     fn setup(&mut self, what: u8) { if what > 3 { unsafe { AllowSetForegroundWindow(u32::MAX); } } self.say().say(SETUP, what as u64, 0, 0); }
     fn prove(&mut self) -> bool { unsafe { AllowSetForegroundWindow(u32::MAX); } self.say().say(PROVE, 0, 0, 0) }
+    fn renew(&mut self, leave: bool) -> bool { if leave { unsafe { AllowSetForegroundWindow(u32::MAX); } } self.say().say(RENEW, leave as u64, 0, 0) }
     fn show(&mut self, id: u32) { self.say().say(SHOW, id as u64, 0, 0); }
     fn pick(&mut self, no: u32, web: u32, filter: &str, many: bool, who: &str) -> bool { let t = format!("{}\n{filter}\n{}", many as u8, &who[..who.floor_char_boundary(200)]); self.say().w.write_all(&[&[PICK, no as u64, t.len() as u64, web as u64].map(u64::to_le_bytes).concat()[..], t.as_bytes()].concat()).is_ok() }
     fn print(&mut self, no: u32, web: u32, what: &str, who: &str) -> bool { let cut = |s: &str| s[..s.floor_char_boundary(400)].replace('\n', " "); let t = format!("{}\n{}", cut(what), cut(who)); self.say().w.write_all(&[&[PRINT, no as u64, t.len() as u64, web as u64].map(u64::to_le_bytes).concat()[..], t.as_bytes()].concat()).is_ok() }

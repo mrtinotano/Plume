@@ -38,6 +38,10 @@ jobs:
         if: always()
         run: bash apple/prueba/prueba.sh mac
         timeout-minutes: 5
+      - name: Let it update itself
+        if: always()
+        run: python3 tools/try_update.py apple/out/mac/Plume.app
+        timeout-minutes: 3
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: mac, path: apple/out/fotos }

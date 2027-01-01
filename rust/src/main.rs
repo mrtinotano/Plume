@@ -37,6 +37,7 @@ mod brick;
 mod card;
 mod check;
 mod reel;
+mod renew;
 mod dates;
 mod gl;
 mod glsl;

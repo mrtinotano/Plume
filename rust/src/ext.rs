@@ -131,7 +131,7 @@ fn types(j: &J) -> u8 { j.arr().iter().map(|e| match e.str() { "stylesheet" => K
 fn key(h: &str) -> u64 { exact(h.as_bytes()) }
 
 /// Lo que lleva dentro un .zip, o un .crx, que es lo mismo con una firma delante. `None`: está mal, va cifrado o es enorme.
-fn unpack(b: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
+pub fn unpack(b: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
     use crate::pics::{crc, le16, le32, unzip}; const MOST: usize = 256 << 20;
     let from = b.len().saturating_sub(65_557); let end = from + b.get(from..)?.windows(4).rposition(|w| w == b"PK\x05\x06")?; b.get(end..end + 22 + le16(b, end + 20)?)?; let (n, size, off) = (le16(b, end + 10)?, le32(b, end + 12)?, le32(b, end + 16)?);
     let mut at = end.checked_sub(size)?; let base = at.checked_sub(off)?; let (mut o, mut left) = (vec![], MOST);

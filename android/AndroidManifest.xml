@@ -11,5 +11,6 @@
             <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/><data android:scheme="https"/></intent-filter>
         </activity>
         <activity android:name=".Privada" android:exported="false" android:process=":privada" android:taskAffinity="io.github.mrtinotano.plume.privada" android:launchMode="singleTask" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|locale|layoutDirection|fontScale|colorMode|touchscreen"/>
+        <receiver android:name=".Plume$Pone" android:exported="false"/>
     </application>
 </manifest>

@@ -1,5 +1,5 @@
 //! Android: dónde están las cosas, el sonido y el paso a Java, que es donde este sistema tiene la ventana, el teclado y las conexiones cifradas (`android/`).
-use super::host; use super::http::Line; use super::nest::{self, Kind}; pub use super::host::{reveal, choose, prove, view};
+use super::host; use super::http::Line; use super::nest::{self, Kind}; pub use super::host::{reveal, choose, prove, view, install};
 use crate::plat::lent;
 use std::ffi::{c_char, c_int, c_void};
 use std::io::{ErrorKind, Result};

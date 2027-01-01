@@ -55,6 +55,9 @@ final class Plume: UIViewController, Ventana, UIDocumentPickerDelegate, PHPicker
         if empezado || lienzo.frame.isEmpty { return }; empezado = true
         let casa = FileManager.default, dir = casa.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Plume").path
         try? casa.contentsOfDirectory(at: casa.temporaryDirectory, includingPropertiesForKeys: nil).forEach { try? casa.removeItem(at: $0) }
+        #if !LAB
+        if Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") == nil { setenv("NAV_TIENDA", "1", 1) }   // viene de TestFlight o de una tienda, y la versión nueva la pone ella
+        #endif
         plume_empieza(dir, Locale.preferredLanguages.first ?? "en", abrir, false, true, llamadas); noche(); lienzo.mide()
     }
     @objc private func sale(_ n: Notification) {

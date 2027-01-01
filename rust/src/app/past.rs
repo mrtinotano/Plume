@@ -8,7 +8,7 @@ use std::hash::{Hash, Hasher};
 /// Favorito: dirección y nombre.
 type Star = (String, String);
 /// `noted`: lo ya apuntado de cada pestaña. `shut`: las que se han cerrado. `mine`: mientras se tenga cogido este archivo, las pestañas que se guardan son las de esta ventana. `find`: lo que se busca en el historial.
-#[derive(Default)] pub(super) struct Log { pub stars: Vec<Star>, noted: Map<u32, (String, String, Instant)>, tips: Option<Tips>, shut: Vec<(Vec<String>, usize, String)>, mine: Option<std::fs::File>, sent: u64, find: String, /** en una ventana privada: solo para guardar favoritos */ pub only: Option<crate::kept::Kept> }
+#[derive(Default)] pub(super) struct Log { pub stars: Vec<Star>, noted: Map<u32, (String, String, Instant)>, tips: Option<Tips>, shut: Vec<(Vec<String>, usize, String)>, pub mine: Option<std::fs::File>, sent: u64, find: String, /** en una ventana privada: solo para guardar favoritos */ pub only: Option<crate::kept::Kept> }
 /// Sugerencias: dirección, nombre y si es un favorito; en cuál se está; el historial, que solo se tiene mientras se escribe; y lo escrito.
 struct Tips { l: Vec<(String, String, bool)>, on: Option<usize>, all: Vec<Seen>, typed: String }
 /// Número de tarjeta con el que se las reconoce al pulsar, cuántas salen y cuántas líneas del historial se enseñan.
@@ -43,7 +43,7 @@ impl App {
     }
     /// Vuelve a poner las pestañas de la última vez, dormidas: no gastan nada hasta que se mira una. Dice si alguna queda delante. Con otra ventana abierta, son cosa de ella.
     pub fn restore(&mut self) -> bool {
-        let Some(k) = &self.kept else { return false }; let f = self.guard.dir.join("datos/ventana"); if !f.exists() { crate::kept::write(&f, Some(b"")); } let Ok(f) = std::fs::File::open(f) else { return false }; if f.try_lock().is_err() { return false; } let (l, cur): Tabs = if self.prefs.get("abrir") == "nueva" { Default::default() } else { k.last() }; self.log.mine = Some(f);
+        let Some(k) = &self.kept else { return false }; let f = self.guard.dir.join("datos/ventana"); if !f.exists() { crate::kept::write(&f, Some(b"")); } let Ok(f) = std::fs::File::open(f) else { return false }; if f.try_lock().is_err() { return false; } let (l, cur): Tabs = if self.prefs.get("abrir") == "nueva" && self.prefs.get("volver").is_empty() { Default::default() } else { k.last() }; self.log.mine = Some(f); self.prefs.set("volver", "");   // si se ha reiniciado para cambiar de versión, vuelven siempre
         for (url, title) in l.into_iter().filter(|t| web(&t.0)).take(300) { self.tabs.push(Tab { id: self.next_id, hist: vec![Entry { url: url.clone(), ..Default::default() }], url, title, nap: true, ..Default::default() }); self.next_id += 1; }
         self.cur = self.tabs.len().saturating_sub(1); if cur as usize >= self.tabs.len() { return false; } self.cur = cur as usize; self.select(self.cur); true
     }

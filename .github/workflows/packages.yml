@@ -1,4 +1,6 @@
-# Builds what is published for Mac, iPhone and Linux, and tries it. The iPhone one is not signed: iOS will not run it until it is (see apple/build.py).
+# Builds what is published for Mac, iPhone and Linux, and tries it.
+# With the five secrets below, the Mac app is signed and notarized, and the iPhone one is signed for TestFlight; [testflight] in the message of the commit sends it there.
+# Without them, the Mac app is signed for nobody and iOS will not run the other one until somebody signs it (see apple/build.py).
 name: Packages
 on:
   push: { branches: [systems], tags: ["v*"] }
@@ -12,12 +14,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST && rustup target add x86_64-apple-darwin aarch64-apple-ios
-      - run: python3 apple/build.py mac & python3 apple/build.py ios; wait $!
+      - name: Certificate
+        env: { P12: "${{ secrets.MAC_CERT_P12 }}", PASSWORD: "${{ secrets.MAC_CERT_PASSWORD }}", P8: "${{ secrets.NOTARY_KEY_P8 }}", KEY: "${{ secrets.NOTARY_KEY_ID }}", ISSUER: "${{ secrets.NOTARY_ISSUER_ID }}" }
+        run: |
+          [ -n "$P12" ] || { echo "::warning::No certificate: nobody will trust this Mac app"; exit 0; }
+          cd "$RUNNER_TEMP"; K="$PWD/sign.keychain-db"; W=$(uuidgen); umask 077; printf %s "$P12" | base64 --decode > cert.p12; printf '%s\n' "$P8" > notary.p8
+          security create-keychain -p "$W" "$K"; security set-keychain-settings -lut 7200 "$K"; security unlock-keychain -p "$W" "$K"; security import cert.p12 -P "$PASSWORD" -k "$K" -T /usr/bin/codesign; rm cert.p12
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$W" "$K" > /dev/null; security list-keychains -d user -s "$K" login.keychain-db
+          ID=$(security find-identity -v -p codesigning "$K" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1); [ -n "$ID" ] || { echo "::error::The certificate is not a Developer ID Application"; exit 1; }
+          echo "::add-mask::$ID"; { echo "SIGN=$ID"; echo "TEAM=$(sed 's/.*(\(.*\))$/\1/' <<< "$ID")"; echo "NOTARY=--key $PWD/notary.p8 --key-id $KEY --issuer $ISSUER"; } >> "$GITHUB_ENV"
+      - run: python3 apple/build.py mac ${SIGN:+--sign "$SIGN"}
+      - name: iPhone
+        env: { TESTFLIGHT: "${{ contains(github.event.head_commit.message, '[testflight]') && '1' || '' }}" }
+        run: python3 apple/build.py ios
       - name: Open it from its disk image
         run: |
-          mkdir -p out; hdiutil attach -quiet -nobrowse -mountpoint /tmp/disk apple/out/mac/Plume-*.dmg; cp -R /tmp/disk/Plume.app /tmp/; hdiutil detach -quiet /tmp/disk; codesign --verify --deep --strict --verbose=2 /tmp/Plume.app; lipo -archs /tmp/Plume.app/Contents/MacOS/Plume
+          mkdir -p out; hdiutil attach -quiet -nobrowse -mountpoint /tmp/disk apple/out/mac/Plume-*.dmg; cp -R /tmp/disk/Plume.app /tmp/; hdiutil detach -quiet /tmp/disk; if [ -n "$SIGN" ]; then xcrun stapler validate apple/out/mac/Plume-*.dmg; xcrun stapler validate apple/out/mac/Plume.app; spctl -a -vv /tmp/Plume.app; fi; codesign --verify --deep --strict --verbose=2 /tmp/Plume.app; lipo -archs /tmp/Plume.app/Contents/MacOS/Plume
           /tmp/Plume.app/Contents/MacOS/Plume https://es.wikipedia.org/wiki/Pluma & p=$!; sleep 12; screencapture -x out/mac.png; ps -axo pid,rss,command | grep "[P]lume.app"; for i in $(pgrep -f Plume.app); do footprint $i 2>/dev/null | grep -m1 -i "footprint:"; done; kill $p
-          cp apple/out/mac/Plume-*.dmg apple/out/ios/Plume-*.ipa out/; ls -l out; cd out && shasum -a 256 *.dmg *.ipa
+          cp apple/out/mac/Plume-*.dmg apple/out/mac/update-macos.zip apple/out/ios/Plume-*.ipa out/; ls -l out; cd out && shasum -a 256 *.dmg *.ipa
+      - if: always()
+        run: security delete-keychain "$RUNNER_TEMP/sign.keychain-db" 2>/dev/null; rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/cert.p12"
       - uses: actions/upload-artifact@v4
         with: { name: apple, path: out }
   linux:
@@ -36,6 +52,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "linux-${{ matrix.name }}", path: out }
+      - name: Let it update itself
+        run: cd rust && NAV_LAB=1 CARGO_TARGET_DIR=/tmp/lab cargo build && cd .. && DISPLAY=:9 python3 tools/try_update.py /tmp/lab/debug/plume
       - name: Tests, in four parts at once
         run: |
           cd rust; export NAV_LAB=1 NAV_MUDO=1 RUST_MIN_STACK=33554432; b=$(cargo test --no-run 2>&1 | grep -oE 'target/[^)]*' | tail -1); "$b" --list | sed -n 's/: test$//p' > all.txt; wc -l all.txt
