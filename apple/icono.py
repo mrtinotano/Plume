@@ -1,5 +1,4 @@
 """Dibuja el icono de Mac y el del iPhone: la pluma sobre papel. Los PNG que escribe ya están en el repositorio. python apple/icono.py (necesita Pillow)"""
-import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
 HERE = Path(__file__).resolve().parent

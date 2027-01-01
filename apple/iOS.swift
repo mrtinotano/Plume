@@ -82,7 +82,7 @@ final class Plume: UIViewController, Ventana, UIDocumentPickerDelegate, PHPicker
     }
     private func elige(_ n: Int, _ t: [String]) {
         pregunta = n
-        let varios = t.first == "1", l = t.count > 1 ? t[1].split(separator: ";").compactMap { UTType(filenameExtension: $0.replacingOccurrences(of: "*.", with: "")) } : []
+        let varios = t.first == "1", l = t.count > 1 ? tipos(t[1]) : []
         // límite: si la web quiere fotos o vídeos se abre Fotos, no Archivos
         if !l.isEmpty && l.allSatisfy({ $0.conforms(to: .image) || $0.conforms(to: .audiovisualContent) }) {
             var c = PHPickerConfiguration(); c.selectionLimit = varios ? 0 : 1; c.filter = .any(of: [l.contains { $0.conforms(to: .image) } ? .images : nil, l.contains { $0.conforms(to: .movie) } ? .videos : nil].compactMap { $0 })
@@ -137,8 +137,7 @@ final class Lienzo: UIView {
     required init?(coder: NSCoder) { nil }
     func mide() {
         let s = window?.screen.nativeScale ?? traitCollection.displayScale; contentScaleFactor = s
-        CATransaction.begin(); CATransaction.setDisableActions(true); pantalla.capa.contentsScale = s; pantalla.capa.frame = bounds; CATransaction.commit()
-        if !bounds.isEmpty { avisa(1, Int((bounds.width * s).rounded()), Int((bounds.height * s).rounded()), 0, s) }
+        pantalla.mide(bounds, s)
     }
     private func donde(_ p: CGPoint) -> (Int, Int) { (Int(p.x * contentScaleFactor), Int(p.y * contentScaleFactor)) }
     private func cuenta(_ l: Set<UITouch>, _ como: Int, _ e: UIEvent?) {

@@ -104,14 +104,10 @@ impl Drop for Pen { fn drop(&mut self) { unsafe { DeleteObject(self.0); } } }
 fn pen(f: &crate::paint::Font) -> Pen { let (fam, px, w, it) = f.spec; Pen(unsafe { CreateFontW(-px, 0, 0, 0, w as i32, it as u32, 0, 0, 1, 4, 0, 5, 0, wide(&crate::paint::family_name(fam)).as_ptr()) }) }
 
 /// Memoria que comparten dos procesos: la web dibuja en ella y la ventana lo enseña. Lo que cambie a medias solo son colores, así que da igual cuándo.
-pub struct Sheet { p: *mut u32, n: usize }
+pub struct Sheet { pub(super) p: *mut u32, pub(super) n: usize }
 impl Sheet {
     /// `code` es como la conoce este proceso; `n`, cuántos píxeles.
     pub fn open(code: u64, n: usize, write: bool) -> Option<Sheet> { if code == 0 || n == 0 { return None; } let p = unsafe { let p = MapViewOfFile(code as H, if write { 2 } else { 4 }, 0, 0, n * 4); CloseHandle(code as H); p }; (!p.is_null()).then_some(Sheet { p: p as *mut u32, n }) }
-    fn fits(&self, at: usize, n: usize) -> bool { at.checked_add(n).is_some_and(|e| e <= self.n) }
-    pub fn put(&self, at: usize, px: &[u32]) { if self.fits(at, px.len()) { unsafe { std::ptr::copy_nonoverlapping(px.as_ptr(), self.p.add(at), px.len()); } } }
-    pub fn put_bytes(&self, at: usize, b: &[u8]) { if self.fits(at, b.len().div_ceil(4)) { unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), self.p.add(at) as *mut u8, b.len()); } } }
-    pub fn get(&self, at: usize, px: &mut [u32]) { if self.fits(at, px.len()) { unsafe { std::ptr::copy_nonoverlapping(self.p.add(at), px.as_mut_ptr(), px.len()); } } }
     /// Una para las pruebas, en las que los dos lados están en el mismo proceso.
     #[cfg(test)] pub fn pair(n: usize) -> (u64, u64) { unsafe { let m = CreateFileMappingW(usize::MAX as H, null(), 4, 0, n as u32 * 4, null()); let mut o = null_mut(); DuplicateHandle(GetCurrentProcess(), m, GetCurrentProcess(), &mut o, 0, 0, 2); (m as u64, o as u64) } }
 }
@@ -219,7 +215,6 @@ const SEAL: &[u8] = b"NAV1";
 /// Cierra unos datos con llave. `what` va comprobado: lo cerrado con un nombre no se abre con otro.
 pub fn lock(key: &[u8; 32], what: &str, mut b: Vec<u8>) -> Option<Vec<u8>> { let (mut nonce, mut tag) = ([0; 12], [0; 16]); random(&mut nonce); gcm(key, what, &nonce, &mut tag, &mut b, false).then(|| [SEAL, &nonce, &tag, &b].concat()) }
 pub fn unlock(key: &[u8; 32], what: &str, mut b: Vec<u8>) -> Option<Vec<u8>> { let (h, b) = b.split_at_mut_checked(32)?; let (seal, h) = h.split_at_mut(4); let (nonce, tag) = h.split_at_mut(12); (seal == SEAL && gcm(key, what, nonce, tag, b, true)).then(|| b.to_vec()) }
-pub fn print(s: &str) { let _ = std::io::stdout().write_all(s.as_bytes()); let _ = std::io::stdout().flush(); }
 static MAIN: AtomicIsize = AtomicIsize::new(0);
 /// Avisa a la ventana, desde cualquier hilo, de que hay descargas terminadas.
 /// Un aviso de que ha llegado algo, y solo uno hasta que se atienda, aunque lleguen miles.

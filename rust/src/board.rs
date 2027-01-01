@@ -52,6 +52,7 @@ impl Fill {
         }
     }
 }
+impl Fill { /** El color de cada punto de una fila. */ pub(crate) fn row(&self, m: &M, y: usize, o: &mut [u32]) { self.ink(m, 1., true).span(0, y, o) } }
 impl Ink<'_> {
     /// Los de una fila, de seguido. Una foto sin girar no necesita hacer todas las cuentas en cada punto.
     fn span(&self, x: usize, y: usize, o: &mut [u32]) {

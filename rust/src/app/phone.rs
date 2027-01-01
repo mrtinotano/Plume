@@ -7,9 +7,11 @@ use super::prefs::{Tabby, bar, item};
 pub(super) const ROW: f32 = 56.;
 impl App {
     /// La aplicación se maneja con los dedos.
-    pub fn handheld(&mut self) { self.bar.touch = true; hands::set_touch(); }
+    pub fn handheld(&mut self) { hands::set_touch(); }
     /// Y no cabe la barra de siempre: una tableta sí la tiene.
-    pub(super) fn phone(&self) -> bool { self.bar.touch && (self.win_w as f32) < 600. * self.dpi }
+    /// Lo ancha que es la ventana: de eso depende qué barra toca, y de la barra, lo que queda para la página.
+    pub fn wide(&mut self, w: i32) { self.win_w = w; }
+    pub(super) fn phone(&self) -> bool { hands::touch() && (self.win_w as f32) < 600. * self.dpi }
     /// Dónde va la dirección, con letras de ese alto.
     pub(super) fn phone_addr(&self, h: i32) -> [i32; 4] { let x = self.p([22., 42., 108.][self.seal as usize]); [x, (self.p(ROW) - h) / 2, (self.win_w - x - self.p(116.)).max(10), h] }
     pub(super) fn phone_click(&mut self, x: i32) { if x >= self.win_w - self.p(48.) { self.main_menu(); } else if x >= self.win_w - self.p(98.) { self.phone_tabs(); } else { self.cmd(Cmd::FocusAddr); } }

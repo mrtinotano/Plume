@@ -14,6 +14,7 @@ fn f14(b: &[u8], o: usize) -> f32 { s2(b, o) as f32 / 16384. }
 /// Posición del primero de `n` registros de `step` bytes cuya clave no es menor que `want`.
 pub fn seek(n: usize, want: usize, key: impl Fn(usize) -> usize) -> Option<usize> { let (mut a, mut z) = (0, n); while a < z { let m = (a + z) / 2; if key(m) < want { a = m + 1; } else { z = m; } } (a < n).then_some(a) }
 
+mod colr;
 /// Una letra ya dibujada: cobertura de rojo, verde y azul por separado o, en los emojis, color con transparencia.
 pub struct Bits { pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub color: bool, pub a: Box<[u8]> }
 #[derive(Clone, Copy)]
@@ -167,7 +168,7 @@ impl Face {
         trace(&v, |p| (p.x * k + x, y - p.y * k), |a, g, b| { let mut c = cur.borrow_mut(); let n = if g.is_some() { 6 } else { 1 }; for i in 1..=n { let t = i as f32 / n as f32; let u = 1. - t; let g = g.unwrap_or(b); c.push(if n == 1 { b } else { (u * u * a.0 + 2. * u * t * g.0 + t * t * b.0, u * u * a.1 + 2. * u * t * g.1 + t * t * b.1) }); } }, || out.push(cur.take()));
     }
     pub fn draw(&self, g: u16, c: &Cut) -> Option<Bits> {
-        if let Some(b) = self.painted(g, c).or_else(|| self.pictured(g, c)) { return Some(b); }
+        if let Some(b) = self.shaded(g, c).or_else(|| self.painted(g, c)).or_else(|| self.pictured(g, c)) { return Some(b); }
         let v = self.shape(g, c); let s = if c.lcd { 3. } else { 1. }; let (r, a) = ink(&v, s)?; if !c.lcd { return Some(Bits { x: r[0], y: r[1], w: r[2], h: r[3], color: false, a: a.iter().flat_map(|&v| [v; 3]).collect() }); }
         // un píxel tiene tres luces: cada una mira su tercio y un poco de los de al lado, para que no se vean colores
         let (x0, w) = (r[0].div_euclid(3) - 1, r[2] as usize); let x1 = (r[0] + r[2]).div_euclid(3) + 2; let (nw, skip) = ((x1 - x0) as usize, (r[0] - x0 * 3) as usize); let mut o = vec![0u8; nw * 3 * r[3] as usize];

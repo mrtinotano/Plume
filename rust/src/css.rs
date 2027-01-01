@@ -1,4 +1,5 @@
 //! CSS: parser, selectores, cascada, variables y valores calculados.
+use crate::app::hands::touch;
 use crate::adblock::id_name;
 use crate::html::{DOC, Dom, FRAG, ON, SVG, Sheet};
 use crate::moves::{self, D, Ease, Frame, Frames, Moves};
@@ -12,7 +13,7 @@ use std::rc::Rc;
 use std::sync::{OnceLock, atomic::{AtomicBool, Ordering::Relaxed}};
 
 /// El sistema pide que no haya animaciones (`prefers-reduced-motion`).
-pub static CALM: AtomicBool = AtomicBool::new(false); fn touch() -> bool { crate::app::hands::touch() }
+pub static CALM: AtomicBool = AtomicBool::new(false);
 /// La persona prefiere las webs con fondo oscuro.
 pub static DARK: AtomicBool = AtomicBool::new(false);
 

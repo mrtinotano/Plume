@@ -129,4 +129,3 @@ fn talk(a: &Ask, r: &mut Response, cord: &Cord, mut s: Src) {
 /// Lo que se le va diciendo a un WebSocket: solo lo oye un hilo, el que lo manda.
 struct Say<'a>(&'a std::sync::mpsc::Receiver<(u8, Vec<u8>)>);
 #[allow(unsafe_code)] unsafe impl Send for Say<'_> {}
-#[allow(dead_code)] pub fn bad(s: &str) -> Error { Error::new(ErrorKind::PermissionDenied, s.to_string()) }

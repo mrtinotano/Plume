@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 pub trait Glass {
     /** enseña un trozo de ese lienzo, desde `from`, en ese sitio de la ventana: x, y, ancho y alto */ fn put(&mut self, c: &Canvas, from: [i32; 2], at: [i32; 4]); /** ya está todo */ fn flush(&mut self) {}
     fn title(&mut self, _: &str) {} fn cursor(&mut self, _: Cursor) {} /** al portapapeles; lo secreto, sin dejar rastro */ fn copy(&mut self, _: &str, _secret: bool) {} /** pide lo que haya: llega después, como `Ev::Paste` o `Ev::Pic` */ fn paste(&mut self) {}
-    fn full(&mut self, _: bool) {} fn tie(&mut self, _: bool) {} fn flash(&mut self) {} /** enseña o esconde el teclado de la pantalla; si lo que se escribe es secreto */ fn keyboard(&mut self, _: Option<bool>) {} /** dónde está el cursor de escribir */ fn caret(&mut self, _: [i32; 4]) {} fn quit(&mut self) {} /** a un lado, sin cerrarse */ fn leave(&mut self) {}
+    fn full(&mut self, _: bool) {} fn tie(&mut self, _: bool) {} fn flash(&mut self) {} /** enseña o esconde el teclado de la pantalla; si lo que se escribe es secreto */ fn keyboard(&mut self, _: Option<bool>) {} /** dónde está el cursor de escribir */ fn caret(&mut self, _: [i32; 4]) {} /** a un lado, sin cerrarse */ fn leave(&mut self) {}
 }
 /// Lo que pasa fuera. Las medidas, en puntos de la pantalla; los botones: 0 el principal, 1 el del medio y 2 el otro.
 #[derive(Debug)] pub enum Ev { Size(i32, i32, f32), Move(i32, i32), Leave, Down(i32, i32, u8, Mods), Up(i32, i32, u8, Mods), /** hacia arriba, positivo; 120 es una muesca */ Wheel(f32, Mods), /** la tecla, si está en la lista, y lo que escribe; cómo: 0 al pulsar, 1 repetida y 2 al soltar */ Key(Option<Key>, Mods, u8, Option<String>), /** lo que compone el teclado, y si ya es definitivo */ Text(String, bool), /** borrar letras de antes del cursor, como hacen los teclados de los móviles */ Rub(u32), Paste(String), Pic(Vec<u8>), Focus(bool), Shown(bool), Close, Net, /** el ratón cogido por un juego: cuánto se ha movido */ Shove(i32, i32), Go(bool), /** un dedo: 0 se apoya, 1 se mueve, 2 se levanta y 3 se anula; cuál, y dónde */ Touch(u8, i32, i32, i32), Night, Open(String), /** el botón o el gesto de volver, de los móviles */ Back }
@@ -32,7 +32,7 @@ impl Desk {
     fn rail(&self) -> i32 { if self.touch || self.bare { 0 } else { self.p(14.) } }
     fn vw(&self) -> i32 { (self.w - self.rail()).max(1) } fn vh(&self) -> i32 { (self.h - self.top).max(0) }
     fn place(&mut self) {
-        self.top = self.app.chrome_h(); let (w, vw, vh) = (self.w, self.vw(), self.vh()); self.act(|a| a.resize(w, vw, vh)); let still = self.on != On::Addr; if still { self.addr_turn(true); } let ([x, y, w, h], f) = self.app.addr_box(); self.at = [x, y, w, h]; self.addr.size(w, h, f); if still { self.addr_turn(false); } self.chrome = true; self.dirty(0, i32::MAX);
+        self.app.wide(self.w); self.top = self.app.chrome_h(); let (w, vw, vh) = (self.w, self.vw(), self.vh()); self.act(|a| a.resize(w, vw, vh)); let still = self.on != On::Addr; if still { self.addr_turn(true); } let ([x, y, w, h], f) = self.app.addr_box(); self.at = [x, y, w, h]; self.addr.size(w, h, f); if still { self.addr_turn(false); } self.chrome = true; self.dirty(0, i32::MAX);
     }
     fn dirty(&mut self, a: i32, b: i32) { self.view = Some(self.view.map_or([a, b], |v| [v[0].min(a), v[1].max(b)])); }
     /// La dirección, entera mientras tiene el teclado y como quepa cuando no.
@@ -44,7 +44,7 @@ impl Desk {
             Cmd::Title(s) => self.glass.title(&s), Cmd::Addr(s) => { let s = if self.on == On::Addr { s } else { self.app.addr_fit(&s) }; self.addr.set(&s, if self.on == On::Addr { None } else { Some((0, 0)) }); self.chrome = true; } Cmd::FocusAddr => { self.focus(On::Addr); self.addr.all(); } Cmd::FocusView => self.focus(On::View), Cmd::FocusEdit => if self.edit.is_some() { self.focus(On::Edit); },
             Cmd::Hand(c) => { let m = Mods { ctrl: true, ..Default::default() }; if self.edit.is_some() { self.focus(On::Edit); self.edited(Some(Key::Char(c)), m, None); } else { self.focus(On::View); self.act(|a| a.stroke(Key::Char(c), m, 0)); if c == 'V' { self.glass.paste(); } } }
             Cmd::Caret(c) => { if let Some((_, y, h)) = self.caret { self.dirty(y, y + h); } self.caret = c; (self.lit, self.beat, self.over) = (true, Instant::now(), true); }
-            Cmd::Place(x, y) => if let Some(e) = &mut self.edit { (e.1, e.2) = (x, y); self.over = true; self.dirty(0, i32::MAX); }, Cmd::Retype(s, at) => if let Some(e) = &mut self.edit { if e.0.text() != s { e.0.set(&s, Some(at)); } else { e.0.set(&s, Some(at)); } self.told = e.0.sel(); self.over = true; },
+            Cmd::Place(x, y) => if let Some(e) = &mut self.edit { (e.1, e.2) = (x, y); self.over = true; self.dirty(0, i32::MAX); }, Cmd::Retype(s, at) => if let Some(e) = &mut self.edit { e.0.set(&s, Some(at)); self.told = e.0.sel(); self.over = true; },
             Cmd::Scroll(h, page, pos) => if self.bar != (h, page, pos) { self.bar = (h, page, pos); self.over = true; },
             Cmd::Edit(None) => { self.edit = None; if self.on == On::Edit { self.on = On::View; } if self.drag == Drag::Edit { self.drag = Drag::No; } self.dirty(0, i32::MAX); }
             Cmd::Edit(Some(e)) => {
@@ -53,7 +53,7 @@ impl Desk {
                 self.edit = Some((p, e.x, e.y)); self.keys = None; self.tell();
             }
             Cmd::Menu { items, x, y } => { let right = x >= self.vw(); let (x, y) = (x, y + self.top); self.open_menu(items, x, y, right, false); }
-            Cmd::Shape(c) => if self.inside { self.glass.cursor(c); }, Cmd::Copy(s) => self.glass.copy(&s, false), Cmd::CopySecret(s) => self.glass.copy(&s, true), Cmd::Flash => self.glass.flash(), Cmd::Quit => { self.gone = true; self.glass.quit(); }
+            Cmd::Shape(c) => if self.inside { self.glass.cursor(c); }, Cmd::Copy(s) => self.glass.copy(&s, false), Cmd::CopySecret(s) => self.glass.copy(&s, true), Cmd::Flash => self.glass.flash(), Cmd::Quit => { self.gone = true; }
         }
     }
     /// Si ha cambiado lo seleccionado en el cuadro, se le dice a la página.
@@ -188,10 +188,10 @@ impl Desk {
     // ---------- lo de siempre ----------
     pub fn on(&mut self, e: Ev) {
         match e {
-            Ev::Size(w, h, dpi) => { if (w, h, dpi) != (self.w, self.h, self.dpi) { if w != self.w || h < self.h { self.menu = None; } if dpi != self.dpi { self.dpi = dpi; self.act(|a| a.set_dpi(dpi)); } (self.w, self.h) = (w, h); self.place(); } else { self.all(); } }
+            Ev::Size(w, h, dpi) => { if (w, h, dpi) != (self.w, self.h, self.dpi) { if (w, dpi) != (self.w, self.dpi) { self.menu = None; } for v in self.menu.iter_mut().flat_map(|m| &mut m.lv) { v.r[3] = v.all.min(h); v.r[1] = v.r[1].min(h - v.r[3]).max(0); v.off = v.off.min(v.all - v.r[3]); } if dpi != self.dpi { self.dpi = dpi; self.act(|a| a.set_dpi(dpi)); } (self.w, self.h) = (w, h); self.place(); } else { self.all(); } }
             Ev::Move(x, y) => self.moved(x, y), Ev::Leave => { self.inside = false; if self.drag == Drag::No { self.act(App::mouse_leave); self.act(App::bar_leave); } } Ev::Down(x, y, b, m) => { self.mouse = (x, y); self.down(x, y, b, m); } Ev::Up(x, y, b, m) => { self.mouse = (x, y); self.up(x, y, b, m); } Ev::Wheel(d, m) => self.wheel(d, m), Ev::Key(k, m, how, t) => self.key(k, m, how, t), Ev::Text(s, done) => self.typed(s, done),
             Ev::Rub(n) => for _ in 0..n.min(5000) { self.key(Some(Key::Back), Mods::default(), 0, None); self.key(Some(Key::Back), Mods::default(), 2, None); }, Ev::Paste(s) => self.pasted(s), Ev::Pic(b) => { self.act(|a| a.pasted_pic(b)); } Ev::Focus(on) => if on { self.act(App::back_here); } else { self.menu_shut(); self.act(App::untie); if self.on == On::Edit { self.focus(On::View); } },
-            Ev::Shown(on) => { self.act(|a| a.show(on)); if on { self.all(); } } Ev::Close => if self.act(App::stay) != Some(true) { self.gone = true; self.glass.quit(); }, Ev::Net => { self.act(App::on_net); } Ev::Shove(x, y) => { self.act(|a| a.shoved(x, y)); } Ev::Go(back) => { self.act(|a| a.hist_go(back)); } Ev::Touch(how, id, x, y) => self.finger(how, id, x, y), Ev::Night => { self.act(App::retheme); } Ev::Back => if self.menu.is_some() { self.menu_shut(); } else if self.on == On::Addr { self.focus(On::View); } else if self.act(App::step_back) != Some(true) { self.glass.leave(); }, Ev::Open(u) => { self.act(|a| a.handed(&u)); }
+            Ev::Shown(on) => { self.act(|a| a.show(on)); if on { self.all(); } } Ev::Close => if self.act(App::stay) != Some(true) { self.gone = true; }, Ev::Net => { self.act(App::on_net); } Ev::Shove(x, y) => { self.act(|a| a.shoved(x, y)); } Ev::Go(back) => { self.act(|a| a.hist_go(back)); } Ev::Touch(how, id, x, y) => self.finger(how, id, x, y), Ev::Night => { self.act(App::retheme); } Ev::Back => if self.menu.is_some() { self.menu_shut(); } else if self.on == On::Addr { self.focus(On::View); } else if self.act(App::step_back) != Some(true) { self.glass.leave(); }, Ev::Open(u) => { self.act(|a| a.handed(&u)); }
         }
         if std::mem::take(&mut self.blur) && self.edit.is_some() && self.on != On::Edit { self.act(App::edit_blur); }
     }

@@ -60,7 +60,7 @@ final class Hilo {
         if llegado.isEmpty { return -1 }
         let k = min(n, llegado.count)
         llegado.copyBytes(to: b, count: k)
-        if k == llegado.count { llegado = Data() } else { llegado = Data(llegado.dropFirst(k)) }
+        llegado = Data(llegado.dropFirst(k))
         return Int32(k)
     }
     func escribe(_ b: UnsafePointer<UInt8>, _ n: Int) -> Int32 {

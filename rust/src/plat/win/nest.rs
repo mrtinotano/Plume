@@ -6,12 +6,8 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::Read;
 use std::sync::{Arc, Mutex, mpsc::{Receiver, Sender, channel}};
-use std::os::windows::io::{AsRawHandle, FromRawHandle}; use crate::app::Filed; use crate::plat::lent::Loan; use crate::wire::{Chosen, Wire};
+use std::os::windows::io::{AsRawHandle, FromRawHandle}; use crate::app::Filed; use crate::plat::lent::Loan; use crate::wire::{Chosen, Wire}; use crate::plat::line::*;
 
-/// Cada orden son cuatro números: cuál, para qué proceso, cuántos bytes y con qué número. Se contesta a todas menos a la de quitar, por orden, con cuatro: cuál, con qué número, y por
-/// dónde se escribe y se lee o cómo conoce cada uno la memoria. La última es el proceso de la tarjeta de una web: la respuesta son tres números que solo valen en ella (los dos tubos van juntos en el primero).
-/// Las de los archivos (`shelf.rs`): uno nuevo en Descargas (detrás va su nombre, y el tercer número es lo que ocupa), ya está entero o no (se contesta con cómo se llama al final), y enseñarlo en su carpeta.
-const BORN: u64 = 1; const SHEET: u64 = 2; const KILL: u64 = 3; const CARD: u64 = 4; const STORE: u64 = 5; const SHELVE: u64 = 6; const SHOW: u64 = 7; /** preguntar a la persona por archivos: para qué web, y detrás qué se admite, de quién es y si son varios. Se contesta con los que ha elegido, ya abiertos en esa web y solo para leer */ const PICK: u64 = 8; /** imprimir: para qué web, y detrás qué es y de quién. Se contesta con el tubo por el que mandar las hojas, ya abierto en esa web y solo para escribir, y cómo son */ const PRINT: u64 = 9; /** la persona ha elegido impresora, o que no: también se lo dice el lanzador a sí mismo */ const PAPER: u64 = u64::MAX - 1; /** la persona ha terminado; no viene de la ventana, se lo dice el lanzador a sí mismo */ const CHOSE: u64 = u64::MAX; /** dejar eso en uno de nuestros archivos, o quitarlo: el segundo número es lo que ocupa el nombre y el cuarto, si es para quitarlo. Se contesta con si se ha podido */ const KEEP: u64 = 11; /** apuntarse en Windows o quitarse (ver `deed.rs`). Se contesta con cómo está */ const SETUP: u64 = 10; /** que la persona demuestre quién es (ver `proof.rs`). Se contesta con 1 si lo es */ const PROVE: u64 = 12; /** leer un archivo de este equipo: detrás va cuál. Se contesta con él, ya abierto en la ventana, si se le puede prestar */ const LEND: u64 = 13; /** ya ha contestado: se lo dice el lanzador a sí mismo */ const SURE: u64 = u64::MAX - 2; /** y si deja guardar un programa */ const LEAVE: u64 = u64::MAX - 3; const TEXT: u64 = 4096; /** el archivo más grande que se guarda */ const HEAVY: u64 = 64 << 20; const MOST: usize = 250;
 /** lo que la ventana no usa: cambiar de escritorio, la pantalla o los ajustes del equipo, y apagarlo */ pub const WINDOW: u32 = 0xD8;
 pub const PIPE: &str = "NAV_TUBO"; const NAME: &str = "navegador.web."; const NET: &str = "navegador.red";
 /// Windows no admite una lista vacía si no es nula.
@@ -120,7 +116,7 @@ pub fn attend(dir: &std::path::Path, free: bool, loan: Option<Loan>) -> bool {
     unsafe { let mut m: Msg = zeroed(); PeekMessageW(&mut m, null_mut(), 0, 0, 0); }   // para Windows, esto ya ha arrancado: fuera el reloj de espera
     calm(); let ((d, desk), env) = (hide(), environ()); let (mut r, mut w) = (file(r2.0 as u64), file(w1.0 as u64)); std::mem::forget((r2, w1)); let key = key.ok().and_then(|t| t.join().ok()).flatten(); let _ = w.write_all(&[&[key.is_some() as u8][..], &key.unwrap_or_default()].concat()); let mut webs: Vec<Web> = vec![]; let mut shelf = shelf::Shelf::default(); let mut asking = shelf::Asking::default(); let mut printing = press::Asking::default(); let mut proving = shelf::Asking::default(); let mut doubt: VecDeque<(u64, String)> = VecDeque::new(); let mut doubting = shelf::Asking::default();   // los programas por los que falta preguntar: de uno en uno
     let (tx, rx) = channel::<([u64; 4], String)>(); let more = tx.clone(); let at = dir.to_path_buf(); let mut todo = VecDeque::new();
-    let _ = std::thread::Builder::new().stack_size(64 << 10).spawn(move || { let mut q = [0u8; 32]; while r.read_exact(&mut q).is_ok() { let q: [u64; 4] = std::array::from_fn(|k| u64::from_le_bytes(q[k * 8..][..8].try_into().unwrap())); let mut b = vec![]; if q[0] == KEEP { if q[1] > q[2] || q[2] > HEAVY { break; } b.resize(q[2] as usize, 0); if r.read_exact(&mut b).is_err() { break; } let (n, b) = b.split_at(q[1] as usize); let n = String::from_utf8_lossy(n); let ok = crate::kept::ours(&n) && crate::kept::put(&at.join(&*n), (q[3] == 0).then_some(b)); if tx.send(([KEEP, ok as u64, 0, 0], String::new())).is_err() { break; } continue; } if matches!(q[0], STORE | PICK | PRINT | LEND) { if q[2] > TEXT { break; } b.resize(q[2] as usize, 0); if r.read_exact(&mut b).is_err() { break; } } if tx.send((q, String::from_utf8_lossy(&b).into_owned())).is_err() { break; } } let _ = tx.send(([0; 4], String::new())); });
+    listen(r, at, tx);
     while let Some(([what, id, n, no], text)) = todo.pop_front().or_else(|| rx.recv().ok()) {
         todo.extend(rx.try_iter()); let mut say = |l: [u64; 4], t: &[u8]| w.write_all(&[&l.map(u64::to_le_bytes).concat()[..], t].concat()).is_ok(); let gone = |id: u64| todo.iter().any(|t| t.0[0] == KILL && t.0[1] == id);
         let (mut what, mut text, mut next) = (what, text, false); let no_ = [STORE, id, 0, 1]; if what == STORE && crate::save::acts(&crate::save::tidy(&text)) { if doubt.len() >= 20 { if !say(no_, b"-") { break; } continue; } doubt.push_back((id, std::mem::take(&mut text))); next = doubt.len() == 1; what = LEAVE; }
@@ -153,11 +149,6 @@ fn sweep() {
 }
 
 // ---------- la ventana ----------
-/// Un extremo de un tubo que todavía no existe: quien lo use espera a que nazca el proceso. Nunca es la ventana, son los hilos que hablan con él.
-struct Late(Receiver<File>, Option<File>);
-impl Late { fn get(&mut self) -> std::io::Result<&mut File> { if self.1.is_none() { self.1 = self.0.recv().ok(); } self.1.as_mut().ok_or(std::io::ErrorKind::NotFound.into()) } }
-impl Read for Late { fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { self.get()?.read(b) } }
-impl Write for Late { fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.get()?.write(b) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } }
 type Wait = (Sender<File>, Sender<File>);
 /// La mano con la que la ventana pide cosas al lanzador. Pide y sigue: con el equipo muy cargado, un proceso puede tardar en nacer.
 pub struct Hand { /** la llave de lo guardado: lo primero que manda el lanzador */ key: Receiver<[u8; 32]>, say: Arc<Mutex<Say>>, sheets: Receiver<(u32, u64, u64)>, cards: Receiver<(u32, u64, u64)>, files: Receiver<Filed>, /** si se ha podido escribir */ acks: Option<Receiver<bool>>, /** lo prestado */ loans: Option<Receiver<u64>> }

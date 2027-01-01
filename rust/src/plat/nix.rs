@@ -9,6 +9,7 @@ mod http; pub use http::{Cord, OUTER, http}; mod pen; mod desk; mod nest; mod pr
 #[cfg(any(target_os = "linux", target_os = "android"))] mod cage;
 #[cfg(target_os = "android")] mod android; #[cfg(target_os = "android")] pub use android::*; #[cfg(target_vendor = "apple")] mod apple; #[cfg(target_vendor = "apple")] pub use apple::*; #[cfg(not(target_os = "linux"))] mod host;
 #[cfg(target_os = "linux")] mod ssl; #[cfg(target_os = "linux")] mod x11; #[cfg(target_os = "linux")] mod linux; #[cfg(target_os = "linux")] pub use linux::*;
+#[cfg(any(target_os = "linux", target_os = "android"))] mod kernel; #[cfg(any(target_os = "linux", target_os = "android"))] pub use kernel::*;
 
 // ---------- letras ----------
 pub const ICONS: &[u8] = b"plume icons"; pub const LCD: bool = false;
@@ -28,15 +29,11 @@ fn letter(p: &Path) -> Option<std::fs::File> { match nest::letter(p) { Some(f) =
 #[repr(C)] pub(self) struct Poll { fd: c_int, want: i16, got: i16 }
 #[repr(C)] struct Tm { v: [c_int; 9], off: std::ffi::c_long, zone: *const c_char, more: [u64; 4] }
 /// Memoria que comparten dos procesos: la web dibuja en ella y la ventana lo enseña. Lo que cambie a medias solo son colores, así que da igual cuándo.
-pub struct Sheet { p: *mut u32, n: usize }
+pub struct Sheet { pub(super) p: *mut u32, pub(super) n: usize }
 unsafe impl Send for Sheet {}
 impl Sheet {
     /// `code` es el descriptor con el que la conoce este proceso; `n`, cuántos píxeles.
     pub fn open(code: u64, n: usize, write: bool) -> Option<Sheet> { if code == 0 || n == 0 { return None; } let f = given(code)?; if (f.metadata().ok()?.len() as usize) < n * 4 { return None; } let p = unsafe { mmap(std::ptr::null_mut(), n * 4, if write { 3 } else { 1 }, 1, f.as_raw_fd(), 0) }; (p as isize != -1).then_some(Sheet { p: p as *mut u32, n }) }
-    fn fits(&self, at: usize, n: usize) -> bool { at.checked_add(n).is_some_and(|e| e <= self.n) }
-    pub fn put(&self, at: usize, px: &[u32]) { if self.fits(at, px.len()) { unsafe { std::ptr::copy_nonoverlapping(px.as_ptr(), self.p.add(at), px.len()); } } }
-    #[allow(dead_code)] pub fn put_bytes(&self, at: usize, b: &[u8]) { if self.fits(at, b.len().div_ceil(4)) { unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), self.p.add(at) as *mut u8, b.len()); } } }
-    pub fn get(&self, at: usize, px: &mut [u32]) { if self.fits(at, px.len()) { unsafe { std::ptr::copy_nonoverlapping(self.p.add(at), px.as_mut_ptr(), px.len()); } } }
     #[cfg(test)] pub fn pair(n: usize) -> (u64, u64) { use std::os::fd::IntoRawFd; let f = shared(n * 4).unwrap(); (f.try_clone().unwrap().into_raw_fd() as u64, f.into_raw_fd() as u64) }
 }
 impl Drop for Sheet { fn drop(&mut self) { unsafe { munmap(self.p as *mut c_void, self.n * 4); } } }
@@ -62,7 +59,6 @@ pub fn secret(dir: &Path) -> Option<[u8; 32]> {
 }
 /// Le cambia el nombre, sin pisar nada.
 pub fn rename_new(a: &Path, b: &Path) -> bool { match std::fs::hard_link(a, b) { Ok(()) => std::fs::remove_file(a).is_ok(), Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false, Err(_) => b.symlink_metadata().is_err() && std::fs::rename(a, b).is_ok() } }   // los discos sin enlaces, a la antigua
-pub fn print(s: &str) { use std::io::Write; let _ = std::io::stdout().write_all(s.as_bytes()); let _ = std::io::stdout().flush(); }
 /// Fecha universal (año, mes, día de la semana, día, hora, minuto, segundo, milésima) en la hora local de ese día.
 pub fn to_local(u: [u16; 8]) -> [u16; 8] {
     let (y, m) = (u[0] as i64 - (u[1] <= 2) as i64, (u[1] as i64 + 9) % 12); let era = y.div_euclid(400); let yoe = y - era * 400; let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + (m * 153 + 2) / 5 + u[3] as i64 - 1 - 719468; let t = days * 86400 + u[4] as i64 * 3600 + u[5] as i64 * 60 + u[6] as i64;

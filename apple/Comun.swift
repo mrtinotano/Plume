@@ -4,6 +4,7 @@ import Foundation
 import IOSurface
 import LocalAuthentication
 import QuartzCore
+import UniformTypeIdentifiers
 
 func avisa(_ que: Int32, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Double = 0) { plume_avisa(que, Int32(clamping: a), Int32(clamping: b), Int32(clamping: c), Float(d), nil, 0) }
 func avisa(_ que: Int32, texto: String, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0) { var t = texto; t.withUTF8 { p in plume_avisa(que, Int32(clamping: a), Int32(clamping: b), Int32(clamping: c), 0, p.baseAddress, p.count) } }
@@ -13,6 +14,8 @@ func tecla(_ n: Int, _ como: Int, _ m: Int, _ t: String? = nil) { if let t { avi
 func pulsa(_ n: Int, _ m: Int = 0) { tecla(n, 0, m); tecla(n, 2, m) }
 /// Un texto en el idioma de la persona.
 func dice(_ s: String) -> String { var b = [UInt8](repeating: 0, count: 400); let n = plume_dice(s, &b, b.count); return String(decoding: b[..<n], as: UTF8.self) }
+/// Los que admite una web («*.png;*.jpg»), como los llama el sistema.
+func tipos(_ s: String) -> [UTType] { s.split(separator: ";").compactMap { UTType(filenameExtension: $0.replacingOccurrences(of: "*.", with: "")) } }
 func esWeb(_ u: URL) -> Bool { ["http", "https"].contains(u.scheme?.lowercased() ?? "") }
 
 /// Lo que hace la ventana de cada sistema.
@@ -28,6 +31,8 @@ final class Pantalla {
     let capa = CALayer()
     private var l: [IOSurface] = [], falta: [CGRect] = [], w = 0, h = 0
     private(set) var ultima: IOSurface?
+    /// El sitio que ocupa, y a cuántos puntos de verdad por cada punto del sistema.
+    func mide(_ r: CGRect, _ k: Double) { CATransaction.begin(); CATransaction.setDisableActions(true); capa.contentsScale = k; capa.frame = r; CATransaction.commit(); if !r.isEmpty { avisa(1, Int((r.width * k).rounded()), Int((r.height * k).rounded()), 0, k) } }
     init() { capa.isOpaque = true; capa.contentsGravity = .topLeft; capa.backgroundColor = CGColor(red: 27 / 255, green: 28 / 255, blue: 31 / 255, alpha: 1) }
     func pinta(_ px: UnsafePointer<UInt32>, _ w: Int, _ h: Int, _ x: Int, _ y: Int, _ a: Int, _ b: Int) {
         if (w, h) != (self.w, self.h) {
@@ -40,7 +45,8 @@ final class Pantalla {
         guard let i = l.indices.first(where: { l[$0] !== ultima && !l[$0].isInUse }) ?? l.indices.first(where: { l[$0] !== ultima }) else { return }
         let s = l[i], r = falta[i]; falta[i] = .null
         s.lock(options: [], seed: nil)
-        for f in Int(r.minY)..<Int(r.maxY) { memcpy(s.baseAddress + f * s.bytesPerRow + Int(r.minX) * 4, px + f * w + Int(r.minX), Int(r.width) * 4) }
+        // Rust no rellena la opacidad, y el sistema la mira aunque se le diga que no hace falta.
+        let k = Int(r.width); for f in Int(r.minY)..<Int(r.maxY) { let a = (s.baseAddress + f * s.bytesPerRow + Int(r.minX) * 4).assumingMemoryBound(to: UInt32.self), de = px + f * w + Int(r.minX); for i in 0..<k { a[i] = de[i] | 0xFF00_0000 } }
         s.unlock(options: [], seed: nil)
         ultima = s
         DispatchQueue.main.async { [capa] in CATransaction.begin(); CATransaction.setDisableActions(true); capa.contents = s; CATransaction.commit() }

@@ -10,4 +10,6 @@ pub use nix::*;
 /// Los archivos de la persona.
 pub mod lent;
 mod cpu;
+mod line;
+pub use line::print;
 pub use cpu::*;

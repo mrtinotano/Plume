@@ -84,7 +84,7 @@ final class Plume: NSObject, NSApplicationDelegate, NSWindowDelegate, Ventana {
     }
     private func elige(_ n: Int, _ t: [String]) {
         let p = NSOpenPanel(); p.allowsMultipleSelection = t.first == "1"; p.canChooseDirectories = false; p.message = t.count > 2 ? t[2] : ""
-        if t.count > 1 { p.allowedContentTypes = t[1].split(separator: ";").compactMap { UTType(filenameExtension: $0.replacingOccurrences(of: "*.", with: "")) } }
+        if t.count > 1 { p.allowedContentTypes = tipos(t[1]) }
         p.beginSheetModal(for: v) { r in avisa(21, texto: r == .OK ? p.urls.map(\.path).joined(separator: "\0") : "", n) }
     }
     private func imprime(_ u: URL) {
@@ -101,13 +101,12 @@ final class Plume: NSObject, NSApplicationDelegate, NSWindowDelegate, Ventana {
     private func menu() -> NSMenu {
         let m = NSMenu()
         func grupo(_ titulo: String, _ l: [NSMenuItem]) { let i = NSMenuItem(), s = NSMenu(title: titulo); l.forEach(s.addItem); i.submenu = s; m.addItem(i) }
-        func punto(_ t: String, _ k: String, _ f: Selector, _ n: Int = 0, _ con: NSEvent.ModifierFlags = .command, a: AnyObject? = nil) -> NSMenuItem { let i = NSMenuItem(title: dice(t), action: f, keyEquivalent: k); i.keyEquivalentModifierMask = con; i.tag = n; i.target = a; return i }
+        func punto(_ t: String, _ k: String, _ f: Selector, _ n: Int = 0, _ con: NSEvent.ModifierFlags = .command) -> NSMenuItem { let i = NSMenuItem(title: dice(t), action: f, keyEquivalent: k); i.keyEquivalentModifierMask = con; i.tag = n; return i }
         let atajo = #selector(Plume.atajo(_:))
         grupo("Plume", [punto("Ocultar", "h", #selector(NSApplication.hide(_:))), punto("Salir", "q", #selector(NSApplication.terminate(_:)))])
-        grupo(dice("Archivo"), [punto("Pestaña nueva", "t", atajo, 84, a: self), punto("Ventana nueva", "n", atajo, 78, a: self), punto("Ventana privada", "N", atajo, 78 | 4 << 8, a: self), .separator(), punto("Cerrar esta pestaña", "w", atajo, 87, a: self), punto("Imprimir", "p", atajo, 80, a: self)])
-        grupo(dice("Edición"), [punto("Deshacer", "z", atajo, 90, a: self), punto("Rehacer", "Z", atajo, 89, a: self), .separator(), punto("Cortar", "x", atajo, 88, a: self), punto("Copiar", "c", atajo, 67, a: self), punto("Pegar", "v", atajo, 86, a: self), punto("Seleccionar todo", "a", atajo, 65, a: self), .separator(), punto("Buscar en la página", "f", atajo, 70, a: self)])
-        let w = [punto("Minimizar", "m", #selector(NSWindow.performMiniaturize(_:))), punto("Pantalla completa", "f", #selector(NSWindow.toggleFullScreen(_:)), 0, [.command, .control])]
-        grupo(dice("Ventana"), w)
+        grupo(dice("Archivo"), [punto("Pestaña nueva", "t", atajo, 84), punto("Ventana nueva", "n", atajo, 78), punto("Ventana privada", "N", atajo, 78 | 4 << 8), .separator(), punto("Cerrar esta pestaña", "w", atajo, 87), punto("Imprimir", "p", atajo, 80)])
+        grupo(dice("Edición"), [punto("Deshacer", "z", atajo, 90), punto("Rehacer", "Z", atajo, 89), .separator(), punto("Cortar", "x", atajo, 88), punto("Copiar", "c", atajo, 67), punto("Pegar", "v", atajo, 86), punto("Seleccionar todo", "a", atajo, 65), .separator(), punto("Buscar en la página", "f", atajo, 70)])
+        grupo(dice("Ventana"), [punto("Minimizar", "m", #selector(NSWindow.performMiniaturize(_:))), punto("Pantalla completa", "f", #selector(NSWindow.toggleFullScreen(_:)), 0, [.command, .control])])
         return m
     }
     /// Lo mismo que esas teclas con Ctrl, que es como se llaman por dentro.
@@ -142,10 +141,7 @@ final class Lienzo: NSView, NSTextInputClient {
     override var acceptsFirstResponder: Bool { true }
     override var isOpaque: Bool { true }
     private var escala: Double { Double(window?.backingScaleFactor ?? 2) }
-    func mide() {
-        CATransaction.begin(); CATransaction.setDisableActions(true); pantalla.capa.contentsScale = escala; pantalla.capa.frame = bounds; CATransaction.commit()
-        if window != nil { avisa(1, Int((bounds.width * escala).rounded()), Int((bounds.height * escala).rounded()), 0, escala) }
-    }
+    func mide() { if window != nil { pantalla.mide(bounds, escala) } }
     override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); mide() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); mide() }
 

@@ -8,7 +8,7 @@ pub(super) const ICON: i32 = 32; pub(super) const ICON_LEN: usize = (ICON * ICON
 /// La pestaña que lleva el ratón: cuál, por dónde está cogida, dónde se pulsó, dónde va, y si ya se ha movido.
 #[derive(Clone, Copy)] struct Hold { id: u32, grab: f32, from: i32, x: i32, on: bool }
 /// `over`: sobre qué está el ratón (0: nada). `rest`: dónde se paró y cuándo. `tip`: qué dice el bocadillo, dónde y hasta cuándo. `mutes`: sitios callados. `noise`: qué pestañas suenan.
-#[derive(Default)] pub(super) struct Bar { hold: Option<Hold>, over: u32, rest: Option<(i32, Instant)>, tip: Option<(String, i32, Instant)>, pub mutes: Vec<String>, noise: Vec<(u32, u8)>, /** no se guarda nada de lo que se hace */ pub private: bool, /** se maneja con los dedos */ pub touch: bool }
+#[derive(Default)] pub(super) struct Bar { hold: Option<Hold>, over: u32, rest: Option<(i32, Instant)>, tip: Option<(String, i32, Instant)>, pub mutes: Vec<String>, noise: Vec<(u32, u8)>, /** no se guarda nada de lo que se hace */ pub private: bool }
 type Spot = (u32, [i32; 4], String);
 const PLUS: u32 = 5000; const TOOL: u32 = 6000; const EXT: u32 = 7000; const STAR: u32 = 8000; const MORE: u32 = 9000;
 pub(super) const C_PRIV: u32 = 0xFF2D_2140; const C_OVER: u32 = 0xFF3C_3F46;

@@ -12,18 +12,14 @@ use std::time::Duration;
 
 pub const FONTS: [&[&str]; 6] = [&["Noto Serif"], &["Roboto", "Roboto Flex"], &["Droid Sans Mono", "Cutive Mono"], &["Roboto", "Google Sans"], &["Coming Soon", "Roboto"], &["Roboto Condensed", "Roboto"]];
 pub const EMOJI: &str = "Noto Color Emoji";
-pub const SPARE: &[(u32, u32, &str)] = &[(0, u32::MAX, "Roboto"), (0x3000, 0xFFEF, "Noto Sans CJK JP"), (0x590, 0x5FF, "Noto Sans Hebrew"), (0x600, 0x6FF, "Noto Naskh Arabic"), (0x900, 0x97F, "Noto Sans Devanagari"), (0xE00, 0xE7F, "Noto Sans Thai"), (0, u32::MAX, "Noto Sans Symbols"), (0, u32::MAX, "Noto Sans Symbols2"), (0, u32::MAX, "Noto Sans Symbols Subsetted"), (0, u32::MAX, "Noto Serif")];
+pub const SPARE: &[(u32, u32, &str)] = &[(0x1F1E6, 0x1F1FF, "Noto Color Emoji Flags"), (0, u32::MAX, "Roboto"), (0x3000, 0xFFEF, "Noto Sans CJK JP"), (0x590, 0x5FF, "Noto Sans Hebrew"), (0x600, 0x6FF, "Noto Naskh Arabic"), (0x900, 0x97F, "Noto Sans Devanagari"), (0xE00, 0xE7F, "Noto Sans Thai"), (0, u32::MAX, "Noto Sans Symbols"), (0, u32::MAX, "Noto Sans Symbols2"), (0, u32::MAX, "Noto Sans Symbols Subsetted"), (0, u32::MAX, "Noto Serif")];
 pub fn font_dirs() -> Vec<PathBuf> { ["/system/fonts", "/product/fonts"].map(PathBuf::from).into() }
 /// La red y el sonido van en el proceso de la ventana: aquí los dos son del sistema, y Android ya la encierra entera.
 pub const INSIDE: bool = true;
 /** cada web, en un proceso suyo */ pub const ALONE: bool = false;
-unsafe extern "C" { fn syscall(n: c_long, ...) -> c_long; fn fcntl(f: c_int, c: c_int, ...) -> c_int; fn prctl(what: c_int, ...) -> c_int; fn mallopt(k: c_int, v: c_int) -> c_int; }
-/// Memoria para repartir entre procesos. Nadie la puede encoger después: si no, quien la mirara se caería.
-pub(super) fn shared(n: usize) -> Option<std::fs::File> { let nr: c_long = if cfg!(target_arch = "x86_64") { 319 } else { 279 }; unsafe { let f = syscall(nr, c"plume".as_ptr(), 3 as c_long) as c_int; if f < 0 { return None; } let f: std::fs::File = OwnedFd::from_raw_fd(f).into(); (f.set_len(n as u64).is_ok() && fcntl(f.as_raw_fd(), 1033, 7 as c_int) == 0).then_some(f) } }
+unsafe extern "C" { fn mallopt(k: c_int, v: c_int) -> c_int; }
 pub fn trim() { unsafe { mallopt(-101, 0); } }
-pub fn private_bytes() -> usize { std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| { let v: Vec<usize> = s.split(' ').filter_map(|n| n.trim().parse().ok()).collect(); Some((v.get(1)? - v.get(2)?) * 4096) }).unwrap_or(0) }
 pub(super) fn tls_ready() {} pub(super) fn sound_ready() {}
-pub(super) fn tied() { unsafe { prctl(1, 9 as c_long, 0 as c_long, 0 as c_long, 0 as c_long); } }
 /// Dónde ha dejado Android los programas de la aplicación.
 static LIBS: OnceLock<PathBuf> = OnceLock::new();
 pub(super) fn exe() -> Option<PathBuf> { Some(LIBS.get()?.join("libnido.so")) }

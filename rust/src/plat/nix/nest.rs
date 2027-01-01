@@ -4,6 +4,7 @@ use super::*;
 use crate::app::{App, Filed};
 use crate::plat::lent::{LAB, Loan, Shelf, open};
 use crate::wire::{Chosen, Pipe, Wire, join};
+use crate::plat::line::*;
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -15,9 +16,6 @@ use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// Las mismas órdenes que en Windows (ver `win/nest.rs`), de cuatro números. Aquí lo abierto va pegado a la respuesta, y a una web le llega por su tubo con un número que solo vale en ella.
-const BORN: u64 = 1; const SHEET: u64 = 2; const KILL: u64 = 3; const STORE: u64 = 5; const SHELVE: u64 = 6; const SHOW: u64 = 7; const PICK: u64 = 8; const PRINT: u64 = 9; const SETUP: u64 = 10; const KEEP: u64 = 11; /** que la persona demuestre quién es: se contesta con 1 si lo es */ const PROVE: u64 = 12; const LEND: u64 = 13; /** ya ha contestado */ const SURE: u64 = u64::MAX - 2; /** la persona ha elegido archivos; se lo dice el lanzador a sí mismo */ const CHOSE: u64 = u64::MAX;
-const TEXT: u64 = 4096; /** el archivo más grande que se guarda */ const HEAVY: u64 = 64 << 20; const MOST: usize = 250;
 /// El número del proceso de la red y el del que suena; los de las webs empiezan en 1 y caben en 32 bits.
 const RED: u64 = 0; const VOZ: u64 = 1 << 32; /** el de la red que sí puede entrar en la de casa */ const CASA: u64 = 2 << 32;
 
@@ -29,7 +27,7 @@ unsafe extern "C" { fn sendmsg(s: c_int, m: *const Msg, f: c_int) -> isize; fn r
 const SOL: i32 = if cfg!(target_vendor = "apple") { 0xFFFF } else { 1 }; const LEAD: usize = size_of::<Len>() + 8; /** caben en un envío */ const FEW: usize = 8;
 fn put_fds(s: &UnixStream, b: &[u8], fds: &[RawFd]) -> bool {
     let mut ctl = [0u64; 8]; let n = LEAD + fds.len() * 4; if fds.len() > FEW || b.is_empty() { return false; } let c = ctl.as_mut_ptr() as *mut u8; let mut iov = Iov { p: b.as_ptr() as *mut c_void, n: b.len() };
-    unsafe { (c as *mut Len).write(n as Len); (c.add(size_of::<Len>()) as *mut [i32; 2]).write([SOL, 1]); for (k, f) in fds.iter().enumerate() { (c.add(LEAD + k * 4) as *mut i32).write(*f); } let some = !fds.is_empty(); let m = Msg { name: std::ptr::null_mut(), name_n: 0, iov: &mut iov, iov_n: 1, ctl: if some { c as *mut c_void } else { std::ptr::null_mut() }, ctl_n: if some { n.next_multiple_of(8) as Len } else { 0 }, flags: 0 };
+    unsafe { (c as *mut Len).write(n as Len); (c.add(size_of::<Len>()) as *mut [i32; 2]).write([SOL, 1]); for (k, f) in fds.iter().enumerate() { (c.add(LEAD + k * 4) as *mut i32).write(*f); } let some = !fds.is_empty(); /* ni un byte de más: el Mac lo rechaza */ let m = Msg { name: std::ptr::null_mut(), name_n: 0, iov: &mut iov, iov_n: 1, ctl: if some { c as *mut c_void } else { std::ptr::null_mut() }, ctl_n: if some { n as Len } else { 0 }, flags: 0 };
         let sent = loop { let r = sendmsg(s.as_raw_fd(), &m, 0); if r >= 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted { break r; } }; sent > 0 && { let mut w = s; w.write_all(&b[sent as usize..]).is_ok() } }
 }
 /// Lee justo eso, y apunta detrás de los que haya lo que venga abierto.
@@ -40,7 +38,6 @@ fn get_fds(s: &UnixStream, b: &mut [u8], got: &mut VecDeque<OwnedFd>) -> bool {
         if m.ctl_n as usize >= LEAD { unsafe { let c = ctl.as_ptr() as *const u8; let n = (c as *const Len).read() as usize; if (c.add(size_of::<Len>()) as *const [i32; 2]).read() == [SOL, 1] { for k in 0..(n.min(64) - LEAD) / 4 { let f = OwnedFd::from_raw_fd((c.add(LEAD + k * 4) as *const i32).read()); if cfg!(target_vendor = "apple") { fcntl(f.as_raw_fd(), 2, 1 as c_int); } got.push_back(f); } } } }
     } true
 }
-fn nums(b: &[u8]) -> [u64; 4] { std::array::from_fn(|k| u64::from_le_bytes(b[k * 8..][..8].try_into().unwrap())) }
 fn raw(f: File) -> u64 { use std::os::fd::IntoRawFd; f.into_raw_fd() as u64 }
 
 // ---------- el lanzador ----------
@@ -72,7 +69,7 @@ fn serve_letters(d: &mut UnixStream) {
 /// Se queda a las órdenes de la ventana hasta que se cierre. `loan`: lo que ha abierto la persona.
 pub fn attend(dir: &Path, line: UnixStream, loan: Option<Loan>) {
     let key = secret(dir); let mut w = &line; let _ = w.write_all(&[&[key.is_some() as u8][..], &key.unwrap_or_default()].concat()); let (mut webs, mut shelf, mut todo): (Vec<Web>, Shelf, VecDeque<([u64; 4], String)>) = Default::default(); let asking = Arc::new(AtomicBool::new(false)); let (tx, rx) = channel::<([u64; 4], String)>(); let (more, at) = (tx.clone(), dir.to_path_buf()); let Ok(mut r) = line.try_clone() else { return };
-    let _ = std::thread::Builder::new().stack_size(64 << 10).spawn(move || { let mut q = [0u8; 32]; while r.read_exact(&mut q).is_ok() { let q = nums(&q); let mut b = vec![]; if q[0] == KEEP { if q[1] > q[2] || q[2] > HEAVY { break; } b.resize(q[2] as usize, 0); if r.read_exact(&mut b).is_err() { break; } let (n, b) = b.split_at(q[1] as usize); let n = String::from_utf8_lossy(n); let ok = crate::kept::ours(&n) && crate::kept::put(&at.join(&*n), (q[3] == 0).then_some(b)); if tx.send(([KEEP, ok as u64, 0, 0], String::new())).is_err() { break; } continue; } if matches!(q[0], STORE | PICK | PRINT | LEND) { if q[2] > TEXT { break; } b.resize(q[2] as usize, 0); if r.read_exact(&mut b).is_err() { break; } } if tx.send((q, String::from_utf8_lossy(&b).into_owned())).is_err() { break; } } let _ = tx.send(([0; 4], String::new())); });
+    listen(r, at, tx);
     while let Some(([what, id, n, no], text)) = todo.pop_front().or_else(|| rx.recv().ok()) {
         todo.extend(rx.try_iter()); let say = |l: [u64; 4], t: &[u8], fds: &[RawFd]| put_fds(&line, &[&l.map(u64::to_le_bytes).concat()[..], t].concat(), fds); let gone = |id: u64| todo.iter().any(|t| t.0[0] == KILL && t.0[1] == id);
         let ok = match what {
@@ -92,11 +89,6 @@ pub fn attend(dir: &Path, line: UnixStream, loan: Option<Loan>) {
 }
 
 // ---------- la ventana ----------
-/// Un extremo de un tubo que todavía no existe: quien lo use espera a que nazca el proceso. Nunca es la ventana, son los hilos que hablan con él.
-struct Late(Receiver<File>, Option<File>);
-impl Late { fn get(&mut self) -> std::io::Result<&mut File> { if self.1.is_none() { self.1 = self.0.recv().ok(); } self.1.as_mut().ok_or(std::io::ErrorKind::NotFound.into()) } }
-impl Read for Late { fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { self.get()?.read(b) } }
-impl Write for Late { fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.get()?.write(b) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } }
 type Wait = (Sender<File>, Sender<File>);
 /// La mano con la que la ventana pide cosas al lanzador. Pide y sigue: con el equipo muy cargado, un proceso puede tardar en nacer.
 pub struct Hand { key: Receiver<[u8; 32]>, say: Arc<Mutex<Say>>, sheets: Receiver<(u32, u64, u64)>, files: Receiver<Filed>, /** si se ha podido escribir */ acks: Option<Receiver<bool>>, /** lo prestado */ loans: Option<Receiver<Option<File>>> }

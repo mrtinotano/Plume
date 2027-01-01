@@ -10,15 +10,9 @@ pub const EMOJI: &str = "Noto Color Emoji";
 /** la red y el sonido, en procesos aparte; y cada web, en uno */ pub const INSIDE: bool = false; pub const ALONE: bool = false;
 pub const SPARE: &[(u32, u32, &str)] = &[(0, u32::MAX, "DejaVu Sans"), (0, u32::MAX, "Noto Sans"), (0x3000, 0x9FFF, "Noto Sans CJK JP"), (0xAC00, 0xD7AF, "Noto Sans CJK KR"), (0x3000, 0xFFEF, "Noto Sans CJK SC"), (0x590, 0x5FF, "Noto Sans Hebrew"), (0x600, 0x6FF, "Noto Sans Arabic"), (0x900, 0x97F, "Noto Sans Devanagari"), (0xE00, 0xE7F, "Noto Sans Thai"), (0x3000, 0x9FFF, "WenQuanYi Zen Hei"), (0x3000, 0x9FFF, "Droid Sans Fallback"), (0, u32::MAX, "Noto Sans Symbols"), (0, u32::MAX, "Noto Sans Symbols2"), (0, u32::MAX, "Symbola"), (0, u32::MAX, "FreeSans")];
 pub fn font_dirs() -> Vec<PathBuf> { let mut l: Vec<PathBuf> = vec!["/usr/share/fonts".into(), "/usr/local/share/fonts".into(), "/run/host/fonts".into()]; if let Some(h) = std::env::var_os("HOME") { l.push(Path::new(&h).join(".local/share/fonts")); l.push(Path::new(&h).join(".fonts")); } l }
-unsafe extern "C" { fn syscall(n: c_long, ...) -> c_long; fn ftruncate(f: c_int, n: i64) -> c_int; #[cfg(not(target_env = "musl"))] fn malloc_trim(n: usize) -> c_int; }
-#[cfg(target_arch = "x86_64")] const MEMFD: c_long = 319; #[cfg(target_arch = "aarch64")] const MEMFD: c_long = 279;
-/// Memoria para repartir entre procesos. Nadie la puede encoger después: si no, quien la mirara se caería.
-pub(super) fn shared(n: usize) -> Option<std::fs::File> { unsafe extern "C" { fn fcntl(f: c_int, c: c_int, ...) -> c_int; } unsafe { let f = syscall(MEMFD, c"plume".as_ptr(), 3u32) as c_int; if f < 0 { return None; } let f: std::fs::File = OwnedFd::from_raw_fd(f).into(); (ftruncate(f.as_raw_fd(), n as i64) == 0 && fcntl(f.as_raw_fd(), 1033, 7 as c_int) == 0).then_some(f) } }
+#[cfg(not(target_env = "musl"))] unsafe extern "C" { fn malloc_trim(n: usize) -> c_int; }
 pub fn trim() { #[cfg(not(target_env = "musl"))] unsafe { malloc_trim(0); } }
-pub fn private_bytes() -> usize { std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| { let v: Vec<usize> = s.split(' ').filter_map(|n| n.trim().parse().ok()).collect(); Some((v.get(1)? - v.get(2)?) * 4096) }).unwrap_or(0) }
 pub(super) use super::ssl::tls; pub(super) fn tls_ready() { super::ssl::ready(); }
-/// Ya en el proceso nuevo: que no sobreviva al lanzador.
-pub(super) fn tied() { unsafe extern "C" { fn prctl(what: c_int, ...) -> c_int; } unsafe { prctl(1, 9 as c_long, 0 as c_long, 0 as c_long, 0 as c_long); } }
 /// Este mismo programa, aunque lo hayan cambiado por otro más nuevo mientras está abierto.
 pub(super) fn exe() -> Option<PathBuf> { Some("/proc/self/exe".into()) }
 /// Entra en la caja que le toca a cada proceso (ver `cage.rs`).

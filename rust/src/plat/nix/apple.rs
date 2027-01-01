@@ -1,5 +1,5 @@
 //! Mac, iPhone y iPad: dónde están las cosas, la caja de cada proceso, el sonido, y el paso a Swift, que pone la ventana, el teclado y las conexiones cifradas (`apple/`).
-use super::host; use super::http::Line; use super::nest::{self, Kind}; pub use super::host::{choose, prove, view};
+use super::host; use super::http::Line; use super::nest::{self, Kind}; pub use super::host::{choose, prove, reveal, view};
 use crate::plat::lent;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::io::{ErrorKind, Result};
@@ -54,7 +54,6 @@ pub fn stamp(_: &Path, f: &std::fs::File) {
     #[cfg(target_os = "macos")] { unsafe extern "C" { fn fsetxattr(f: c_int, n: *const c_char, v: *const c_void, len: usize, at: u32, how: c_int) -> c_int; } let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs()); let v = format!("0081;{t:08x};Plume;"); unsafe { fsetxattr(f.as_raw_fd(), c"com.apple.quarantine".as_ptr(), v.as_ptr() as _, v.len(), 0, 0); } }
     #[cfg(not(target_os = "macos"))] let _ = f;
 }
-pub fn reveal(f: &Path) { host::reveal(f); }
 /// Lo que pide la persona en los ajustes: ser el navegador de siempre, y abrir otra ventana. Como en Windows, responde si ya lo es.
 pub(super) fn setup(what: u64) -> &'static str { if what > 0 && what < 6 { ask(host::ask::SETUP, what as i32, ""); } match calls().map(|c| (c.main)()) { Some(1) => "1", Some(0) => "0", _ => "" } }   // en el iPhone, eso se decide en los Ajustes del sistema
 
@@ -68,12 +67,13 @@ static CALLS: OnceLock<Calls> = OnceLock::new(); fn calls() -> Option<Calls> { C
 pub(super) fn ask(what: i32, n: i32, text: &str) { if let Some(c) = calls() { (c.ask)(what, n, text.as_ptr(), text.len()); } }
 pub(super) fn show(px: &[u32], w: i32, h: i32, [l, t, r, b]: [i32; 4]) { let (l, t, r, b) = (l.max(0), t.max(0), r.min(w), b.min(h)); if let Some(c) = calls().filter(|_| l < r && t < b && px.len() == w as usize * h as usize) { (c.show)(px.as_ptr(), w, h, l, t, r - l, b - t); } }
 unsafe fn given(p: *const c_char) -> String { if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() } }
-fn hush() { if !lent::LAB { std::panic::set_hook(Box::new(|_| {})); } }
+/// Lo que Rust hace al arrancar cuando el programa es suyo: que escribir en un tubo cerrado dé un error y no mate al proceso. Y que un fallo no cuente nada.
+fn wake_up() { unsafe extern "C" { fn signal(s: c_int, what: usize) -> usize; } unsafe { signal(13, 1); } if !lent::LAB { std::panic::set_hook(Box::new(|_| {})); } }
 /// Si a este proceso lo ha abierto el lanzador, hace lo suyo hasta el final.
-#[unsafe(no_mangle)] extern "C" fn plume_nido(n: c_int, v: *const *const c_char, c: Calls) { hush(); let _ = CALLS.set(c); let args: Vec<String> = (0..n.max(0) as usize).map(|i| unsafe { given(*v.add(i)) }).collect(); if let Ok(l) = std::env::var("NAV_IDIOMA") { crate::say::set(&l); } nest::role(&args); }
+#[unsafe(no_mangle)] extern "C" fn plume_nido(n: c_int, v: *const *const c_char, c: Calls) { wake_up(); let _ = CALLS.set(c); let args: Vec<String> = (0..n.max(0) as usize).map(|i| unsafe { given(*v.add(i)) }).collect(); if let Ok(l) = std::env::var("NAV_IDIOMA") { crate::say::set(&l); } nest::role(&args); }
 /// Swift abre la ventana: dónde guardar, en qué idioma habla la persona, qué quiere ver, si es privada y si se maneja con los dedos. Una sola vez.
 #[unsafe(no_mangle)] extern "C" fn plume_empieza(dir: *const c_char, tongue: *const c_char, open: *const c_char, private: bool, touch: bool, c: Calls) {
-    hush(); let _ = CALLS.set(c); let (dir, tongue, open) = unsafe { (PathBuf::from(given(dir)), given(tongue), given(open)) };
+    wake_up(); let _ = CALLS.set(c); let (dir, tongue, open) = unsafe { (PathBuf::from(given(dir)), given(tongue), given(open)) };
     let own = std::fs::read_to_string(dir.join("datos/ajustes.txt")).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("idioma=")).map(String::from)); crate::say::set(&own.unwrap_or_else(|| crate::say::of_name(&tongue).into())); unsafe { std::env::set_var("NAV_IDIOMA", crate::say::code()); }
     host::start(dir, touch, private, Some(open).filter(|o| !o.is_empty()));
 }
