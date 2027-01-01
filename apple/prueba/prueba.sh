@@ -3,6 +3,7 @@
 set -u; cd "$(dirname "$0")/.."; que=$1; F=$PWD/out/fotos; rm -rf "$F"; mkdir -p "$F"; sed "s|@|$F|" "prueba/$que.txt" > "$F/guion.txt"
 (cd prueba && exec python3 -m http.server 8765 --bind 127.0.0.1 > /dev/null 2>&1) & web=$!; trap 'kill $web 2>/dev/null' EXIT
 if [ "$que" = mac ]; then
+  curl -sv -m 10 -o /dev/null https://example.org/ 2>&1 | grep -E '^\*|^< HTTP' | head -20 > "$F/registro.txt"
   NAV_GUION=$F/guion.txt NAV_CARPETA=$F/casa NAV_MUDO=1 out/mac/Plume.app/Contents/MacOS/Plume > "$F/dicho.txt" 2>&1 & p=$!
   sleep 12; screencapture -x "$F/pantalla.png"; ps -axo pid,ppid,rss,command | grep -i "[P]lume.app" > "$F/memoria.txt"
   for i in $(seq 120); do kill -0 $p 2>/dev/null || break; sleep 1; done; kill $p 2>/dev/null && echo "no ha acabado a tiempo" >> "$F/dicho.txt"; wait $p; echo "fin $?" >> "$F/dicho.txt"

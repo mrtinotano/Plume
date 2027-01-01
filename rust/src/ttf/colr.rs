@@ -9,7 +9,6 @@ use std::rc::Rc;
 
 /// Los modos de mezclar del archivo, en el orden de `board::OPS`. 99: no se ve nada; 98: se queda lo de debajo.
 const MODES: [u8; 28] = [99, 9, 98, 0, 4, 1, 5, 2, 6, 3, 7, 10, 8, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 11, 22, 23, 24, 25];
-fn f14(b: &[u8], o: usize) -> f32 { s2(b, o) as f32 / 16384. }
 fn b3(b: &[u8], o: usize) -> usize { b4(b, o) >> 8 }
 
 struct Sheet<'a> { f: &'a Face, w: usize, h: usize, /** lo que queda por gastar, en puntos */ left: Cell<usize> }

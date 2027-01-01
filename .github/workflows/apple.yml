@@ -43,8 +43,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
       - run: cd rust && cargo test --no-run
-      - run: cd rust && NAV_MUDO=1 cargo test
-        timeout-minutes: 15
+      - name: Run them, in four parts at once
+        run: |
+          cd rust; export NAV_MUDO=1 RUST_MIN_STACK=33554432; b=$(cargo test --no-run 2>&1 | grep -oE 'target/[^)]*' | tail -1); "$b" --list | sed -n 's/: test$//p' > all.txt; wc -l all.txt
+          for k in 0 1 2 3; do (awk "NR%4==$k" all.txt | xargs perl -e 'alarm 240; exec @ARGV' "$b" --exact --test-threads=1 > part$k.txt 2>&1; echo "end $?" >> part$k.txt) & done; wait
+          for k in 0 1 2 3; do grep -vE "\.\.\. ok$|^$|RUST_BACKTRACE" part$k.txt; done; ! grep -L "^end 0" part?.txt | grep .
   sim:
     runs-on: macos-26
     steps:

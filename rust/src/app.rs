@@ -516,7 +516,7 @@ impl App {
     // ---------- pestañas ----------
     fn sleep(&mut self) { self.seen(self.cur, false); if let Some(p) = self.tabs.get_mut(self.cur).and_then(|t| t.page.as_mut()) { p.sleep(); } }
     pub fn select(&mut self, i: usize) {
-        self.close_pop(); if i >= self.tabs.len() { return; } self.end_edit(); if self.cur != i { self.sleep(); } self.cur = i; self.hover.clear(); self.asked = false; if self.tabs[i].nap { let u = self.tabs[i].url.clone(); self.navigate(i, &u, vec![], false); } self.seen(i, !self.hidden); if self.ensure() { self.sync_scroll(); } self.show_url(); self.show_title(); self.cmd(Cmd::View); let home = self.t().url == HOME; self.cmd(if home { Cmd::FocusAddr } else { Cmd::FocusView });
+        self.close_pop(); if i >= self.tabs.len() { return; } self.end_edit(); if self.cur != i { self.sleep(); } self.cur = i; self.hover.clear(); self.asked = false; if self.tabs[i].nap { let u = self.tabs[i].url.clone(); self.navigate(i, &u, vec![], false); } self.seen(i, !self.hidden); if self.ensure() { self.sync_scroll(); } self.show_url(); self.show_title(); self.cmd(Cmd::View); let home = self.t().url == HOME && !hands::touch(); self.cmd(if home { Cmd::FocusAddr } else { Cmd::FocusView });
     }
     /// Abre una página del propio navegador. Si ya está en una pestaña, va a ella y la pone al día.
     fn open_own(&mut self, url: &str) { match self.tabs.iter().position(|t| t.url == url) { Some(i) => { if i != self.cur { self.select(i); } self.navigate(i, url, vec![], false); } None => self.open(url, true) } }
@@ -665,7 +665,7 @@ impl App {
         let text = d.is_text(n) || (!hand && self.mouse.is_some_and(|(x, y)| { let t = &self.tabs[self.cur]; p.lay.over(&p.sty.v, x as f32 + t.sx, y as f32 + t.sy, [t.sx, t.sy], p.env.vh).1 })); if u != self.hover && !hands::touch() { self.hover = u; self.cmd(Cmd::View); } if own > Cursor::Text as u8 { CURSORS.iter().find(|c| c.0 as u8 == own).map_or(Cursor::Arrow, |c| c.0) } else if text { Cursor::Text } else if hand { Cursor::Hand } else { Cursor::Arrow }
     }
     pub fn mouse_leave(&mut self) { if self.relay(In::Leave(())) { let me = self.tabs[self.cur].id; self.into((me, 0), NONE, 0, 0, 0); return; } (self.mouse, self.late) = (None, None); self.hint_left(); self.point(0, NONE); self.point(1, NONE); if !self.hover.is_empty() { self.hover.clear(); self.cmd(Cmd::View); } }
-    pub fn scroll_to(&mut self, y: f32) { if self.tabs.is_empty() || self.relay(In::ScrollTo(y)) { return; } let o = self.t().sy; self.hint_off(); self.pick_shut(); self.edit_rolls(); let t = self.t(); t.sy = y; t.keep = None; self.sync_scroll(); if self.t().sy != o { self.late = self.mouse; self.js_all(self.cur, |v| if v.hears(&["scroll"]) { v.hook_last("scroll", vec![]); } else { web::looked(v); }); self.cmd(Cmd::ViewNow); } }
+    pub fn scroll_to(&mut self, y: f32) { if self.tabs.is_empty() || self.relay(In::ScrollTo(y)) { return; } let o = self.t().sy; self.hint_off(); self.pick_shut(); self.edit_rolls(); let t = self.t(); t.sy = y; t.keep = None; self.sync_scroll(); if self.t().sy != o { self.late = self.mouse; self.js_all(self.cur, |v| if v.hears(&["scroll"]) { v.hook_last("scroll", vec![]); } else { web::looked(v); }); self.follow_edit(); self.cmd(Cmd::ViewNow); } }
     pub fn wheel(&mut self, d: f32, m: Mods) { if self.talking() { return; } if self.behind() { self.in_pop(|a| a.wheel(d, Mods { ctrl: false, ..m })); return; } if self.tabs.is_empty() { return; } if m.ctrl { self.zoom_to(if d > 0. { self.zoom * 1.1 } else { self.zoom / 1.1 }); } else if self.act(3, 0, 0, 0, m, d) || self.late.or(self.mouse).is_some_and(|(x, y)| { let n = self.node_at(x, y); self.inside(n, 3, x, y) }) || self.turned(d, m) {} else { self.wheel_on(d, m); } }
     /// Se lo cuenta a la página, si le interesa. Si no se lo queda, lo dice (`Req::Wheel`).
     fn turned(&mut self, d: f32, m: Mods) -> bool { let Some((x, y)) = self.late.or(self.mouse) else { return false }; let i = self.cur; let n = self.node_at(x, y); if self.js_do_if(i, |v| v.hears(&["wheel"]), |v| web::mouse(v, "wheel", n, x as f32, y as f32, &[d as f64, bits(m)])) { self.js(i, 30); true } else { false } }
@@ -673,7 +673,7 @@ impl App {
     /// Desplaza lo que hay bajo el ratón, si tiene su propia barra.
     fn roll(&mut self, by: [f32; 2]) -> bool {
         self.ensure(); let Some((x, y)) = self.late.or(self.mouse) else { return false }; let vh = self.vh as f32; let t = self.t(); let (sx, sy) = (t.sx, t.sy); let Some(p) = &mut t.page else { return false }; if p.lay.rolls.is_empty() { return false; } let n = p.lay.hit(&p.sty.v, x as f32 + sx, y as f32 + sy, [sx, sy], vh); if n == NONE { return false; }
-        let l: Vec<Id> = p.dom.way(n).collect(); let Some(n) = p.nudge(&l, by) else { return false }; self.edit_rolls(); self.late = self.mouse; self.rolled(self.cur, n); self.cmd(Cmd::ViewNow); true
+        let l: Vec<Id> = p.dom.way(n).collect(); let Some(n) = p.nudge(&l, by) else { return false }; self.edit_rolls(); self.late = self.mouse; self.rolled(self.cur, n); self.follow_edit(); self.cmd(Cmd::ViewNow); true
     }
     /// La caja que se desplaza por dentro y tiene ahí su barra, y a qué distancia de su principio se ha cogido.
     fn rail_at(&self, n: Id, x: i32, y: i32) -> Option<(Id, f32)> {
