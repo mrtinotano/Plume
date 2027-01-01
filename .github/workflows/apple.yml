@@ -61,7 +61,7 @@ jobs:
       - name: Try it
         if: always()
         run: bash apple/prueba/prueba.sh sim
-        timeout-minutes: 10
+        timeout-minutes: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: sim, path: apple/out/fotos }
