@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mrtinotano/Plume/releases/latest"><b>Baixar para Windows</b></a> ·
+  <a href="https://github.com/mrtinotano/Plume/releases/latest"><b>Baixar</b></a> ·
   <a href="https://mrtinotano.github.io/Plume/pt/">Site</a> ·
   <a href="https://github.com/mrtinotano/Plume/issues/new/choose">Relatar um problema</a> ·
   <a href="https://ko-fi.com/adriamartin">Doar</a>
@@ -45,21 +45,23 @@
 </p>
 
 ## O que ele traz
-- **Motor próprio.** HTML, CSS, JavaScript, WebAssembly, gráficos 3D, vídeo e som, tudo escrito do zero. Sem Chromium, sem Gecko, sem WebKit e sem bibliotecas de terceiros: só Rust e o que o Windows já traz.
-- **Rápido e pequeno.** Abre em cerca de um décimo de segundo e usa cerca de 9 MB de memória com uma guia vazia. As guias em segundo plano dormem para liberar memória.
+- **Motor próprio.** HTML, CSS, JavaScript, WebAssembly, gráficos 3D, vídeo e som, tudo escrito do zero. Sem Chromium, sem Gecko, sem WebKit e sem bibliotecas de terceiros: só Rust e o que cada sistema já traz.
+- **Rápido e pequeno.** No Windows, abre em cerca de um décimo de segundo e usa cerca de 9 MB de memória com uma guia vazia. As guias em segundo plano dormem para liberar memória.
 - **Sem anúncios.** O bloqueador já vem incluído e usa as listas da EasyList. Desative-o em um site com um clique no escudo.
-- **Cada site na sua caixa.** Cada site roda em um processo separado sem acesso aos seus arquivos, e a rede e a placa de vídeo têm os seus.
-- **Não conta nada a ninguém.** Sem telemetria, sem contas e sem servidores próprios. Histórico, sessões e senhas ficam no seu PC, criptografados com sua conta do Windows.
-- **Extensões.** Carrega extensões Manifest V2 e V3 de uma pasta. Nem todas as APIs existem ainda, então algumas não vão funcionar.
+- **Cada site na sua caixa.** Cada site roda em um processo separado, sem acesso aos seus arquivos. iPhone e iPad são a exceção: neles, todo o Plume roda em um único processo.
+- **Não conta nada a ninguém.** Sem telemetria, sem contas e sem servidores próprios. Histórico, sessões e senhas ficam no seu aparelho, criptografados.
+- **Extensões.** Carrega extensões Manifest V2 e V3: de uma pasta ou, em celulares e no Mac, do arquivo .zip ou .crx. Ainda não tem todas as APIs, então algumas não vão funcionar.
 - **O dia a dia.** Leitor de PDF, impressão, downloads, senhas salvas, janelas privadas, favoritos, restauração de guias, tema escuro, zoom por site e importação de outro navegador.
-- **No seu idioma.** O navegador fala 11 idiomas e segue o do Windows, ou o que você escolher.
+- **No seu idioma.** O navegador fala 11 idiomas e segue o do seu sistema, ou o que você escolher.
 
 ## Instalar
-1. Baixe [`Plume.zip`](https://github.com/mrtinotano/Plume/releases/latest) e extraia em uma pasta sua, por exemplo em Documentos.
-2. Abra `Plume.exe`. Não há nada para instalar.
-3. Em Configurações você pode criar atalhos e torná-lo seu navegador padrão.
+- **Windows**: baixe [`Plume.zip`](https://github.com/mrtinotano/Plume/releases/latest), descompacte em uma pasta sua, por exemplo dentro de Documentos, e abra `Plume.exe`. Não há nada para instalar.
+- **Mac** (macOS 12 ou posterior): abra o arquivo [`.dmg`](https://github.com/mrtinotano/Plume/releases/latest) e arraste o Plume para Aplicativos.
+- **Linux** (Ubuntu 22.04, Debian 12 ou igualmente recente, com Intel, AMD ou ARM): descompacte o arquivo [`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest) e abra `plume`.
+- **Android** (11 ou posterior): abra o arquivo [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) no celular e permita a instalação.
+- **iPhone e iPad** (iOS 17 ou posterior): não está na App Store. O arquivo [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) não é assinado, e é preciso uma conta de desenvolvedor da Apple para assiná-lo e colocá-lo nos seus próprios aparelhos.
 
-O programa não tem assinatura digital, então o Windows pode avisar na primeira vez. Baixe só deste repositório: cada versão traz o SHA-256 do arquivo para você conferir.
+Nas configurações você pode torná-lo seu navegador padrão, exceto no iPhone e no iPad. Os programas não têm assinatura digital, então o sistema pode avisar ou bloqueá-los na primeira vez; em um Mac, permita em Ajustes do Sistema › Privacidade e Segurança. Baixe-os só deste repositório: cada versão traz o SHA-256 dos seus arquivos para você conferir.
 
 ## Em números
 | | |
@@ -72,14 +74,14 @@ O programa não tem assinatura digital, então o Windows pode avisar na primeira
 Medido em um PC de mesa com Windows 11, somando a memória privada de todos os processos do Plume. No seu vai variar.
 
 ## O que ainda não faz
-- Só Windows de 64 bits. É testado no Windows 11. O motor também passa nos testes no Linux, mas lá ainda não tem janela, e não há nada para macOS, Android ou iOS.
+- No Mac, Linux, Android e iPhone ele acabou de chegar: foi testado em máquinas virtuais, um emulador e um simulador, não em muitos aparelhos reais. Neles, os gráficos 3D são desenhados pelo processador, então jogos pesados ficam lentos.
 - Nada de vídeo com proteção anticópia (Netflix e similares) nem videochamadas.
 - Os vídeos do YouTube podem parar depois de uns 45 segundos.
 - Alguns sites aparecem diferentes ou têm partes que não funcionam. Se encontrar um, avise nas issues.
 - É novo, e nenhuma equipe externa auditou a segurança dele.
 
 ## Para desenvolvedores
-Com o Rust instalado, isto cria `Plume.exe` ao lado das pastas `listas` e `extensiones`. Não há dependências para baixar. Os comentários do código estão em espanhol.
+Com o Rust instalado, isto cria `Plume.exe` ao lado das pastas `listas` e `extensiones`. Para Linux, `cargo build --release` em `rust`; para Mac, iPhone e Android, `apple/build.py` e `android/build.py`. Não há dependências para baixar. Os comentários do código estão em espanhol.
 
 ```powershell
 git clone https://github.com/mrtinotano/Plume

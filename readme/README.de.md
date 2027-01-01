@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mrtinotano/Plume/releases/latest"><b>Für Windows herunterladen</b></a> ·
+  <a href="https://github.com/mrtinotano/Plume/releases/latest"><b>Herunterladen</b></a> ·
   <a href="https://mrtinotano.github.io/Plume/de/">Website</a> ·
   <a href="https://github.com/mrtinotano/Plume/issues/new/choose">Problem melden</a> ·
   <a href="https://ko-fi.com/adriamartin">Spenden</a>
@@ -45,21 +45,23 @@
 </p>
 
 ## Was drin ist
-- **Eigene Engine.** HTML, CSS, JavaScript, WebAssembly, 3D-Grafik, Video und Ton, alles von Grund auf geschrieben. Kein Chromium, kein Gecko, kein WebKit und keine fremden Bibliotheken: nur Rust und was Windows schon mitbringt.
-- **Schnell und klein.** Er öffnet sich in etwa einer Zehntelsekunde und braucht mit einem leeren Tab rund 9 MB Speicher. Tabs im Hintergrund schlafen ein und geben Speicher frei.
+- **Eigene Engine.** HTML, CSS, JavaScript, WebAssembly, 3D-Grafik, Video und Ton, alles von Grund auf geschrieben. Kein Chromium, kein Gecko, kein WebKit und keine fremden Bibliotheken: nur Rust und was jedes System schon mitbringt.
+- **Schnell und klein.** Unter Windows öffnet er sich in etwa einer Zehntelsekunde und braucht mit einem leeren Tab rund 9 MB Speicher. Tabs im Hintergrund schlafen ein und geben Speicher frei.
 - **Werbung raus.** Der Blocker ist eingebaut und nutzt die Listen von EasyList. Ein Klick auf den Schild schaltet ihn für eine Website aus.
-- **Jede Website in ihrer Box.** Jede Website läuft in einem eigenen Prozess ohne Zugriff auf deine Dateien, und Netzwerk und Grafikkarte haben jeweils ihren eigenen.
-- **Er verrät nichts.** Keine Telemetrie, keine Konten, keine eigenen Server. Verlauf, Anmeldungen und Passwörter bleiben auf deinem PC, verschlüsselt mit deinem Windows-Konto.
-- **Erweiterungen.** Lädt Erweiterungen mit Manifest V2 und V3 aus einem Ordner. Noch sind nicht alle Schnittstellen da, manche laufen also nicht.
+- **Jede Website in ihrer eigenen Box.** Jede Website läuft in einem eigenen Prozess ohne Zugriff auf deine Dateien. Ausnahme sind iPhone und iPad: Dort läuft ganz Plume in einem einzigen Prozess.
+- **Er verrät niemandem etwas.** Keine Telemetrie, keine Konten und keine eigenen Server. Verlauf, Sitzungen und Passwörter bleiben verschlüsselt auf deinem Gerät.
+- **Erweiterungen.** Lädt Erweiterungen mit Manifest V2 und V3: aus einem Ordner oder, auf Handys und Mac, aus ihrer .zip- oder .crx-Datei. Noch sind nicht alle APIs da, manche funktionieren also nicht.
 - **Für jeden Tag.** PDF-Ansicht, Drucken, Downloads, gespeicherte Passwörter, private Fenster, Favoriten, Tabs wiederherstellen, dunkles Design, Zoom pro Website und Import aus einem anderen Browser.
-- **In deiner Sprache.** Der Browser spricht 11 Sprachen und richtet sich nach Windows oder nach deiner Wahl.
+- **In deiner Sprache.** Der Browser spricht 11 Sprachen und richtet sich nach deinem System oder nach deiner Wahl.
 
 ## Installieren
-1. Lade [`Plume.zip`](https://github.com/mrtinotano/Plume/releases/latest) herunter und entpacke es in einen eigenen Ordner, zum Beispiel in Dokumente.
-2. Öffne `Plume.exe`. Es muss nichts installiert werden.
-3. In den Einstellungen kannst du Verknüpfungen anlegen und ihn zum Standardbrowser machen.
+- **Windows**: Lade [`Plume.zip`](https://github.com/mrtinotano/Plume/releases/latest) herunter, entpacke es in einen eigenen Ordner, zum Beispiel in Dokumente, und öffne `Plume.exe`. Es gibt nichts zu installieren.
+- **Mac** (ab macOS 12): Öffne die [`.dmg`](https://github.com/mrtinotano/Plume/releases/latest)-Datei und ziehe Plume in den Ordner Programme.
+- **Linux** (Ubuntu 22.04, Debian 12 oder ähnlich neu, mit Intel, AMD oder ARM): Entpacke die [`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest)-Datei und öffne `plume`.
+- **Android** (ab 11): Öffne die [`.apk`](https://github.com/mrtinotano/Plume/releases/latest)-Datei auf dem Handy und erlaube die Installation.
+- **iPhone und iPad** (ab iOS 17): nicht im App Store. Die [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest)-Datei ist nicht signiert; um sie zu signieren und auf deine eigenen Geräte zu bringen, brauchst du ein Apple-Entwicklerkonto.
 
-Das Programm ist nicht digital signiert, daher kann Windows beim ersten Mal warnen. Lade es nur aus diesem Repository: Jede Version nennt den SHA-256 ihrer Datei zum Prüfen.
+In den Einstellungen kannst du ihn zum Standardbrowser machen, außer auf iPhone und iPad. Die Programme sind nicht digital signiert; das System kann beim ersten Mal warnen oder sie aufhalten. Erlaube es auf einem Mac unter Systemeinstellungen › Datenschutz & Sicherheit. Lade sie nur aus diesem Repository: Jede Version nennt den SHA-256 ihrer Dateien, damit du sie prüfen kannst.
 
 ## In Zahlen
 | | |
@@ -72,14 +74,14 @@ Das Programm ist nicht digital signiert, daher kann Windows beim ersten Mal warn
 Gemessen auf einem Desktop-PC mit Windows 11, als Summe des privaten Speichers aller Plume-Prozesse. Bei dir kann es abweichen.
 
 ## Was er noch nicht kann
-- Nur Windows mit 64 Bit. Getestet unter Windows 11. Die Engine besteht ihre Tests auch unter Linux, hat dort aber noch kein Fenster, und für macOS, Android und iOS gibt es nichts.
+- Auf Mac, Linux, Android und iPhone ist er ganz neu: getestet auf virtuellen Maschinen, einem Emulator und einem Simulator, nicht auf vielen echten Geräten. Dort zeichnet der Prozessor die 3D-Grafik, aufwendige Spiele laufen also langsam.
 - Keine kopiergeschützten Videos (Netflix und Ähnliches) und keine Videoanrufe.
 - YouTube-Videos können nach etwa 45 Sekunden stehen bleiben.
 - Manche Websites sehen anders aus oder haben Teile, die nicht funktionieren. Wenn du eine findest, melde sie.
 - Er ist jung, und kein externes Team hat seine Sicherheit geprüft.
 
 ## Für Entwickler
-Mit installiertem Rust entsteht so `Plume.exe` neben den Ordnern `listas` und `extensiones`. Es gibt keine Abhängigkeiten zum Herunterladen. Die Kommentare im Code sind auf Spanisch.
+Mit installiertem Rust erzeugt dies `Plume.exe` neben den Ordnern `listas` und `extensiones`. Für Linux `cargo build --release` in `rust`; für Mac, iPhone und Android `apple/build.py` und `android/build.py`. Es müssen keine Abhängigkeiten geladen werden. Die Kommentare im Code sind auf Spanisch.
 
 ```powershell
 git clone https://github.com/mrtinotano/Plume

@@ -22,8 +22,8 @@ jobs:
         with: { name: apple, path: out }
   linux:
     if: startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[packages]')
-    strategy: { matrix: { include: [{ on: ubuntu-22.04, name: x64 }, { on: ubuntu-22.04-arm, name: arm64 }] } }
-    runs-on: ${{ matrix.on }}
+    strategy: { matrix: { include: [{ box: ubuntu-22.04, name: x64 }, { box: ubuntu-22.04-arm, name: arm64 }] } }
+    runs-on: ${{ matrix.box }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST && cd rust && cargo build --release
@@ -34,7 +34,7 @@ jobs:
           Xvfb :9 -screen 0 1280x900x24 & sleep 2; export DISPLAY=:9; out/Plume/plume https://es.wikipedia.org/wiki/Pluma & sleep 12; import -window root out/linux.png; ps -eo pid,rss,args | grep "[P]lume/plume"; pkill plume; rm -r out/Plume; ls -l out; sha256sum out/*.gz
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: linux-${{ matrix.name }}, path: out }
+        with: { name: "linux-${{ matrix.name }}", path: out }
       - name: Tests, in four parts at once
         run: |
           cd rust; export NAV_LAB=1 NAV_MUDO=1 RUST_MIN_STACK=33554432; b=$(cargo test --no-run 2>&1 | grep -oE 'target/[^)]*' | tail -1); "$b" --list | sed -n 's/: test$//p' > all.txt; wc -l all.txt

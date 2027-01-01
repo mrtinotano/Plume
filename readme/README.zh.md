@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mrtinotano/Plume/releases/latest"><b>下载 Windows 版</b></a> ·
+  <a href="https://github.com/mrtinotano/Plume/releases/latest"><b>下载</b></a> ·
   <a href="https://mrtinotano.github.io/Plume/zh/">网站</a> ·
   <a href="https://github.com/mrtinotano/Plume/issues/new/choose">报告问题</a> ·
   <a href="https://ko-fi.com/adriamartin">捐助</a>
@@ -45,21 +45,23 @@
 </p>
 
 ## 功能特点
-- **自有引擎.** HTML、CSS、JavaScript、WebAssembly、3D 图形、视频和声音，全部从零编写。没有 Chromium、Gecko、WebKit，也没有第三方库：只有 Rust 和 Windows 自带的功能。
-- **快速小巧.** 大约十分之一秒即可打开，空白标签页仅占用约 9 MB 内存。后台标签页会休眠以释放内存。
+- **自有引擎.** HTML、CSS、JavaScript、WebAssembly、3D 图形、视频和声音，全部从零编写。没有 Chromium、Gecko、WebKit，也没有第三方库：只有 Rust 和各系统自带的功能。
+- **快速小巧.** 在 Windows 上大约十分之一秒即可打开，空白标签页仅占用约 9 MB 内存。后台标签页会休眠以释放内存。
 - **告别广告.** 内置拦截器，使用 EasyList 列表。点击盾牌即可在某个网站上关闭。
-- **每个网站独立沙盒.** 每个网站都在单独的进程中运行，无法访问您的文件；网络和显卡也各有独立进程。
-- **不向任何人透露.** 没有遥测，没有帐户，也没有自己的服务器。历史记录、登录状态和密码都留在您的电脑上，并用 Windows 帐户加密。
-- **扩展程序.** 可从文件夹加载 Manifest V2 和 V3 扩展程序。尚未支持所有 API，因此部分扩展无法使用。
+- **每个网站各自隔离.** 每个网站都在单独的进程中运行，无法访问你的文件。iPhone 和 iPad 例外：在那里，整个 Plume 在同一个进程中运行。
+- **不向任何人透露.** 没有遥测，没有账号，也没有自己的服务器。历史记录、登录状态和密码都加密保存在你的设备上。
+- **扩展程序.** 可加载 Manifest V2 和 V3 扩展程序：从文件夹加载；在手机和 Mac 上则从 .zip 或 .crx 文件加载。API 尚未齐全，因此有些无法使用。
 - **日常功能.** PDF 阅读器、打印、下载、保存密码、隐私窗口、收藏、恢复标签页、深色主题、按网站缩放，以及从其他浏览器导入。
-- **使用您的语言.** 支持 11 种语言，跟随 Windows 或您选择的语言。
+- **使用您的语言.** 支持 11 种语言，跟随系统或您选择的语言。
 
 ## 安装
-1. 下载 [`Plume.zip`](https://github.com/mrtinotano/Plume/releases/latest)，解压到您自己的文件夹，例如“文档”中。
-2. 打开 `Plume.exe`，无需安装。
-3. 在“设置”中可以创建快捷方式并将其设为默认浏览器。
+- **Windows**：下载 [`Plume.zip`](https://github.com/mrtinotano/Plume/releases/latest)，解压到你自己的文件夹（例如“文档”里），然后打开 `Plume.exe`。无需安装。
+- **Mac**（macOS 12 或更高版本）：打开 [`.dmg`](https://github.com/mrtinotano/Plume/releases/latest) 文件，把 Plume 拖到“应用程序”。
+- **Linux**（Ubuntu 22.04、Debian 12 或同样新的版本，Intel、AMD 或 ARM）：解压 [`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest) 文件，打开 `plume`。
+- **Android**（11 或更高版本）：在手机上打开 [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) 文件并允许安装。
+- **iPhone 和 iPad**（iOS 17 或更高版本）：不在 App Store 中。[`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) 文件没有签名，需要 Apple 开发者账号才能签名并装到你自己的设备上。
 
-程序没有数字签名，首次打开时 Windows 可能会发出警告。请仅从此仓库下载：每个版本都附有文件的 SHA-256 供您核对。
+可以在设置中把它设为默认浏览器（iPhone 和 iPad 除外）。 程序没有数字签名，第一次打开时系统可能会警告或阻止；在 Mac 上，请到“系统设置”›“隐私与安全性”中允许。请只从本仓库下载：每个版本都列出文件的 SHA-256，方便你核对。
 
 ## 数据一览
 | | |
@@ -72,14 +74,14 @@
 在一台 Windows 11 台式机上测得，为 Plume 所有进程专用内存之和。您的结果会有所不同。
 
 ## 目前还做不到的
-- 仅支持 64 位 Windows，已在 Windows 11 上测试。引擎在 Linux 上也能通过测试，但还没有窗口界面；macOS、Android 和 iOS 暂无版本。
+- Mac、Linux、Android 和 iPhone 版刚刚推出：在虚拟机、模拟器中试过，没有在很多真实设备上试过。在这些系统上，3D 图形由处理器绘制，因此大型游戏会很慢。
 - 不支持受版权保护的视频（如 Netflix）和视频通话。
 - YouTube 视频可能在约 45 秒后停止。
 - 部分网站的显示可能不同，或有功能无法使用。如发现请提交 issue。
 - 它还很年轻，尚未经过外部团队的安全审计。
 
 ## 开发者
-安装 Rust 后，运行以下命令即可在 `listas` 和 `extensiones` 文件夹旁生成 `Plume.exe`。无需下载任何依赖。代码注释为西班牙语。
+安装 Rust 后，这会在 `listas` 和 `extensiones` 文件夹旁生成 `Plume.exe`。Linux 请在 `rust` 中运行 `cargo build --release`；Mac、iPhone 和 Android 请用 `apple/build.py` 和 `android/build.py`。没有需要下载的依赖。代码注释是西班牙语。
 
 ```powershell
 git clone https://github.com/mrtinotano/Plume

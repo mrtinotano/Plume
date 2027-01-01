@@ -11,17 +11,17 @@ Plume: 자체 엔진을 갖춘 빠르고 가벼운 브라우저
 Plume：自有引擎的快速轻巧浏览器
 Plume：自有引擎的快速輕巧瀏覽器
 # desc
-Free, open source web browser for Windows with an engine written from scratch in Rust: no Chromium, built-in ad blocker, extensions, every site in its own sandbox, no telemetry. In 11 languages.
-Navegador gratis y de código abierto para Windows con un motor escrito desde cero en Rust: sin Chromium, con bloqueador de anuncios, extensiones, cada web en su propia caja y sin telemetría. En 11 idiomas.
-Navigateur gratuit et open source pour Windows, avec un moteur écrit de zéro en Rust : sans Chromium, bloqueur de publicités intégré, extensions, chaque site isolé, aucune télémétrie. En 11 langues.
-Kostenloser Open-Source-Browser für Windows mit einer von Grund auf in Rust geschriebenen Engine: ohne Chromium, mit Werbeblocker, Erweiterungen, jede Website in ihrer eigenen Sandbox, keine Telemetrie. In 11 Sprachen.
-Browser gratuito e open source per Windows con un motore scritto da zero in Rust: niente Chromium, blocco degli annunci integrato, estensioni, ogni sito nella propria sandbox, nessuna telemetria. In 11 lingue.
-Navegador gratuito e de código aberto para Windows com um motor escrito do zero em Rust: sem Chromium, bloqueador de anúncios, extensões, cada site isolado e sem telemetria. Em 11 idiomas.
-Бесплатный браузер с открытым кодом для Windows с движком, написанным с нуля на Rust: без Chromium, с блокировщиком рекламы, расширениями, изоляцией каждого сайта и без телеметрии. На 11 языках.
-Windows 向けの無料オープンソースブラウザ。Rust でゼロから書かれたエンジン、Chromium 不使用、広告ブロッカー内蔵、拡張機能対応、サイトごとの隔離、テレメトリなし。11 言語対応。
-Rust로 처음부터 작성한 엔진을 갖춘 Windows용 무료 오픈 소스 브라우저. Chromium 없음, 광고 차단기 내장, 확장 프로그램, 사이트별 샌드박스, 원격 측정 없음. 11개 언어 지원.
-适用于 Windows 的免费开源浏览器，引擎用 Rust 从零编写：不含 Chromium，内置广告拦截器，支持扩展程序，每个网站独立沙盒，无遥测。支持 11 种语言。
-適用於 Windows 的免費開源瀏覽器，引擎以 Rust 從零編寫：不含 Chromium，內建廣告封鎖器，支援擴充功能，每個網站獨立沙箱，無遙測。支援 11 種語言。
+Free, open source web browser for Windows, Mac, Linux, Android and iPhone, with an engine written from scratch in Rust: no Chromium, built-in ad blocker, extensions, no telemetry. In 11 languages.
+Navegador gratis y de código abierto para Windows, Mac, Linux, Android y iPhone, con un motor escrito desde cero en Rust: sin Chromium, con bloqueador de anuncios y extensiones, y sin telemetría. En 11 idiomas.
+Navigateur gratuit et open source pour Windows, Mac, Linux, Android et iPhone, avec un moteur écrit de zéro en Rust : sans Chromium, bloqueur de publicités intégré, extensions, sans télémétrie. En 11 langues.
+Kostenloser Open-Source-Browser für Windows, Mac, Linux, Android und iPhone mit einer von Grund auf in Rust geschriebenen Engine: ohne Chromium, mit eingebautem Werbeblocker und Erweiterungen, ohne Telemetrie. In 11 Sprachen.
+Browser gratuito e open source per Windows, Mac, Linux, Android e iPhone, con un motore scritto da zero in Rust: senza Chromium, con blocco della pubblicità ed estensioni, senza telemetria. In 11 lingue.
+Navegador gratuito e de código aberto para Windows, Mac, Linux, Android e iPhone, com um motor escrito do zero em Rust: sem Chromium, com bloqueador de anúncios e extensões, sem telemetria. Em 11 idiomas.
+Бесплатный браузер с открытым кодом для Windows, Mac, Linux, Android и iPhone на движке, написанном с нуля на Rust: без Chromium, со встроенным блокировщиком рекламы, расширениями и без телеметрии. На 11 языках.
+Windows、Mac、Linux、Android、iPhone 向けの無料オープンソースブラウザ。エンジンは Rust でゼロから開発。Chromium 不使用、広告ブロック内蔵、拡張機能対応、テレメトリなし。11 言語対応。
+Windows, Mac, Linux, Android, iPhone용 무료 오픈 소스 브라우저. 엔진을 Rust로 처음부터 직접 작성했습니다. Chromium 없음, 광고 차단기 내장, 확장 프로그램 지원, 원격 측정 없음. 11개 언어.
+适用于 Windows、Mac、Linux、Android 和 iPhone 的免费开源浏览器，引擎用 Rust 从零编写：不含 Chromium，内置广告拦截器，支持扩展程序，无遥测。支持 11 种语言。
+適用於 Windows、Mac、Linux、Android 和 iPhone 的免費開源瀏覽器，引擎以 Rust 從零編寫：不含 Chromium，內建廣告封鎖器，支援擴充功能，無遙測。支援 11 種語言。
 # tag
 A web browser as light as a feather.
 Un navegador ligero como una pluma.
@@ -47,17 +47,17 @@ Rust로 처음부터 작성한 자체 엔진. Chromium도 원격 측정도 없�
 自有引擎，用 Rust 从零编写。没有 Chromium，没有遥测，内置广告拦截器。
 自有引擎，以 Rust 從零編寫。沒有 Chromium，沒有遙測，內建廣告封鎖器。
 # dl
-Download for Windows
-Descargar para Windows
-Télécharger pour Windows
-Für Windows herunterladen
-Scarica per Windows
-Baixar para Windows
-Скачать для Windows
-Windows 版をダウンロード
-Windows용 다운로드
-下载 Windows 版
-下載 Windows 版
+Download
+Descargar
+Télécharger
+Herunterladen
+Scarica
+Baixar
+Скачать
+ダウンロード
+다운로드
+下载
+下載
 # site
 Website
 Web
@@ -119,29 +119,29 @@ O que ele traz
 功能特点
 功能特色
 # f1
-Its own engine|HTML, CSS, JavaScript, WebAssembly, 3D graphics, video and sound, all written from scratch. No Chromium, no Gecko, no WebKit and no third-party libraries: just Rust and what Windows already has.
-Motor propio|HTML, CSS, JavaScript, WebAssembly, gráficos 3D, vídeo y sonido, todo escrito desde cero. Sin Chromium, sin Gecko, sin WebKit y sin librerías de terceros: solo Rust y lo que Windows ya trae.
-Son propre moteur|HTML, CSS, JavaScript, WebAssembly, graphismes 3D, vidéo et son, tout est écrit de zéro. Ni Chromium, ni Gecko, ni WebKit, ni bibliothèques tierces : seulement Rust et ce que Windows contient déjà.
-Eigene Engine|HTML, CSS, JavaScript, WebAssembly, 3D-Grafik, Video und Ton, alles von Grund auf geschrieben. Kein Chromium, kein Gecko, kein WebKit und keine fremden Bibliotheken: nur Rust und was Windows schon mitbringt.
-Motore proprio|HTML, CSS, JavaScript, WebAssembly, grafica 3D, video e audio, tutto scritto da zero. Niente Chromium, Gecko o WebKit e nessuna libreria di terzi: solo Rust e ciò che Windows ha già.
-Motor próprio|HTML, CSS, JavaScript, WebAssembly, gráficos 3D, vídeo e som, tudo escrito do zero. Sem Chromium, sem Gecko, sem WebKit e sem bibliotecas de terceiros: só Rust e o que o Windows já traz.
-Собственный движок|HTML, CSS, JavaScript, WebAssembly, 3D-графика, видео и звук — всё написано с нуля. Без Chromium, Gecko, WebKit и сторонних библиотек: только Rust и то, что уже есть в Windows.
-独自エンジン|HTML、CSS、JavaScript、WebAssembly、3D グラフィックス、動画、音声まで、すべてゼロから作られています。Chromium も Gecko も WebKit も外部ライブラリもなく、Rust と Windows の標準機能だけです。
-자체 엔진|HTML, CSS, JavaScript, WebAssembly, 3D 그래픽, 동영상, 소리까지 모두 처음부터 작성했습니다. Chromium, Gecko, WebKit, 외부 라이브러리 없이 Rust와 Windows에 있는 기능만 사용합니다.
-自有引擎|HTML、CSS、JavaScript、WebAssembly、3D 图形、视频和声音，全部从零编写。没有 Chromium、Gecko、WebKit，也没有第三方库：只有 Rust 和 Windows 自带的功能。
-自有引擎|HTML、CSS、JavaScript、WebAssembly、3D 圖形、影片和聲音，全部從零編寫。沒有 Chromium、Gecko、WebKit，也沒有第三方函式庫：只有 Rust 和 Windows 內建的功能。
+Its own engine|HTML, CSS, JavaScript, WebAssembly, 3D graphics, video and sound, all written from scratch. No Chromium, no Gecko, no WebKit and no third-party libraries: just Rust and what each system already has.
+Motor propio|HTML, CSS, JavaScript, WebAssembly, gráficos 3D, vídeo y sonido, todo escrito desde cero. Sin Chromium, sin Gecko, sin WebKit y sin librerías de terceros: solo Rust y lo que ya trae cada sistema.
+Son propre moteur|HTML, CSS, JavaScript, WebAssembly, graphismes 3D, vidéo et son, tout est écrit de zéro. Ni Chromium, ni Gecko, ni WebKit, ni bibliothèques tierces : seulement Rust et ce que chaque système contient déjà.
+Eigene Engine|HTML, CSS, JavaScript, WebAssembly, 3D-Grafik, Video und Ton, alles von Grund auf geschrieben. Kein Chromium, kein Gecko, kein WebKit und keine fremden Bibliotheken: nur Rust und was jedes System schon mitbringt.
+Motore proprio|HTML, CSS, JavaScript, WebAssembly, grafica 3D, video e audio, tutto scritto da zero. Niente Chromium, Gecko o WebKit e nessuna libreria di terzi: solo Rust e ciò che ogni sistema ha già.
+Motor próprio|HTML, CSS, JavaScript, WebAssembly, gráficos 3D, vídeo e som, tudo escrito do zero. Sem Chromium, sem Gecko, sem WebKit e sem bibliotecas de terceiros: só Rust e o que cada sistema já traz.
+Собственный движок|HTML, CSS, JavaScript, WebAssembly, 3D-графика, видео и звук — всё написано с нуля. Без Chromium, Gecko, WebKit и сторонних библиотек: только Rust и то, что уже есть в каждой системе.
+独自エンジン|HTML、CSS、JavaScript、WebAssembly、3D グラフィックス、動画、音声まで、すべてゼロから作られています。Chromium も Gecko も WebKit も外部ライブラリもなく、Rust と各システムの標準機能だけです。
+자체 엔진|HTML, CSS, JavaScript, WebAssembly, 3D 그래픽, 동영상, 소리까지 모두 처음부터 작성했습니다. Chromium, Gecko, WebKit, 외부 라이브러리 없이 Rust와 각 시스템에 있는 기능만 사용합니다.
+自有引擎|HTML、CSS、JavaScript、WebAssembly、3D 图形、视频和声音，全部从零编写。没有 Chromium、Gecko、WebKit，也没有第三方库：只有 Rust 和各系统自带的功能。
+自有引擎|HTML、CSS、JavaScript、WebAssembly、3D 圖形、影片和聲音，全部從零編寫。沒有 Chromium、Gecko、WebKit，也沒有第三方函式庫：只有 Rust 和各系統內建的功能。
 # f2
-Fast and small|It opens in about a tenth of a second and uses about 9 MB of memory with an empty tab. Background tabs go to sleep to free memory.
-Rápido y pequeño|Se abre en una décima de segundo, más o menos, y gasta unos 9 MB de memoria con una pestaña vacía. Las pestañas de fondo se duermen para liberar memoria.
-Rapide et petit|Il s'ouvre en un dixième de seconde environ et utilise environ 9 Mo de mémoire avec un onglet vide. Les onglets en arrière-plan s'endorment pour libérer de la mémoire.
-Schnell und klein|Er öffnet sich in etwa einer Zehntelsekunde und braucht mit einem leeren Tab rund 9 MB Speicher. Tabs im Hintergrund schlafen ein und geben Speicher frei.
-Veloce e piccolo|Si apre in circa un decimo di secondo e usa circa 9 MB di memoria con una scheda vuota. Le schede in background vanno a dormire per liberare memoria.
-Rápido e pequeno|Abre em cerca de um décimo de segundo e usa cerca de 9 MB de memória com uma guia vazia. As guias em segundo plano dormem para liberar memória.
-Быстрый и маленький|Открывается примерно за десятую долю секунды и занимает около 9 МБ памяти с пустой вкладкой. Фоновые вкладки засыпают и освобождают память.
-速くて小さい|約 0.1 秒で起動し、空のタブなら約 9 MB のメモリしか使いません。背後のタブは休止してメモリを解放します。
-빠르고 작습니다|약 0.1초 만에 열리고 빈 탭에서 약 9MB의 메모리를 사용합니다. 백그라운드 탭은 잠들어 메모리를 비웁니다.
-快速小巧|大约十分之一秒即可打开，空白标签页仅占用约 9 MB 内存。后台标签页会休眠以释放内存。
-快速小巧|大約十分之一秒即可開啟，空白分頁僅占用約 9 MB 記憶體。背景分頁會休眠以釋放記憶體。
+Fast and small|On Windows, it opens in about a tenth of a second and uses about 9 MB of memory with an empty tab. Background tabs go to sleep to free memory.
+Rápido y pequeño|En Windows se abre en una décima de segundo, más o menos, y gasta unos 9 MB de memoria con una pestaña vacía. Las pestañas de fondo se duermen para liberar memoria.
+Rapide et petit|Sous Windows, il s'ouvre en un dixième de seconde environ et utilise environ 9 Mo de mémoire avec un onglet vide. Les onglets en arrière-plan s'endorment pour libérer de la mémoire.
+Schnell und klein|Unter Windows öffnet er sich in etwa einer Zehntelsekunde und braucht mit einem leeren Tab rund 9 MB Speicher. Tabs im Hintergrund schlafen ein und geben Speicher frei.
+Veloce e piccolo|Su Windows si apre in circa un decimo di secondo e usa circa 9 MB di memoria con una scheda vuota. Le schede in background vanno a dormire per liberare memoria.
+Rápido e pequeno|No Windows, abre em cerca de um décimo de segundo e usa cerca de 9 MB de memória com uma guia vazia. As guias em segundo plano dormem para liberar memória.
+Быстрый и маленький|В Windows открывается примерно за десятую долю секунды и занимает около 9 МБ памяти с пустой вкладкой. Фоновые вкладки засыпают и освобождают память.
+速くて小さい|Windows では約 0.1 秒で起動し、空のタブなら約 9 MB のメモリしか使いません。背後のタブは休止してメモリを解放します。
+빠르고 작습니다|Windows에서는 약 0.1초 만에 열리고 빈 탭에서 약 9MB의 메모리를 사용합니다. 백그라운드 탭은 잠들어 메모리를 비웁니다.
+快速小巧|在 Windows 上大约十分之一秒即可打开，空白标签页仅占用约 9 MB 内存。后台标签页会休眠以释放内存。
+快速小巧|在 Windows 上大約十分之一秒即可開啟，空白分頁僅占用約 9 MB 記憶體。背景分頁會休眠以釋放記憶體。
 # f3
 Ads out|The blocker is built in and uses the EasyList lists. Turn it off for a site with one click on the shield.
 Anuncios fuera|El bloqueador viene dentro y usa las listas de EasyList. Se quita en una web con un clic en el escudo.
@@ -155,41 +155,41 @@ Sem anúncios|O bloqueador já vem incluído e usa as listas da EasyList. Desati
 告别广告|内置拦截器，使用 EasyList 列表。点击盾牌即可在某个网站上关闭。
 告別廣告|內建封鎖器，使用 EasyList 清單。按一下盾牌即可在某個網站上關閉。
 # f4
-Every site in its own box|Each site runs in a separate process with no access to your files, and the network and the graphics card have their own.
-Cada web en su caja|Cada web funciona en un proceso aparte sin acceso a tus archivos, y la red y la tarjeta gráfica tienen el suyo.
-Chaque site dans sa boîte|Chaque site tourne dans un processus séparé sans accès à vos fichiers ; le réseau et la carte graphique ont le leur.
-Jede Website in ihrer Box|Jede Website läuft in einem eigenen Prozess ohne Zugriff auf deine Dateien, und Netzwerk und Grafikkarte haben jeweils ihren eigenen.
-Ogni sito nella sua scatola|Ogni sito gira in un processo separato senza accesso ai tuoi file; la rete e la scheda grafica hanno il loro.
-Cada site na sua caixa|Cada site roda em um processo separado sem acesso aos seus arquivos, e a rede e a placa de vídeo têm os seus.
-Каждый сайт в своей коробке|Каждый сайт работает в отдельном процессе без доступа к вашим файлам, а у сети и видеокарты — свои процессы.
-サイトごとに隔離|各サイトは、ファイルに触れられない別々のプロセスで動きます。ネットワークとグラフィックスも専用プロセスです。
-사이트마다 별도 공간|각 사이트는 파일에 접근할 수 없는 별도 프로세스에서 실행되며, 네트워크와 그래픽 카드도 각자의 프로세스를 가집니다.
-每个网站独立沙盒|每个网站都在单独的进程中运行，无法访问您的文件；网络和显卡也各有独立进程。
-每個網站獨立沙箱|每個網站都在獨立的處理程序中執行，無法存取您的檔案；網路和顯示卡也各有獨立的處理程序。
+Every site in its own box|Each site runs in a separate process with no access to your files. iPhone and iPad are the exception: there, all of Plume runs in a single process.
+Cada web en su caja|Cada web funciona en un proceso aparte sin acceso a tus archivos. El iPhone y el iPad son la excepción: allí todo Plume va en un solo proceso.
+Chaque site dans sa boîte|Chaque site tourne dans un processus séparé, sans accès à vos fichiers. L'iPhone et l'iPad font exception : tout Plume y tourne dans un seul processus.
+Jede Website in ihrer eigenen Box|Jede Website läuft in einem eigenen Prozess ohne Zugriff auf deine Dateien. Ausnahme sind iPhone und iPad: Dort läuft ganz Plume in einem einzigen Prozess.
+Ogni sito nella sua scatola|Ogni sito gira in un processo separato, senza accesso ai tuoi file. iPhone e iPad sono l'eccezione: lì tutto Plume gira in un solo processo.
+Cada site na sua caixa|Cada site roda em um processo separado, sem acesso aos seus arquivos. iPhone e iPad são a exceção: neles, todo o Plume roda em um único processo.
+Каждый сайт в своей песочнице|Каждый сайт работает в отдельном процессе без доступа к вашим файлам. Исключение — iPhone и iPad: там весь Plume работает в одном процессе.
+サイトごとに隔離|各サイトは別々のプロセスで動き、ファイルにはアクセスできません。例外は iPhone と iPad で、Plume 全体が 1 つのプロセスで動きます。
+사이트마다 격리|각 사이트는 파일에 접근할 수 없는 별도의 프로세스에서 실행됩니다. iPhone과 iPad는 예외로, Plume 전체가 하나의 프로세스에서 실행됩니다.
+每个网站各自隔离|每个网站都在单独的进程中运行，无法访问你的文件。iPhone 和 iPad 例外：在那里，整个 Plume 在同一个进程中运行。
+每個網站各自隔離|每個網站都在單獨的處理程序中執行，無法存取你的檔案。iPhone 和 iPad 例外：在那裡，整個 Plume 在同一個處理程序中執行。
 # f5
-It tells no one|No telemetry, no accounts and no servers of its own. History, sessions and passwords stay on your PC, encrypted with your Windows account.
-No le cuenta nada a nadie|Sin telemetría, sin cuentas y sin servidores propios. Historial, sesiones y contraseñas se quedan en tu PC, cifrados con tu cuenta de Windows.
-Il ne raconte rien|Ni télémétrie, ni compte, ni serveur. L'historique, les sessions et les mots de passe restent sur votre PC, chiffrés avec votre compte Windows.
-Er verrät nichts|Keine Telemetrie, keine Konten, keine eigenen Server. Verlauf, Anmeldungen und Passwörter bleiben auf deinem PC, verschlüsselt mit deinem Windows-Konto.
-Non racconta niente a nessuno|Niente telemetria, account o server propri. Cronologia, sessioni e password restano sul tuo PC, cifrate con il tuo account Windows.
-Não conta nada a ninguém|Sem telemetria, sem contas e sem servidores próprios. Histórico, sessões e senhas ficam no seu PC, criptografados com sua conta do Windows.
-Никому ничего не рассказывает|Ни телеметрии, ни учётных записей, ни своих серверов. История, сеансы и пароли остаются на вашем ПК и зашифрованы вашей учётной записью Windows.
-誰にも何も送らない|テレメトリもアカウントも独自サーバーもありません。履歴、ログイン、パスワードは Windows アカウントで暗号化され、PC の中にとどまります。
-아무에게도 알리지 않습니다|원격 측정, 계정, 자체 서버가 없습니다. 방문 기록, 로그인, 비밀번호는 Windows 계정으로 암호화되어 PC에만 남습니다.
-不向任何人透露|没有遥测，没有帐户，也没有自己的服务器。历史记录、登录状态和密码都留在您的电脑上，并用 Windows 帐户加密。
-不向任何人透露|沒有遙測，沒有帳戶，也沒有自己的伺服器。歷史記錄、登入狀態和密碼都留在您的電腦上，並以 Windows 帳戶加密。
+It tells no one|No telemetry, no accounts and no servers of its own. History, sessions and passwords stay on your device, encrypted.
+No le cuenta nada a nadie|Sin telemetría, sin cuentas y sin servidores propios. Historial, sesiones y contraseñas se quedan en tu equipo, cifrados.
+Il ne dit rien à personne|Sans télémétrie, sans compte et sans serveur à lui. L'historique, les sessions et les mots de passe restent sur votre appareil, chiffrés.
+Er verrät niemandem etwas|Keine Telemetrie, keine Konten und keine eigenen Server. Verlauf, Sitzungen und Passwörter bleiben verschlüsselt auf deinem Gerät.
+Non dice niente a nessuno|Senza telemetria, senza account e senza server propri. Cronologia, sessioni e password restano sul tuo dispositivo, cifrate.
+Não conta nada a ninguém|Sem telemetria, sem contas e sem servidores próprios. Histórico, sessões e senhas ficam no seu aparelho, criptografados.
+Никому ничего не рассказывает|Без телеметрии, учётных записей и собственных серверов. История, сеансы и пароли хранятся на вашем устройстве в зашифрованном виде.
+誰にも何も送らない|テレメトリもアカウントも自前のサーバーもありません。履歴、ログイン状態、パスワードは暗号化されて端末の中に残ります。
+아무에게도 알리지 않음|원격 측정도, 계정도, 자체 서버도 없습니다. 방문 기록, 세션, 비밀번호는 암호화되어 기기에만 남습니다.
+不向任何人透露|没有遥测，没有账号，也没有自己的服务器。历史记录、登录状态和密码都加密保存在你的设备上。
+不向任何人透露|沒有遙測，沒有帳號，也沒有自己的伺服器。歷史記錄、登入狀態和密碼都加密保存在你的裝置上。
 # f6
-Extensions|Loads Manifest V2 and V3 extensions from a folder. Not every API is there yet, so some won't work.
-Extensiones|Carga extensiones Manifest V2 y V3 desde una carpeta. Aún no están todas las funciones, así que algunas no irán.
-Extensions|Charge des extensions Manifest V2 et V3 depuis un dossier. Toutes les API ne sont pas encore là, certaines ne marcheront donc pas.
-Erweiterungen|Lädt Erweiterungen mit Manifest V2 und V3 aus einem Ordner. Noch sind nicht alle Schnittstellen da, manche laufen also nicht.
-Estensioni|Carica estensioni Manifest V2 e V3 da una cartella. Non ci sono ancora tutte le API, quindi alcune non funzioneranno.
-Extensões|Carrega extensões Manifest V2 e V3 de uma pasta. Nem todas as APIs existem ainda, então algumas não vão funcionar.
-Расширения|Загружает расширения Manifest V2 и V3 из папки. Пока есть не все API, поэтому некоторые не заработают.
-拡張機能|Manifest V2 と V3 の拡張機能をフォルダから読み込みます。未対応の API があるため、動かないものもあります。
-확장 프로그램|Manifest V2 및 V3 확장 프로그램을 폴더에서 불러옵니다. 아직 모든 API를 지원하지는 않아 일부는 작동하지 않습니다.
-扩展程序|可从文件夹加载 Manifest V2 和 V3 扩展程序。尚未支持所有 API，因此部分扩展无法使用。
-擴充功能|可從資料夾載入 Manifest V2 和 V3 擴充功能。尚未支援所有 API，因此部分擴充功能無法使用。
+Extensions|Loads Manifest V2 and V3 extensions: from a folder or, on phones and Mac, from their .zip or .crx file. Not every API is there yet, so some won't work.
+Extensiones|Carga extensiones Manifest V2 y V3: desde una carpeta o, en teléfonos y Mac, desde su archivo .zip o .crx. Aún no están todas las funciones, así que algunas no irán.
+Extensions|Charge les extensions Manifest V2 et V3 : depuis un dossier ou, sur téléphone et Mac, depuis leur fichier .zip ou .crx. Toutes les API n'y sont pas encore, donc certaines ne marcheront pas.
+Erweiterungen|Lädt Erweiterungen mit Manifest V2 und V3: aus einem Ordner oder, auf Handys und Mac, aus ihrer .zip- oder .crx-Datei. Noch sind nicht alle APIs da, manche funktionieren also nicht.
+Estensioni|Carica estensioni Manifest V2 e V3: da una cartella oppure, su telefoni e Mac, dal loro file .zip o .crx. Non ci sono ancora tutte le API, quindi alcune non funzioneranno.
+Extensões|Carrega extensões Manifest V2 e V3: de uma pasta ou, em celulares e no Mac, do arquivo .zip ou .crx. Ainda não tem todas as APIs, então algumas não vão funcionar.
+Расширения|Загружает расширения Manifest V2 и V3: из папки или, на телефонах и Mac, из файла .zip или .crx. Пока есть не все API, поэтому некоторые работать не будут.
+拡張機能|Manifest V2 と V3 の拡張機能を読み込めます。フォルダから、スマートフォンと Mac では .zip または .crx ファイルからも追加できます。未対応の API があるため、動かないものもあります。
+확장 프로그램|Manifest V2와 V3 확장 프로그램을 폴더에서, 휴대전화와 Mac에서는 .zip 또는 .crx 파일에서 불러옵니다. 아직 모든 API가 있는 것은 아니어서 일부는 작동하지 않습니다.
+扩展程序|可加载 Manifest V2 和 V3 扩展程序：从文件夹加载；在手机和 Mac 上则从 .zip 或 .crx 文件加载。API 尚未齐全，因此有些无法使用。
+擴充功能|可載入 Manifest V2 和 V3 擴充功能：從資料夾載入；在手機和 Mac 上則從 .zip 或 .crx 檔案載入。API 尚未齊全，因此有些無法使用。
 # f7
 Everyday things|PDF viewer, printing, downloads, saved passwords, private windows, favorites, session restore, dark theme, zoom per site and importing from another browser.
 Lo de cada día|Lector de PDF, imprimir, descargas, contraseñas guardadas, ventana privada, favoritos, recuperar pestañas, tema oscuro, tamaño por web y traer tus cosas de otro navegador.
@@ -203,17 +203,17 @@ O dia a dia|Leitor de PDF, impressão, downloads, senhas salvas, janelas privada
 日常功能|PDF 阅读器、打印、下载、保存密码、隐私窗口、收藏、恢复标签页、深色主题、按网站缩放，以及从其他浏览器导入。
 日常功能|PDF 檢視器、列印、下載、儲存密碼、私密視窗、我的最愛、還原分頁、深色主題、依網站縮放，以及從其他瀏覽器匯入。
 # f8
-In your language|The browser speaks 11 languages and follows the one in Windows, or the one you choose.
-En tu idioma|El navegador habla 11 idiomas y sigue el de Windows, o el que elijas.
-Dans votre langue|Le navigateur parle 11 langues et suit celle de Windows, ou celle que vous choisissez.
-In deiner Sprache|Der Browser spricht 11 Sprachen und richtet sich nach Windows oder nach deiner Wahl.
-Nella tua lingua|Il browser parla 11 lingue e segue quella di Windows, o quella che scegli.
-No seu idioma|O navegador fala 11 idiomas e segue o do Windows, ou o que você escolher.
-На вашем языке|Браузер говорит на 11 языках и следует языку Windows или тому, который вы выберете.
-あなたの言語で|11 言語に対応し、Windows の言語か、選んだ言語で表示します。
-내 언어로|11개 언어를 지원하며 Windows의 언어 또는 직접 선택한 언어를 따릅니다.
-使用您的语言|支持 11 种语言，跟随 Windows 或您选择的语言。
-使用您的語言|支援 11 種語言，跟隨 Windows 或您選擇的語言。
+In your language|The browser speaks 11 languages and follows the one in your system, or the one you choose.
+En tu idioma|El navegador habla 11 idiomas y sigue el de tu sistema, o el que elijas.
+Dans votre langue|Le navigateur parle 11 langues et suit celle de votre système, ou celle que vous choisissez.
+In deiner Sprache|Der Browser spricht 11 Sprachen und richtet sich nach deinem System oder nach deiner Wahl.
+Nella tua lingua|Il browser parla 11 lingue e segue quella del tuo sistema, o quella che scegli.
+No seu idioma|O navegador fala 11 idiomas e segue o do seu sistema, ou o que você escolher.
+На вашем языке|Браузер говорит на 11 языках и следует языку системы или тому, который вы выберете.
+あなたの言語で|11 言語に対応し、システムの言語か、選んだ言語で表示します。
+내 언어로|11개 언어를 지원하며 시스템의 언어 또는 직접 선택한 언어를 따릅니다.
+使用您的语言|支持 11 种语言，跟随系统或您选择的语言。
+使用您的語言|支援 11 種語言，跟隨系統或您選擇的語言。
 # h_num
 In numbers
 En cifras
@@ -299,53 +299,89 @@ Instalar
 安装
 安裝
 # i1
-Download <code>Plume.zip</code> and unzip it in a folder of your own, for example inside Documents.
-Descarga <code>Plume.zip</code> y descomprímelo en una carpeta tuya, por ejemplo dentro de Documentos.
-Téléchargez <code>Plume.zip</code> et décompressez-le dans un dossier à vous, par exemple dans Documents.
-Lade <code>Plume.zip</code> herunter und entpacke es in einen eigenen Ordner, zum Beispiel in Dokumente.
-Scarica <code>Plume.zip</code> ed estrailo in una tua cartella, per esempio in Documenti.
-Baixe <code>Plume.zip</code> e extraia em uma pasta sua, por exemplo em Documentos.
-Скачайте <code>Plume.zip</code> и распакуйте в свою папку, например в «Документы».
-<code>Plume.zip</code> をダウンロードし、「ドキュメント」など自分のフォルダに展開します。
-<code>Plume.zip</code>을 내려받아 문서 폴더 등 본인 폴더에 압축을 풉니다.
-下载 <code>Plume.zip</code>，解压到您自己的文件夹，例如“文档”中。
-下載 <code>Plume.zip</code>，解壓縮到您自己的資料夾，例如「文件」中。
+<b>Windows</b>: download <code>Plume.zip</code>, unzip it in a folder of your own, for example inside Documents, and open <code>Plume.exe</code>. There is nothing to install.
+<b>Windows</b>: descarga <code>Plume.zip</code>, descomprímelo en una carpeta tuya, por ejemplo dentro de Documentos, y abre <code>Plume.exe</code>. No hay nada que instalar.
+<b>Windows</b> : téléchargez <code>Plume.zip</code>, décompressez-le dans un dossier à vous, par exemple dans Documents, et ouvrez <code>Plume.exe</code>. Il n'y a rien à installer.
+<b>Windows</b>: Lade <code>Plume.zip</code> herunter, entpacke es in einen eigenen Ordner, zum Beispiel in Dokumente, und öffne <code>Plume.exe</code>. Es gibt nichts zu installieren.
+<b>Windows</b>: scarica <code>Plume.zip</code>, estrailo in una tua cartella, per esempio dentro Documenti, e apri <code>Plume.exe</code>. Non c'è niente da installare.
+<b>Windows</b>: baixe <code>Plume.zip</code>, descompacte em uma pasta sua, por exemplo dentro de Documentos, e abra <code>Plume.exe</code>. Não há nada para instalar.
+<b>Windows</b>: скачайте <code>Plume.zip</code>, распакуйте в свою папку, например в «Документы», и откройте <code>Plume.exe</code>. Устанавливать ничего не нужно.
+<b>Windows</b>：<code>Plume.zip</code> をダウンロードし、ドキュメントなど自分のフォルダに展開して <code>Plume.exe</code> を開きます。インストールは不要です。
+<b>Windows</b>: <code>Plume.zip</code>을 내려받아 문서 폴더 같은 자기 폴더에 압축을 풀고 <code>Plume.exe</code>를 엽니다. 설치할 것은 없습니다.
+<b>Windows</b>：下载 <code>Plume.zip</code>，解压到你自己的文件夹（例如“文档”里），然后打开 <code>Plume.exe</code>。无需安装。
+<b>Windows</b>：下載 <code>Plume.zip</code>，解壓縮到你自己的資料夾（例如「文件」裡），然後開啟 <code>Plume.exe</code>。無需安裝。
 # i2
-Open <code>Plume.exe</code>. There is nothing to install.
-Abre <code>Plume.exe</code>. No hay nada que instalar.
-Ouvrez <code>Plume.exe</code>. Il n'y a rien à installer.
-Öffne <code>Plume.exe</code>. Es muss nichts installiert werden.
-Apri <code>Plume.exe</code>. Non c'è nulla da installare.
-Abra <code>Plume.exe</code>. Não há nada para instalar.
-Откройте <code>Plume.exe</code>. Устанавливать ничего не нужно.
-<code>Plume.exe</code> を開きます。インストール作業は不要です。
-<code>Plume.exe</code>를 엽니다. 설치할 것이 없습니다.
-打开 <code>Plume.exe</code>，无需安装。
-開啟 <code>Plume.exe</code>，無需安裝。
+<b>Mac</b> (macOS 12 or later): open the <code>.dmg</code> file and drag Plume to Applications.
+<b>Mac</b> (macOS 12 o posterior): abre el archivo <code>.dmg</code> y arrastra Plume a Aplicaciones.
+<b>Mac</b> (macOS 12 ou ultérieur) : ouvrez le fichier <code>.dmg</code> et glissez Plume dans Applications.
+<b>Mac</b> (ab macOS 12): Öffne die <code>.dmg</code>-Datei und ziehe Plume in den Ordner Programme.
+<b>Mac</b> (macOS 12 o successivo): apri il file <code>.dmg</code> e trascina Plume in Applicazioni.
+<b>Mac</b> (macOS 12 ou posterior): abra o arquivo <code>.dmg</code> e arraste o Plume para Aplicativos.
+<b>Mac</b> (macOS 12 или новее): откройте файл <code>.dmg</code> и перетащите Plume в «Программы».
+<b>Mac</b>（macOS 12 以降）：<code>.dmg</code> ファイルを開き、Plume を「アプリケーション」にドラッグします。
+<b>Mac</b>(macOS 12 이상): <code>.dmg</code> 파일을 열고 Plume을 응용 프로그램으로 끌어다 놓습니다.
+<b>Mac</b>（macOS 12 或更高版本）：打开 <code>.dmg</code> 文件，把 Plume 拖到“应用程序”。
+<b>Mac</b>（macOS 12 或更新版本）：打開 <code>.dmg</code> 檔案，把 Plume 拖到「應用程式」。
 # i3
-In Settings you can create shortcuts and make it your default browser.
-En Ajustes puedes crear los accesos directos y hacerlo tu navegador predeterminado.
-Dans Paramètres, vous pouvez créer des raccourcis et en faire votre navigateur par défaut.
-In den Einstellungen kannst du Verknüpfungen anlegen und ihn zum Standardbrowser machen.
-In Impostazioni puoi creare i collegamenti e renderlo il browser predefinito.
-Em Configurações você pode criar atalhos e torná-lo seu navegador padrão.
-В настройках можно создать ярлыки и сделать его браузером по умолчанию.
-「設定」でショートカットの作成と既定のブラウザへの変更ができます。
-설정에서 바로가기를 만들고 기본 브라우저로 지정할 수 있습니다.
-在“设置”中可以创建快捷方式并将其设为默认浏览器。
-在「設定」中可以建立捷徑並將其設為預設瀏覽器。
+<b>Linux</b> (Ubuntu 22.04, Debian 12 or as recent, on Intel, AMD or ARM): unpack the <code>.tar.gz</code> file and open <code>plume</code>.
+<b>Linux</b> (Ubuntu 22.04, Debian 12 o igual de reciente, con Intel, AMD o ARM): descomprime el archivo <code>.tar.gz</code> y abre <code>plume</code>.
+<b>Linux</b> (Ubuntu 22.04, Debian 12 ou aussi récent, sur Intel, AMD ou ARM) : décompressez le fichier <code>.tar.gz</code> et ouvrez <code>plume</code>.
+<b>Linux</b> (Ubuntu 22.04, Debian 12 oder ähnlich neu, mit Intel, AMD oder ARM): Entpacke die <code>.tar.gz</code>-Datei und öffne <code>plume</code>.
+<b>Linux</b> (Ubuntu 22.04, Debian 12 o altrettanto recente, con Intel, AMD o ARM): estrai il file <code>.tar.gz</code> e apri <code>plume</code>.
+<b>Linux</b> (Ubuntu 22.04, Debian 12 ou igualmente recente, com Intel, AMD ou ARM): descompacte o arquivo <code>.tar.gz</code> e abra <code>plume</code>.
+<b>Linux</b> (Ubuntu 22.04, Debian 12 или столь же новый, на Intel, AMD или ARM): распакуйте файл <code>.tar.gz</code> и откройте <code>plume</code>.
+<b>Linux</b>（Ubuntu 22.04、Debian 12 と同じくらい新しいもの。Intel、AMD、ARM）：<code>.tar.gz</code> ファイルを展開し、<code>plume</code> を開きます。
+<b>Linux</b>(Ubuntu 22.04, Debian 12 또는 그만큼 최신 버전, Intel·AMD·ARM): <code>.tar.gz</code> 파일의 압축을 풀고 <code>plume</code>을 엽니다.
+<b>Linux</b>（Ubuntu 22.04、Debian 12 或同样新的版本，Intel、AMD 或 ARM）：解压 <code>.tar.gz</code> 文件，打开 <code>plume</code>。
+<b>Linux</b>（Ubuntu 22.04、Debian 12 或同樣新的版本，Intel、AMD 或 ARM）：解壓縮 <code>.tar.gz</code> 檔案，開啟 <code>plume</code>。
+# i4
+<b>Android</b> (11 or later): open the <code>.apk</code> file on the phone and allow installing it.
+<b>Android</b> (11 o posterior): abre el archivo <code>.apk</code> en el teléfono y permite que se instale.
+<b>Android</b> (11 ou ultérieur) : ouvrez le fichier <code>.apk</code> sur le téléphone et autorisez son installation.
+<b>Android</b> (ab 11): Öffne die <code>.apk</code>-Datei auf dem Handy und erlaube die Installation.
+<b>Android</b> (11 o successivo): apri il file <code>.apk</code> sul telefono e consenti l'installazione.
+<b>Android</b> (11 ou posterior): abra o arquivo <code>.apk</code> no celular e permita a instalação.
+<b>Android</b> (11 или новее): откройте файл <code>.apk</code> на телефоне и разрешите установку.
+<b>Android</b>（11 以降）：スマートフォンで <code>.apk</code> ファイルを開き、インストールを許可します。
+<b>Android</b>(11 이상): 휴대전화에서 <code>.apk</code> 파일을 열고 설치를 허용합니다.
+<b>Android</b>（11 或更高版本）：在手机上打开 <code>.apk</code> 文件并允许安装。
+<b>Android</b>（11 或更新版本）：在手機上開啟 <code>.apk</code> 檔案並允許安裝。
+# i5
+<b>iPhone and iPad</b> (iOS 17 or later): it is not in the App Store. The <code>.ipa</code> file is not signed, and you need an Apple developer account to sign it and put it on your own devices.
+<b>iPhone y iPad</b> (iOS 17 o posterior): no está en la App Store. El archivo <code>.ipa</code> va sin firmar, y hace falta una cuenta de desarrollador de Apple para firmarlo y ponerlo en tus propios dispositivos.
+<b>iPhone et iPad</b> (iOS 17 ou ultérieur) : il n'est pas sur l'App Store. Le fichier <code>.ipa</code> n'est pas signé, et il faut un compte développeur Apple pour le signer et le mettre sur vos propres appareils.
+<b>iPhone und iPad</b> (ab iOS 17): nicht im App Store. Die <code>.ipa</code>-Datei ist nicht signiert; um sie zu signieren und auf deine eigenen Geräte zu bringen, brauchst du ein Apple-Entwicklerkonto.
+<b>iPhone e iPad</b> (iOS 17 o successivo): non è sull'App Store. Il file <code>.ipa</code> non è firmato, e serve un account sviluppatore Apple per firmarlo e metterlo sui tuoi dispositivi.
+<b>iPhone e iPad</b> (iOS 17 ou posterior): não está na App Store. O arquivo <code>.ipa</code> não é assinado, e é preciso uma conta de desenvolvedor da Apple para assiná-lo e colocá-lo nos seus próprios aparelhos.
+<b>iPhone и iPad</b> (iOS 17 или новее): в App Store его нет. Файл <code>.ipa</code> не подписан, и чтобы подписать его и установить на свои устройства, нужна учётная запись разработчика Apple.
+<b>iPhone と iPad</b>（iOS 17 以降）：App Store にはありません。<code>.ipa</code> ファイルは署名されておらず、署名して自分の端末に入れるには Apple の開発者アカウントが必要です。
+<b>iPhone과 iPad</b>(iOS 17 이상): App Store에는 없습니다. <code>.ipa</code> 파일은 서명되어 있지 않아, 서명해서 자기 기기에 넣으려면 Apple 개발자 계정이 필요합니다.
+<b>iPhone 和 iPad</b>（iOS 17 或更高版本）：不在 App Store 中。<code>.ipa</code> 文件没有签名，需要 Apple 开发者账号才能签名并装到你自己的设备上。
+<b>iPhone 和 iPad</b>（iOS 17 或更新版本）：不在 App Store 中。<code>.ipa</code> 檔案沒有簽署，需要 Apple 開發者帳號才能簽署並裝到你自己的裝置上。
+# i6
+In Settings you can make it your default browser, except on iPhone and iPad.
+En Ajustes puedes hacerlo tu navegador predeterminado, menos en iPhone y iPad.
+Dans les réglages, vous pouvez en faire votre navigateur par défaut, sauf sur iPhone et iPad.
+In den Einstellungen kannst du ihn zum Standardbrowser machen, außer auf iPhone und iPad.
+Nelle impostazioni puoi renderlo il tuo browser predefinito, tranne su iPhone e iPad.
+Nas configurações você pode torná-lo seu navegador padrão, exceto no iPhone e no iPad.
+В настройках его можно сделать браузером по умолчанию, кроме iPhone и iPad.
+設定で既定のブラウザにできます（iPhone と iPad を除く）。
+설정에서 기본 브라우저로 지정할 수 있습니다(iPhone과 iPad 제외).
+可以在设置中把它设为默认浏览器（iPhone 和 iPad 除外）。
+可以在設定中把它設為預設瀏覽器（iPhone 和 iPad 除外）。
 # i_note
-The program is not digitally signed, so Windows may warn you the first time. Download it only from this repository: each release lists the SHA-256 of its file so you can check it.
-El programa no lleva firma digital, así que Windows puede avisarte la primera vez. Descárgalo solo de este repositorio: cada versión trae el SHA-256 de su archivo para que lo compruebes.
-Le programme n'est pas signé numériquement : Windows peut donc afficher un avertissement la première fois. Téléchargez-le uniquement depuis ce dépôt : chaque version indique le SHA-256 de son fichier pour le vérifier.
-Das Programm ist nicht digital signiert, daher kann Windows beim ersten Mal warnen. Lade es nur aus diesem Repository: Jede Version nennt den SHA-256 ihrer Datei zum Prüfen.
-Il programma non ha firma digitale, quindi Windows potrebbe avvisarti la prima volta. Scaricalo solo da questo repository: ogni versione riporta lo SHA-256 del file per verificarlo.
-O programa não tem assinatura digital, então o Windows pode avisar na primeira vez. Baixe só deste repositório: cada versão traz o SHA-256 do arquivo para você conferir.
-Программа не имеет цифровой подписи, поэтому при первом запуске Windows может показать предупреждение. Скачивайте только из этого репозитория: в каждом выпуске указан SHA-256 файла для проверки.
-デジタル署名がないため、初回に Windows の警告が出ることがあります。必ずこのリポジトリからダウンロードしてください。各リリースに確認用の SHA-256 を記載しています。
-디지털 서명이 없어 처음 실행할 때 Windows에서 경고할 수 있습니다. 반드시 이 저장소에서만 내려받으세요. 각 릴리스에 확인용 SHA-256이 있습니다.
-程序没有数字签名，首次打开时 Windows 可能会发出警告。请仅从此仓库下载：每个版本都附有文件的 SHA-256 供您核对。
-程式沒有數位簽章，首次開啟時 Windows 可能會發出警告。請僅從此儲存庫下載：每個版本都附有檔案的 SHA-256 供您核對。
+The programs are not digitally signed, so the system may warn you or stop them the first time; on a Mac, allow it in System Settings › Privacy & Security. Download them only from this repository: each release lists the SHA-256 of its files so you can check them.
+Los programas no llevan firma digital, así que el sistema puede avisarte o pararlos la primera vez; en un Mac, permítelo en Ajustes del Sistema › Privacidad y seguridad. Descárgalos solo de este repositorio: cada versión trae el SHA-256 de sus archivos para que lo compruebes.
+Les programmes ne sont pas signés numériquement : le système peut vous avertir ou les bloquer la première fois ; sur Mac, autorisez-le dans Réglages Système › Confidentialité et sécurité. Téléchargez-les uniquement depuis ce dépôt : chaque version indique le SHA-256 de ses fichiers pour que vous puissiez les vérifier.
+Die Programme sind nicht digital signiert; das System kann beim ersten Mal warnen oder sie aufhalten. Erlaube es auf einem Mac unter Systemeinstellungen › Datenschutz & Sicherheit. Lade sie nur aus diesem Repository: Jede Version nennt den SHA-256 ihrer Dateien, damit du sie prüfen kannst.
+I programmi non hanno una firma digitale, quindi il sistema può avvisarti o bloccarli la prima volta; su un Mac, consentilo in Impostazioni di Sistema › Privacy e sicurezza. Scaricali solo da questo repository: ogni versione riporta lo SHA-256 dei suoi file, così puoi verificarli.
+Os programas não têm assinatura digital, então o sistema pode avisar ou bloqueá-los na primeira vez; em um Mac, permita em Ajustes do Sistema › Privacidade e Segurança. Baixe-os só deste repositório: cada versão traz o SHA-256 dos seus arquivos para você conferir.
+У программ нет цифровой подписи, поэтому в первый раз система может предупредить или остановить их; на Mac разрешите запуск в «Системные настройки» › «Конфиденциальность и безопасность». Скачивайте их только из этого репозитория: для каждой версии указаны SHA-256 её файлов, чтобы их можно было проверить.
+プログラムにはデジタル署名がないため、初回はシステムが警告したり止めたりすることがあります。Mac では「システム設定」›「プライバシーとセキュリティ」で許可してください。ダウンロードは必ずこのリポジトリから。確認できるよう、各リリースにファイルの SHA-256 を載せています。
+프로그램에 디지털 서명이 없어 처음에는 시스템이 경고하거나 막을 수 있습니다. Mac에서는 시스템 설정 › 개인정보 보호 및 보안에서 허용하세요. 반드시 이 저장소에서만 내려받으세요. 확인할 수 있도록 각 릴리스에 파일의 SHA-256을 적어 둡니다.
+程序没有数字签名，第一次打开时系统可能会警告或阻止；在 Mac 上，请到“系统设置”›“隐私与安全性”中允许。请只从本仓库下载：每个版本都列出文件的 SHA-256，方便你核对。
+程式沒有數位簽章，第一次開啟時系統可能會警告或阻止；在 Mac 上，請到「系統設定」›「隱私權與安全性」中允許。請只從本儲存庫下載：每個版本都列出檔案的 SHA-256，方便你核對。
 # h_lim
 What it can't do yet
 Lo que aún no hace
@@ -359,17 +395,17 @@ O que ainda não faz
 目前还做不到的
 目前還做不到的
 # l1
-Only Windows, 64-bit. It is tested on Windows 11. The engine also passes its tests on Linux, but there is no window there yet, and nothing for macOS, Android or iOS.
-Solo Windows de 64 bits. Está probado en Windows 11. El motor también pasa sus pruebas en Linux, pero allí aún no tiene ventana, y no hay nada para macOS, Android ni iOS.
-Windows 64 bits uniquement. Il est testé sous Windows 11. Le moteur réussit aussi ses tests sous Linux, mais sans fenêtre pour l'instant, et rien n'existe pour macOS, Android ou iOS.
-Nur Windows mit 64 Bit. Getestet unter Windows 11. Die Engine besteht ihre Tests auch unter Linux, hat dort aber noch kein Fenster, und für macOS, Android und iOS gibt es nichts.
-Solo Windows a 64 bit. È provato su Windows 11. Il motore supera i test anche su Linux, ma lì non ha ancora una finestra, e non c'è nulla per macOS, Android o iOS.
-Só Windows de 64 bits. É testado no Windows 11. O motor também passa nos testes no Linux, mas lá ainda não tem janela, e não há nada para macOS, Android ou iOS.
-Только 64-разрядная Windows. Проверено на Windows 11. Движок проходит тесты и на Linux, но окна там пока нет, а для macOS, Android и iOS нет ничего.
-64 ビット版 Windows のみ対応で、Windows 11 で確認しています。エンジンは Linux でもテストに合格しますが、ウィンドウはまだなく、macOS、Android、iOS 版もありません。
-64비트 Windows만 지원하며 Windows 11에서 테스트했습니다. 엔진은 Linux에서도 테스트를 통과하지만 아직 창이 없고, macOS, Android, iOS용은 없습니다.
-仅支持 64 位 Windows，已在 Windows 11 上测试。引擎在 Linux 上也能通过测试，但还没有窗口界面；macOS、Android 和 iOS 暂无版本。
-僅支援 64 位元 Windows，已在 Windows 11 上測試。引擎在 Linux 上也能通過測試，但還沒有視窗介面；macOS、Android 和 iOS 尚無版本。
+On Mac, Linux, Android and iPhone it is brand new: it has been tried on virtual machines, an emulator and a simulator, not on many real devices. There the processor draws the 3D graphics, so heavy games run slowly.
+En Mac, Linux, Android y iPhone acaba de estrenarse: está probado en máquinas virtuales, un emulador y un simulador, no en muchos aparatos de verdad. Allí los gráficos 3D los dibuja el procesador, así que los juegos pesados van lentos.
+Sur Mac, Linux, Android et iPhone, il vient d'arriver : il a été essayé sur des machines virtuelles, un émulateur et un simulateur, pas sur beaucoup de vrais appareils. Les graphismes 3D y sont dessinés par le processeur, donc les jeux lourds sont lents.
+Auf Mac, Linux, Android und iPhone ist er ganz neu: getestet auf virtuellen Maschinen, einem Emulator und einem Simulator, nicht auf vielen echten Geräten. Dort zeichnet der Prozessor die 3D-Grafik, aufwendige Spiele laufen also langsam.
+Su Mac, Linux, Android e iPhone è appena arrivato: è stato provato su macchine virtuali, un emulatore e un simulatore, non su molti dispositivi reali. Lì la grafica 3D la disegna il processore, quindi i giochi pesanti vanno piano.
+No Mac, Linux, Android e iPhone ele acabou de chegar: foi testado em máquinas virtuais, um emulador e um simulador, não em muitos aparelhos reais. Neles, os gráficos 3D são desenhados pelo processador, então jogos pesados ficam lentos.
+На Mac, Linux, Android и iPhone он совсем новый: проверен на виртуальных машинах, эмуляторе и симуляторе, но не на множестве настоящих устройств. 3D-графику там рисует процессор, поэтому тяжёлые игры идут медленно.
+Mac、Linux、Android、iPhone 版は出たばかりです。仮想マシン、エミュレータ、シミュレータで試しましたが、多くの実機では試していません。これらでは 3D グラフィックスをプロセッサが描くため、重いゲームは遅くなります。
+Mac, Linux, Android, iPhone용은 이제 막 나왔습니다. 가상 머신, 에뮬레이터, 시뮬레이터에서 시험했으며 많은 실제 기기에서 시험하지는 않았습니다. 여기서는 3D 그래픽을 프로세서가 그리므로 무거운 게임은 느립니다.
+Mac、Linux、Android 和 iPhone 版刚刚推出：在虚拟机、模拟器中试过，没有在很多真实设备上试过。在这些系统上，3D 图形由处理器绘制，因此大型游戏会很慢。
+Mac、Linux、Android 和 iPhone 版剛剛推出：在虛擬機器、模擬器中試過，沒有在很多真實裝置上試過。在這些系統上，3D 圖形由處理器繪製，因此大型遊戲會很慢。
 # l2
 No copy-protected video (Netflix and similar) and no video calls.
 Ni vídeo con protección anticopia (Netflix y parecidos) ni videollamadas.
@@ -431,17 +467,17 @@ Para desenvolvedores
 开发者
 開發者
 # dev
-With Rust installed, this builds <code>Plume.exe</code> next to the <code>listas</code> and <code>extensiones</code> folders. There are no dependencies to download. The code comments are in Spanish.
-Con Rust instalado, esto crea <code>Plume.exe</code> junto a las carpetas <code>listas</code> y <code>extensiones</code>. No hay dependencias que descargar. Los comentarios del código están en español.
-Avec Rust installé, ceci crée <code>Plume.exe</code> à côté des dossiers <code>listas</code> et <code>extensiones</code>. Aucune dépendance à télécharger. Les commentaires du code sont en espagnol.
-Mit installiertem Rust entsteht so <code>Plume.exe</code> neben den Ordnern <code>listas</code> und <code>extensiones</code>. Es gibt keine Abhängigkeiten zum Herunterladen. Die Kommentare im Code sind auf Spanisch.
-Con Rust installato, questo crea <code>Plume.exe</code> accanto alle cartelle <code>listas</code> ed <code>extensiones</code>. Non ci sono dipendenze da scaricare. I commenti del codice sono in spagnolo.
-Com o Rust instalado, isto cria <code>Plume.exe</code> ao lado das pastas <code>listas</code> e <code>extensiones</code>. Não há dependências para baixar. Os comentários do código estão em espanhol.
-Если установлен Rust, эта команда создаст <code>Plume.exe</code> рядом с папками <code>listas</code> и <code>extensiones</code>. Зависимостей для загрузки нет. Комментарии в коде на испанском.
-Rust があれば、次のコマンドで <code>listas</code> と <code>extensiones</code> フォルダの隣に <code>Plume.exe</code> ができます。ダウンロードする依存関係はありません。コード内のコメントはスペイン語です。
-Rust가 설치되어 있으면 다음 명령으로 <code>listas</code>와 <code>extensiones</code> 폴더 옆에 <code>Plume.exe</code>가 만들어집니다. 내려받을 의존성은 없습니다. 코드 주석은 스페인어입니다.
-安装 Rust 后，运行以下命令即可在 <code>listas</code> 和 <code>extensiones</code> 文件夹旁生成 <code>Plume.exe</code>。无需下载任何依赖。代码注释为西班牙语。
-安裝 Rust 後，執行以下命令即可在 <code>listas</code> 和 <code>extensiones</code> 資料夾旁產生 <code>Plume.exe</code>。無需下載任何相依套件。程式碼註解為西班牙文。
+With Rust installed, this builds <code>Plume.exe</code> next to the <code>listas</code> and <code>extensiones</code> folders. For Linux, run <code>cargo build --release</code> in <code>rust</code>; for Mac, iPhone and Android, <code>apple/build.py</code> and <code>android/build.py</code>. There are no dependencies to download. The code comments are in Spanish.
+Con Rust instalado, esto crea <code>Plume.exe</code> junto a las carpetas <code>listas</code> y <code>extensiones</code>. Para Linux, <code>cargo build --release</code> en <code>rust</code>; para Mac, iPhone y Android, <code>apple/build.py</code> y <code>android/build.py</code>. No hay dependencias que descargar. Los comentarios del código están en español.
+Avec Rust installé, ceci crée <code>Plume.exe</code> à côté des dossiers <code>listas</code> et <code>extensiones</code>. Pour Linux, <code>cargo build --release</code> dans <code>rust</code> ; pour Mac, iPhone et Android, <code>apple/build.py</code> et <code>android/build.py</code>. Aucune dépendance à télécharger. Les commentaires du code sont en espagnol.
+Mit installiertem Rust erzeugt dies <code>Plume.exe</code> neben den Ordnern <code>listas</code> und <code>extensiones</code>. Für Linux <code>cargo build --release</code> in <code>rust</code>; für Mac, iPhone und Android <code>apple/build.py</code> und <code>android/build.py</code>. Es müssen keine Abhängigkeiten geladen werden. Die Kommentare im Code sind auf Spanisch.
+Con Rust installato, questo crea <code>Plume.exe</code> accanto alle cartelle <code>listas</code> ed <code>extensiones</code>. Per Linux, <code>cargo build --release</code> in <code>rust</code>; per Mac, iPhone e Android, <code>apple/build.py</code> e <code>android/build.py</code>. Non ci sono dipendenze da scaricare. I commenti del codice sono in spagnolo.
+Com o Rust instalado, isto cria <code>Plume.exe</code> ao lado das pastas <code>listas</code> e <code>extensiones</code>. Para Linux, <code>cargo build --release</code> em <code>rust</code>; para Mac, iPhone e Android, <code>apple/build.py</code> e <code>android/build.py</code>. Não há dependências para baixar. Os comentários do código estão em espanhol.
+При установленном Rust эта команда создаёт <code>Plume.exe</code> рядом с папками <code>listas</code> и <code>extensiones</code>. Для Linux — <code>cargo build --release</code> в папке <code>rust</code>; для Mac, iPhone и Android — <code>apple/build.py</code> и <code>android/build.py</code>. Зависимостей нет. Комментарии в коде на испанском.
+Rust があれば、これで <code>listas</code> と <code>extensiones</code> フォルダの隣に <code>Plume.exe</code> ができます。Linux では <code>rust</code> で <code>cargo build --release</code>、Mac・iPhone・Android では <code>apple/build.py</code> と <code>android/build.py</code> を使います。ダウンロードする依存関係はありません。コードのコメントはスペイン語です。
+Rust가 설치되어 있으면 이 명령으로 <code>listas</code>와 <code>extensiones</code> 폴더 옆에 <code>Plume.exe</code>가 만들어집니다. Linux는 <code>rust</code>에서 <code>cargo build --release</code>, Mac·iPhone·Android는 <code>apple/build.py</code>와 <code>android/build.py</code>를 사용합니다. 내려받을 의존성은 없습니다. 코드 주석은 스페인어입니다.
+安装 Rust 后，这会在 <code>listas</code> 和 <code>extensiones</code> 文件夹旁生成 <code>Plume.exe</code>。Linux 请在 <code>rust</code> 中运行 <code>cargo build --release</code>；Mac、iPhone 和 Android 请用 <code>apple/build.py</code> 和 <code>android/build.py</code>。没有需要下载的依赖。代码注释是西班牙语。
+安裝 Rust 後，這會在 <code>listas</code> 和 <code>extensiones</code> 資料夾旁產生 <code>Plume.exe</code>。Linux 請在 <code>rust</code> 中執行 <code>cargo build --release</code>；Mac、iPhone 和 Android 請用 <code>apple/build.py</code> 和 <code>android/build.py</code>。沒有需要下載的相依套件。程式碼註解是西班牙文。
 # h_sup
 Support
 Apoyar

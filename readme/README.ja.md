@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mrtinotano/Plume/releases/latest"><b>Windows 版をダウンロード</b></a> ·
+  <a href="https://github.com/mrtinotano/Plume/releases/latest"><b>ダウンロード</b></a> ·
   <a href="https://mrtinotano.github.io/Plume/ja/">ウェブサイト</a> ·
   <a href="https://github.com/mrtinotano/Plume/issues/new/choose">問題を報告</a> ·
   <a href="https://ko-fi.com/adriamartin">寄付する</a>
@@ -45,21 +45,23 @@
 </p>
 
 ## 特長
-- **独自エンジン.** HTML、CSS、JavaScript、WebAssembly、3D グラフィックス、動画、音声まで、すべてゼロから作られています。Chromium も Gecko も WebKit も外部ライブラリもなく、Rust と Windows の標準機能だけです。
-- **速くて小さい.** 約 0.1 秒で起動し、空のタブなら約 9 MB のメモリしか使いません。背後のタブは休止してメモリを解放します。
+- **独自エンジン.** HTML、CSS、JavaScript、WebAssembly、3D グラフィックス、動画、音声まで、すべてゼロから作られています。Chromium も Gecko も WebKit も外部ライブラリもなく、Rust と各システムの標準機能だけです。
+- **速くて小さい.** Windows では約 0.1 秒で起動し、空のタブなら約 9 MB のメモリしか使いません。背後のタブは休止してメモリを解放します。
 - **広告なし.** 広告ブロッカーを内蔵し、EasyList のリストを使います。盾をクリックすればサイトごとに無効にできます。
-- **サイトごとに隔離.** 各サイトは、ファイルに触れられない別々のプロセスで動きます。ネットワークとグラフィックスも専用プロセスです。
-- **誰にも何も送らない.** テレメトリもアカウントも独自サーバーもありません。履歴、ログイン、パスワードは Windows アカウントで暗号化され、PC の中にとどまります。
-- **拡張機能.** Manifest V2 と V3 の拡張機能をフォルダから読み込みます。未対応の API があるため、動かないものもあります。
+- **サイトごとに隔離.** 各サイトは別々のプロセスで動き、ファイルにはアクセスできません。例外は iPhone と iPad で、Plume 全体が 1 つのプロセスで動きます。
+- **誰にも何も送らない.** テレメトリもアカウントも自前のサーバーもありません。履歴、ログイン状態、パスワードは暗号化されて端末の中に残ります。
+- **拡張機能.** Manifest V2 と V3 の拡張機能を読み込めます。フォルダから、スマートフォンと Mac では .zip または .crx ファイルからも追加できます。未対応の API があるため、動かないものもあります。
 - **毎日使う機能.** PDF 表示、印刷、ダウンロード、パスワード保存、プライベートウィンドウ、お気に入り、タブの復元、ダークテーマ、サイトごとの拡大率、他のブラウザからの取り込み。
-- **あなたの言語で.** 11 言語に対応し、Windows の言語か、選んだ言語で表示します。
+- **あなたの言語で.** 11 言語に対応し、システムの言語か、選んだ言語で表示します。
 
 ## インストール
-1. [`Plume.zip`](https://github.com/mrtinotano/Plume/releases/latest) をダウンロードし、「ドキュメント」など自分のフォルダに展開します。
-2. `Plume.exe` を開きます。インストール作業は不要です。
-3. 「設定」でショートカットの作成と既定のブラウザへの変更ができます。
+- **Windows**：[`Plume.zip`](https://github.com/mrtinotano/Plume/releases/latest) をダウンロードし、ドキュメントなど自分のフォルダに展開して `Plume.exe` を開きます。インストールは不要です。
+- **Mac**（macOS 12 以降）：[`.dmg`](https://github.com/mrtinotano/Plume/releases/latest) ファイルを開き、Plume を「アプリケーション」にドラッグします。
+- **Linux**（Ubuntu 22.04、Debian 12 と同じくらい新しいもの。Intel、AMD、ARM）：[`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest) ファイルを展開し、`plume` を開きます。
+- **Android**（11 以降）：スマートフォンで [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) ファイルを開き、インストールを許可します。
+- **iPhone と iPad**（iOS 17 以降）：App Store にはありません。[`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) ファイルは署名されておらず、署名して自分の端末に入れるには Apple の開発者アカウントが必要です。
 
-デジタル署名がないため、初回に Windows の警告が出ることがあります。必ずこのリポジトリからダウンロードしてください。各リリースに確認用の SHA-256 を記載しています。
+設定で既定のブラウザにできます（iPhone と iPad を除く）。 プログラムにはデジタル署名がないため、初回はシステムが警告したり止めたりすることがあります。Mac では「システム設定」›「プライバシーとセキュリティ」で許可してください。ダウンロードは必ずこのリポジトリから。確認できるよう、各リリースにファイルの SHA-256 を載せています。
 
 ## 数字で見る Plume
 | | |
@@ -72,14 +74,14 @@
 Windows 11 のデスクトップ PC 1 台で、Plume の全プロセスのプライベートメモリを合計して測定。環境により変わります。
 
 ## まだできないこと
-- 64 ビット版 Windows のみ対応で、Windows 11 で確認しています。エンジンは Linux でもテストに合格しますが、ウィンドウはまだなく、macOS、Android、iOS 版もありません。
+- Mac、Linux、Android、iPhone 版は出たばかりです。仮想マシン、エミュレータ、シミュレータで試しましたが、多くの実機では試していません。これらでは 3D グラフィックスをプロセッサが描くため、重いゲームは遅くなります。
 - コピー防止付き動画 (Netflix など) とビデオ通話には対応していません。
 - YouTube の動画は 45 秒ほどで止まることがあります。
 - 表示が違ったり一部が動かなかったりするサイトがあります。見つけたら Issue でお知らせください。
 - まだ新しく、外部チームによるセキュリティ監査は受けていません。
 
 ## 開発者向け
-Rust があれば、次のコマンドで `listas` と `extensiones` フォルダの隣に `Plume.exe` ができます。ダウンロードする依存関係はありません。コード内のコメントはスペイン語です。
+Rust があれば、これで `listas` と `extensiones` フォルダの隣に `Plume.exe` ができます。Linux では `rust` で `cargo build --release`、Mac・iPhone・Android では `apple/build.py` と `android/build.py` を使います。ダウンロードする依存関係はありません。コードのコメントはスペイン語です。
 
 ```powershell
 git clone https://github.com/mrtinotano/Plume

@@ -178,7 +178,7 @@ impl App {
             self.guard.ready(); let b = &self.guard.adb; let mut h = format!("<h1>Bloqueador de anuncios</h1><div class=e><div><b>{} reglas</b><br><span class=g>EasyList y EasyList Spanish, versiones {}</span></div>{}</div>", b.total, escape_html(&b.versions.join(", ")), if self.updating > 0 { "<span class=g>Actualizando...</span>" } else { "<a href=\"about:bloqueador?actualizar\">Actualizar listas</a>" });
             if !self.note.is_empty() { h += &format!("<p>{}</p>", escape_html(&self.note)); } if b.total == 0 { h += "<p>No se encuentran las listas: deberían estar en la carpeta <code>listas</code>, junto al navegador.</p>"; }
             h += &format!("<p>Peticiones bloqueadas en esta sesión: {}</p>", self.blocked); if !b.sites_off().is_empty() { h += "<h2>Desactivado en</h2>"; } for s in b.sites_off() { let s = escape_html(s); h += &format!("<div class=e><div>{s}</div><a href=\"about:bloqueador?sitio={s}\">Volver a activar</a></div>"); }
-            return doc("Bloqueador de anuncios", &(h + "<p class=g>El escudo de la barra lo desactiva o activa solo en la web que estés viendo.</p>"));
+            return doc("Bloqueador de anuncios", &(h + if self.phone() { "<p class=g>En el menú, «Bloquear anuncios aquí» lo desactiva o activa solo en la web que estés viendo.</p>" } else { "<p class=g>El escudo de la barra lo desactiva o activa solo en la web que estés viendo.</p>" }));
         }
         if url.starts_with("about:descargas") { return self.saves_doc(); } if url == "about:historial" { return self.past_doc(); } if url == "about:favoritos" { return self.stars_doc(); } if url == "about:claves" { return self.keys_doc(); } if url == "about:ajustes" { return self.prefs_doc(); }
         if url.starts_with("about:datos") {

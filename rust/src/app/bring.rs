@@ -73,7 +73,7 @@ impl App {
             h += &format!("<form class=f action=\"about:favoritos\"><p class=g>{}</p><input type=hidden name=m value=\"{m}\"><label>Nombre<input name=nombre value=\"{}\"></label><label>Carpeta<input name=carpeta value=\"{}\" placeholder=\"Ninguna\"></label><p class=g>{}</p><p><button>Guardar</button> <a href=\"about:favoritos\">Cancelar</a></p></form>", escape_html(&u.chars().take(200).collect::<String>()), escape_html(name), escape_html(dir), if dirs.is_empty() { "Escribe un nombre y se crea la carpeta.".into() } else { format!("Las que hay: {}.", escape_html(&dirs.join(", "))) });
             return doc("Favoritos", &h);
         }
-        h += &if self.log.stars.is_empty() { "<p>No tienes ninguno. Para guardar la web que estás viendo, pulsa la estrella de la barra o Ctrl+D.</p>".into() } else { self.star_list(true) };
+        h += &if self.log.stars.is_empty() && self.phone() { "<p>No tienes ninguno. Para guardar la web que estás viendo, elige «Guardar en favoritos» en el menú.</p>".into() } else if self.log.stars.is_empty() { "<p>No tienes ninguno. Para guardar la web que estás viendo, pulsa la estrella de la barra o Ctrl+D.</p>".into() } else { self.star_list(true) };
         doc("Favoritos", &(h + "<h2>Traer los de otro navegador</h2><p class=g>En Chrome: menú de los tres puntos › Marcadores y listas › Administrador de marcadores; allí, los tres puntos de arriba a la derecha › Exportar marcadores. Después elige aquí ese archivo. En los demás navegadores es parecido.</p><p><a href=\"about:favoritos?traer\">Elegir el archivo</a></p>"))
     }
     pub(super) fn stars_go(&mut self, arg: &str) {

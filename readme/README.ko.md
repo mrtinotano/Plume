@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mrtinotano/Plume/releases/latest"><b>Windows용 다운로드</b></a> ·
+  <a href="https://github.com/mrtinotano/Plume/releases/latest"><b>다운로드</b></a> ·
   <a href="https://mrtinotano.github.io/Plume/ko/">웹사이트</a> ·
   <a href="https://github.com/mrtinotano/Plume/issues/new/choose">문제 신고</a> ·
   <a href="https://ko-fi.com/adriamartin">후원하기</a>
@@ -45,21 +45,23 @@
 </p>
 
 ## 주요 기능
-- **자체 엔진.** HTML, CSS, JavaScript, WebAssembly, 3D 그래픽, 동영상, 소리까지 모두 처음부터 작성했습니다. Chromium, Gecko, WebKit, 외부 라이브러리 없이 Rust와 Windows에 있는 기능만 사용합니다.
-- **빠르고 작습니다.** 약 0.1초 만에 열리고 빈 탭에서 약 9MB의 메모리를 사용합니다. 백그라운드 탭은 잠들어 메모리를 비웁니다.
+- **자체 엔진.** HTML, CSS, JavaScript, WebAssembly, 3D 그래픽, 동영상, 소리까지 모두 처음부터 작성했습니다. Chromium, Gecko, WebKit, 외부 라이브러리 없이 Rust와 각 시스템에 있는 기능만 사용합니다.
+- **빠르고 작습니다.** Windows에서는 약 0.1초 만에 열리고 빈 탭에서 약 9MB의 메모리를 사용합니다. 백그라운드 탭은 잠들어 메모리를 비웁니다.
 - **광고 없음.** 차단기가 내장되어 있으며 EasyList 목록을 사용합니다. 방패를 한 번 클릭하면 사이트별로 끌 수 있습니다.
-- **사이트마다 별도 공간.** 각 사이트는 파일에 접근할 수 없는 별도 프로세스에서 실행되며, 네트워크와 그래픽 카드도 각자의 프로세스를 가집니다.
-- **아무에게도 알리지 않습니다.** 원격 측정, 계정, 자체 서버가 없습니다. 방문 기록, 로그인, 비밀번호는 Windows 계정으로 암호화되어 PC에만 남습니다.
-- **확장 프로그램.** Manifest V2 및 V3 확장 프로그램을 폴더에서 불러옵니다. 아직 모든 API를 지원하지는 않아 일부는 작동하지 않습니다.
+- **사이트마다 격리.** 각 사이트는 파일에 접근할 수 없는 별도의 프로세스에서 실행됩니다. iPhone과 iPad는 예외로, Plume 전체가 하나의 프로세스에서 실행됩니다.
+- **아무에게도 알리지 않음.** 원격 측정도, 계정도, 자체 서버도 없습니다. 방문 기록, 세션, 비밀번호는 암호화되어 기기에만 남습니다.
+- **확장 프로그램.** Manifest V2와 V3 확장 프로그램을 폴더에서, 휴대전화와 Mac에서는 .zip 또는 .crx 파일에서 불러옵니다. 아직 모든 API가 있는 것은 아니어서 일부는 작동하지 않습니다.
 - **일상 기능.** PDF 뷰어, 인쇄, 다운로드, 비밀번호 저장, 비공개 창, 즐겨찾기, 탭 복원, 어두운 테마, 사이트별 확대, 다른 브라우저에서 가져오기.
-- **내 언어로.** 11개 언어를 지원하며 Windows의 언어 또는 직접 선택한 언어를 따릅니다.
+- **내 언어로.** 11개 언어를 지원하며 시스템의 언어 또는 직접 선택한 언어를 따릅니다.
 
 ## 설치
-1. [`Plume.zip`](https://github.com/mrtinotano/Plume/releases/latest)을 내려받아 문서 폴더 등 본인 폴더에 압축을 풉니다.
-2. `Plume.exe`를 엽니다. 설치할 것이 없습니다.
-3. 설정에서 바로가기를 만들고 기본 브라우저로 지정할 수 있습니다.
+- **Windows**: [`Plume.zip`](https://github.com/mrtinotano/Plume/releases/latest)을 내려받아 문서 폴더 같은 자기 폴더에 압축을 풀고 `Plume.exe`를 엽니다. 설치할 것은 없습니다.
+- **Mac**(macOS 12 이상): [`.dmg`](https://github.com/mrtinotano/Plume/releases/latest) 파일을 열고 Plume을 응용 프로그램으로 끌어다 놓습니다.
+- **Linux**(Ubuntu 22.04, Debian 12 또는 그만큼 최신 버전, Intel·AMD·ARM): [`.tar.gz`](https://github.com/mrtinotano/Plume/releases/latest) 파일의 압축을 풀고 `plume`을 엽니다.
+- **Android**(11 이상): 휴대전화에서 [`.apk`](https://github.com/mrtinotano/Plume/releases/latest) 파일을 열고 설치를 허용합니다.
+- **iPhone과 iPad**(iOS 17 이상): App Store에는 없습니다. [`.ipa`](https://github.com/mrtinotano/Plume/releases/latest) 파일은 서명되어 있지 않아, 서명해서 자기 기기에 넣으려면 Apple 개발자 계정이 필요합니다.
 
-디지털 서명이 없어 처음 실행할 때 Windows에서 경고할 수 있습니다. 반드시 이 저장소에서만 내려받으세요. 각 릴리스에 확인용 SHA-256이 있습니다.
+설정에서 기본 브라우저로 지정할 수 있습니다(iPhone과 iPad 제외). 프로그램에 디지털 서명이 없어 처음에는 시스템이 경고하거나 막을 수 있습니다. Mac에서는 시스템 설정 › 개인정보 보호 및 보안에서 허용하세요. 반드시 이 저장소에서만 내려받으세요. 확인할 수 있도록 각 릴리스에 파일의 SHA-256을 적어 둡니다.
 
 ## 숫자로 보기
 | | |
@@ -72,14 +74,14 @@
 Windows 11 데스크톱 PC 한 대에서 Plume의 모든 프로세스의 전용 메모리를 합산해 측정했습니다. 환경에 따라 다릅니다.
 
 ## 아직 안 되는 것
-- 64비트 Windows만 지원하며 Windows 11에서 테스트했습니다. 엔진은 Linux에서도 테스트를 통과하지만 아직 창이 없고, macOS, Android, iOS용은 없습니다.
+- Mac, Linux, Android, iPhone용은 이제 막 나왔습니다. 가상 머신, 에뮬레이터, 시뮬레이터에서 시험했으며 많은 실제 기기에서 시험하지는 않았습니다. 여기서는 3D 그래픽을 프로세서가 그리므로 무거운 게임은 느립니다.
 - 복사 방지 동영상(Netflix 등)과 영상 통화는 지원하지 않습니다.
 - YouTube 동영상은 약 45초 후 멈출 수 있습니다.
 - 일부 사이트는 다르게 보이거나 작동하지 않는 부분이 있습니다. 발견하면 이슈로 알려 주세요.
 - 아직 초기 단계이며 외부 팀의 보안 감사를 받지 않았습니다.
 
 ## 개발자용
-Rust가 설치되어 있으면 다음 명령으로 `listas`와 `extensiones` 폴더 옆에 `Plume.exe`가 만들어집니다. 내려받을 의존성은 없습니다. 코드 주석은 스페인어입니다.
+Rust가 설치되어 있으면 이 명령으로 `listas`와 `extensiones` 폴더 옆에 `Plume.exe`가 만들어집니다. Linux는 `rust`에서 `cargo build --release`, Mac·iPhone·Android는 `apple/build.py`와 `android/build.py`를 사용합니다. 내려받을 의존성은 없습니다. 코드 주석은 스페인어입니다.
 
 ```powershell
 git clone https://github.com/mrtinotano/Plume

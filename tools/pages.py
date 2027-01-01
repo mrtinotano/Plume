@@ -34,6 +34,9 @@ def texts():
 T = texts()
 
 
+FILE = r"<code>([^<]*(?:zip|dmg|gz|apk|ipa))</code>"
+
+
 def readme(i):
     code = LANGS[i][0]
     t = lambda k: re.sub(r"</?code>", "`", T[k][i])
@@ -84,11 +87,9 @@ def readme(i):
 {feats}
 
 ## {t("h_inst")}
-1. {t("i1").replace("`Plume.zip`", "[`Plume.zip`](%s)" % REL)}
-2. {t("i2")}
-3. {t("i3")}
+{chr(10).join("- " + re.sub("</?b>", "**", re.sub("</?code>", "`", re.sub(FILE, r"[`\1`](%s)" % REL, T["i%d" % n][i]))) for n in range(1, 6))}
 
-{t("i_note")}
+{t("i6")} {t("i_note")}
 
 ## {t("h_num")}
 | | |
@@ -154,10 +155,11 @@ def site(i, logo):
     alt = "".join('<link rel="alternate" hreflang="%s" href="%s">' % (l[2], url(j)) for j, l in enumerate(LANGS)) + '<link rel="alternate" hreflang="x-default" href="%s">' % WEB
     menu = "".join('<li><a href="%s" lang="%s"%s>%s</a></li>' % (rel(j), l[2], " aria-current=page" if j == i else "", l[1]) for j, l in enumerate(LANGS))
     ld = json.dumps({"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Plume", "description": t("desc"), "url": url(i), "applicationCategory": "BrowserApplication",
-                     "operatingSystem": "Windows 11", "downloadUrl": REL, "image": WEB + "banner.png", "isAccessibleForFree": True, "license": REPO + "/blob/main/LICENSE",
+                     "operatingSystem": "Windows, macOS, Linux, Android, iOS", "downloadUrl": REL, "image": WEB + "banner.png", "isAccessibleForFree": True, "license": REPO + "/blob/main/LICENSE",
                      "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "mrtinotano", "url": "https://github.com/mrtinotano"}}, ensure_ascii=False)
     feats = "".join("<div><h3>%s</h3><p>%s</p></div>" % tuple(t("f%d" % n).split("|")) for n in range(1, 9))
     nums = "".join('<tr><th scope="row">%s</th><td>%s</td></tr>' % (t(k), v) for k, v in NUM)
+    how = "".join("<li>%s</li>" % re.sub(FILE, r'<a href="%s">\1</a>' % REL, t("i%d" % n)) for n in range(1, 6))
     lims = "".join("<li>%s</li>" % t("l%d" % n) for n in range(1, 6))
     return f"""<!DOCTYPE html>
 <!-- Written by tools/pages.py: edit there, not here. -->
@@ -177,7 +179,7 @@ def site(i, logo):
 <div class="go"><a class="btn" href="{REL}">{t("dl")}</a><a href="{REPO}">GitHub</a><a href="{KOFI}">{t("donate")}</a></div></div>
 <img class="shot" src="{up}img/{code}.png" width="1076" height="637" alt="{a("shot")}">
 <section><h2>{t("h_feat")}</h2><div class="feats">{feats}</div></section>
-<section class="split"><div><h2>{t("h_inst")}</h2><ol><li>{t("i1").replace("<code>Plume.zip</code>", '<a href="%s">Plume.zip</a>' % REL)}</li><li>{t("i2")}</li><li>{t("i3")}</li></ol><p class="soft">{t("i_note")}</p></div>
+<section class="split"><div><h2>{t("h_inst")}</h2><ul>{how}</ul><p class="soft">{t("i6")} {t("i_note")}</p></div>
 <div><h2>{t("h_num")}</h2><table>{nums}</table><p class="soft">{t("n_note")}</p></div></section>
 <section class="split"><div><h2>{t("h_lim")}</h2><ul>{lims}</ul><p><a href="{ISS}">{t("report")}</a></p></div>
 <div><h2>{t("h_sup")}</h2><p>{t("sup").replace("<a>", '<a href="%s">' % KOFI)}</p></div></section>

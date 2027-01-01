@@ -152,7 +152,7 @@ impl Exts {
         let name = match name.strip_prefix("__MSG_").and_then(|s| s.strip_suffix("__")) { None => name.to_string(), Some(k) => match of(&format!("_locales/{}/messages.json", m.get("default_locale").str())) { Some(J::Obj(o)) => o.into_iter().find(|e| e.0.eq_ignore_ascii_case(k)).map(|e| e.1.get("message").str().to_string()), _ => None }.unwrap_or_else(|| file.rsplit_once('.').map_or(file, |f| f.0).into()) };
         let id = crate::save::tidy(&name.replace(['/', '.'], " ")); let (old, d) = (self.dir.join(&id), self.dir.join(".nueva")); let _ = std::fs::remove_dir_all(&d);
         let ok = all.iter().filter_map(|f| Some((f.0.strip_prefix(&root[..])?, &f.1))).all(|(p, b)| { let f = d.join(p); f.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok()) && std::fs::write(f, b).is_ok() }) && { let _ = std::fs::remove_dir_all(&old); std::fs::rename(&d, &old).is_ok() };
-        if !ok { let _ = std::fs::remove_dir_all(&d); return None; } *self = Exts::load(&self.dir); Some(name)
+        if !ok { let _ = std::fs::remove_dir_all(&d); return None; } *self = Exts::load(&self.dir); self.list.iter().find(|e| e.id == id).map(|e| e.name.clone())
     }
     /// La quita, con lo que tenía guardado.
     pub fn remove(&mut self, id: &str) {
