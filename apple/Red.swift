@@ -11,7 +11,7 @@ private let cola = DispatchQueue(label: "plume.red", attributes: .concurrent)
 final class Hilo {
     private var con: NWConnection!
     private let hay = NSCondition()
-    private var lista = false, fallo: Int32 = 0, llegado = Data(), pedido = false, fin = false, falso = false
+    private var lista = false, fallo: Int32 = 0, llegado = Data(), pedido = false, fin = false, falso = false, contesta = false
 
     init?(ip: Data, puerto: Int32, de host: String, ms: Int32) {
         guard let p = NWEndpoint.Port(rawValue: UInt16(truncatingIfNeeded: puerto)) else { return nil }
@@ -25,7 +25,10 @@ final class Hilo {
         sec_protocol_options_add_tls_application_protocol(o, "http/1.1")
         // Quién dice ser: la cadena entera y el nombre, comprobados por el sistema.
         sec_protocol_options_set_verify_block(o, { [weak self] _, t, done in
-            let t = sec_trust_copy_ref(t).takeRetainedValue()
+            let t = sec_trust_copy_ref(t).takeRetainedValue(); self?.apunta { $0.contesta = true }
+            #if LAB
+            fputs("red \(host) \(a) certificado\n", stderr)
+            #endif
             // Si el sistema no puede poner la regla del nombre, no entra nadie: sin ella daría por bueno el certificado de otra web.
             guard SecTrustSetPolicies(t, SecPolicyCreateSSL(true, host as CFString)) == errSecSuccess else { self?.apunta { $0.falso = true }; return done(false) }
             SecTrustEvaluateAsyncWithError(t, cola) { _, ok, _ in
@@ -48,8 +51,9 @@ final class Hilo {
         }
         con.start(queue: DispatchQueue(label: "plume.hilo", target: cola))   // de una en una: los avisos, en orden
         hay.lock(); defer { hay.unlock() }
-        let t = Date(timeIntervalSinceNow: Double(ms) / 1000)
-        while !lista && fallo == 0 { if !hay.wait(until: t) { fallo = -2 } }
+        // Ese rato es para llegar hasta allí, y otro tanto para que salude. Si ya ha contestado, mirar su certificado puede tardar más, sobre todo en un teléfono.
+        let t = Date(timeIntervalSinceNow: Double(ms) / 500), tope = Date(timeIntervalSinceNow: Double(ms) / 1000 + 12)
+        while !lista && fallo == 0 { if !hay.wait(until: contesta ? tope : t) && (!contesta || Date() >= tope) { fallo = -2 } }
         if !lista { con.cancel() }
     }
     var error: Int32 { hay.lock(); defer { hay.unlock() }; return lista ? 0 : fallo }
