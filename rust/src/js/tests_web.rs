@@ -177,6 +177,8 @@ fn log(p: &mut Slot) -> String { if let Some(l) = Page::js(p, |v| std::mem::take
 /// Página ya cargada y una lista de `expresión ==> resultado`; `espera`: deja acabar lo que esté a medias.
 /// Lo que dice una página al preguntarle varias cosas, y lo que haya dejado en la consola.
 #[test] #[ignore] fn pagina_suelta() { let s = std::fs::read_to_string(std::env::var("PAG").expect("falta el archivo en PAG")).unwrap(); for s in s.split("\n###\n") { let (html, l) = s.split_once("\n===\n").unwrap_or((s, "")); let l: Vec<String> = l.lines().filter(|l| !l.trim().is_empty()).map(String::from).collect(); let mut p = load(html); drive(&mut p, &[], 1500); for q in l { let r = pev(&mut p, &q); drive(&mut p, &[], 60); println!("{q}\n   ==> {r}   {}", log(&mut p)); } } }
+/// Un guion que llega por la entrada, hecho andar hasta que no le quede nada; al final, lo que diga `fin()`.
+#[test] #[ignore] fn guion_suelto() { let mut s = String::new(); std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).unwrap(); let t = Instant::now(); let mut p = load("<body><script></script>"); for s in s.split("\n//===\n") { let r = pev(&mut p, s); if r.starts_with('!') { println!("{r}"); } drive(&mut p, &[], 100_000); } println!("{} {:?} {}", pev(&mut p, "fin()"), t.elapsed(), log(&mut p).chars().take(600).collect::<String>()); }
 pub fn asks(html: &str, l: &[String]) -> Vec<String> { let mut p = load(html); drive(&mut p, &[], 1500); l.iter().map(|q| { let r = pev(&mut p, q); let c = log(&mut p); if c.is_empty() { r } else { format!("!{c}") } }).collect() }
 fn all(html: &str, cases: &str) { all_with(html, cases, 0); all_with(html, cases, 60); }
 fn all_with(html: &str, cases: &str, stress: u32) {
@@ -719,6 +721,9 @@ fn all_with(html: &str, cases: &str, stress: u32) {
     t.get(9) ==> !RangeError: WebAssembly.Table.get(): invalid address 9 in funcref table of size 4
     var r = new WebAssembly.Table({ element: 'externref', initial: 2 }, 'hola'); r.set(1, { a: 1 }); r.get(0) + r.get(1).a ==> hola1
     var o = {}; o.f = x.doble; o.f(4) + [3, 1, 2].sort((a, b) => x.doble(a) - x.doble(b)).join('') ==> 8123
+    var w3 = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.fromHex('0061736d01000000010a025f017f0160017f017f030403010101050502000104010' + '70d0301730000017400010' + '16d00020a3b030f002000fb0000fb020000fb1cfb1d0b12002000450' + '47f41070520004101' + '6b12010b0b16004208200036420100410828020042082842' + '01006a0b'))).exports; [w3.s(5), w3.s(0x40000000), w3.t(1e5), w3.m(9)].join() ==> 5,-1073741824,7,9
+    var t64 = new WebAssembly.Table({ initial: 10n, maximum: 20n, element: 'anyref', address: 'i64' }, 7); t64.set(2n, 'a'); [t64.length, t64.grow(2n), t64.get(1n), t64.get(2n), t64.get(11n)].join() + typeof t64.length ==> 10,10,7,a,bigint
+    Object.keys(Object.getOwnPropertyDescriptor(window, 'visualViewport')).join() ==> value,writable,enumerable,configurable
     imp.e.di = () => x2.doble(4) + x2.fuera2; var x2 = new WebAssembly.Instance(m, imp).exports; x2.fuera() ==> 0
     imp.e.di = n => n < -20 ? 1 : x3.fuera(); var veces = 0; imp.e.di = () => ++veces < 50 ? x3.fuera() + 1 : 0; var x3 = new WebAssembly.Instance(m, imp).exports; x3.fuera() + ',' + veces ==> 49,50
     new WebAssembly.RuntimeError('a') + ',' + (new WebAssembly.LinkError instanceof Error) + ',' + Object.prototype.toString.call(WebAssembly) ==> RuntimeError: a,true,[object WebAssembly]

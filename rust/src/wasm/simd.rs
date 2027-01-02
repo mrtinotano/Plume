@@ -11,7 +11,7 @@ pub fn form(o: u32) -> Option<Form> {
         15..=17 => Form::Splat(T::I32), 18 => Form::Splat(T::I64), 19 => Form::Splat(T::F32), 20 => Form::Splat(T::F64), 21 | 22 => Form::Take(T::I32, 16), 23 => Form::Put(T::I32, 16), 24 | 25 => Form::Take(T::I32, 8), 26 => Form::Put(T::I32, 8), 27 => Form::Take(T::I32, 4), 28 => Form::Put(T::I32, 4),
         29 => Form::Take(T::I64, 2), 30 => Form::Put(T::I64, 2), 31 => Form::Take(T::F32, 4), 32 => Form::Put(T::F32, 4), 33 => Form::Take(T::F64, 2), 34 => Form::Put(T::F64, 2), 82 => Form::Three, 83 | 99 | 100 | 131 | 132 | 163 | 164 | 195 | 196 => Form::Test, 107..=109 | 139..=141 | 171..=173 | 203..=205 => Form::Shift,
         77 | 94..=98 | 103..=106 | 116 | 117 | 122 | 124..=129 | 135..=138 | 148 | 160 | 161 | 167..=170 | 192 | 193 | 199..=202 | 224 | 225 | 227 | 236 | 237 | 239 | 248..=255 => Form::One,
-        154 | 162 | 165 | 166 | 175 | 176 | 178..=180 | 187 | 194 | 197 | 198 | 207 | 208 | 210..=212 | 226 | 238 | 256.. => return None, _ => Form::Two,
+        154 | 162 | 165 | 166 | 175 | 176 | 178..=180 | 187 | 194 | 197 | 198 | 207 | 208 | 210..=212 | 226 | 238 | 276.. => return None, 257..=260 => Form::One, 261..=268 | 275 => Form::Three, _ => Form::Two,
     })
 }
 
@@ -43,7 +43,7 @@ fn reals<L: Lane + PartialOrd>(k: u32, a: u128, b: u128) -> u128 { match k { 0 =
 
 /// Hace una. `o` lleva destino y dos registros (o registro y desplazamiento, si va a memoria); `x`, cuál es, otro registro y la casilla.
 #[inline(never)] pub fn run(o: Op, x: Op, r: &mut [u64; WIN], mem: &mut [u8], pool: &[u64]) -> Result<(), &'static str> {
-    const OOB: &str = "memory access out of bounds"; let g = |r: &[u64; WIN], i: u16| r[i as usize] as u128 | (r[i.wrapping_add(1) as usize] as u128) << 64; let k = x.a as u32; let lane = x.c as usize;
+    const OOB: &str = "memory access out of bounds"; let g = |r: &[u64; WIN], i: u16| r[i as usize] as u128 | (r[i.wrapping_add(1) as usize] as u128) << 64; let k = match x.a as u32 { 256 => 14, 257 => 248, 258 => 249, 259 => 252, 260 => 253, 265..=268 => 82, 269 => 232, 270 => 233, 271 => 244, 272 => 245, 273 => 130, k => k }; let lane = x.c as usize;
     let addr = r[o.b as usize] as u32 as usize + o.c as usize; let rd = |mem: &[u8], n: usize| -> Result<u128, &'static str> { let s = mem.get(addr..addr + n).ok_or(OOB)?; let mut b = [0; 16]; b[..n].copy_from_slice(s); Ok(u128::from_le_bytes(b)) };
     let v = match k {
         0 => rd(mem, 16)?, 1 => wide(rd(mem, 8)?, false, |x: i8| x as i16), 2 => wide(rd(mem, 8)?, false, |x: u8| x as u16), 3 => wide(rd(mem, 8)?, false, |x: i16| x as i32), 4 => wide(rd(mem, 8)?, false, |x: u16| x as u32), 5 => wide(rd(mem, 8)?, false, |x: i32| x as i64), 6 => wide(rd(mem, 8)?, false, |x: u32| x as u64),
@@ -88,6 +88,9 @@ fn reals<L: Lane + PartialOrd>(k: u32, a: u128, b: u128) -> u128 { match k { 0 =
                 236 => one(a, |x: u64| x & !(1 << 63)), 237 => one(a, |x: u64| x ^ 1 << 63), 239 => one(a, |x: f64| x.sqrt()), 240 => two(a, b, |x: f64, y| x + y), 241 => two(a, b, |x: f64, y| x - y), 242 => two(a, b, |x: f64, y| x * y), 243 => two(a, b, |x: f64, y| x / y),
                 244 => two(a, b, min64), 245 => two(a, b, max64), 246 => two(a, b, |x: f64, y| if y < x { y } else { x }), 247 => two(a, b, |x: f64, y| if x < y { y } else { x }),
                 248 => one(a, |x: f32| x as i32), 249 => one(a, |x: f32| x as u32), 250 => one(a, |x: i32| x as f32), 251 => one(a, |x: u32| x as f32), 252 => pack(2, |i| at::<f64>(a, i) as i32), 253 => pack(2, |i| at::<f64>(a, i) as u32), 254 => wide(a, false, |x: i32| x as f64), 255 => wide(a, false, |x: u32| x as f64),
+                // las «relajadas»: la norma deja elegir entre varias respuestas y aquí sale siempre la misma
+                261 | 262 => { let c = g(r, x.b); let s = if k == 262 { -1f32 } else { 1. }; pack(4, |i| at::<f32>(a, i) * s * at::<f32>(b, i) + at::<f32>(c, i)) } 263 | 264 => { let c = g(r, x.b); let s = if k == 264 { -1f64 } else { 1. }; pack(2, |i| at::<f64>(a, i) * s * at::<f64>(b, i) + at::<f64>(c, i)) }
+                274 | 275 => { let m = |j| at::<i8>(a, j) as i32 * at::<i8>(b, j) as i32; let two = |i: usize| m(i * 2) + m(i * 2 + 1); if k == 274 { pack(8, |i| two(i) as i16) } else { let c = g(r, x.b); pack(4, |i| (two(i * 2) + two(i * 2 + 1)).wrapping_add(at::<i32>(c, i))) } }
                 _ => return Err("invalid vector instruction"),
             }
         }
