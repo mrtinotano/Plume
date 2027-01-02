@@ -14,23 +14,8 @@ const shells = (B, ...l) => lazy(l, k => own({ [k]: { [k]: class extends (typeof
 const later = (f, ...a) => N.post(f, a), safe = (f, t, ...a) => { try { return f.apply(t, a); } catch (e) { N.report(e); } };
 
 // ---------- lo más nuevo del lenguaje ----------
-// Solo lo que el motor no trae ya, y sin que se vea al recorrer.
-const add = (o, m) => { const d = Object.getOwnPropertyDescriptors(m); for (const k of Reflect.ownKeys(d)) if (!Object.hasOwn(o, k)) { d[k].enumerable = false; Object.defineProperty(o, k, d[k]); } };
-for (const k of ['dispose', 'asyncDispose']) if (!Symbol[k]) Object.defineProperty(Symbol, k, { value: Symbol('Symbol.' + k) });
-add(Error, { isError: e => e instanceof Error || Object.prototype.toString.call(e) === '[object Error]' }); if (!('stackTraceLimit' in Error)) Error.stackTraceLimit = 10;
+if (!('stackTraceLimit' in Error)) Error.stackTraceLimit = 10;
 delete W.SharedArrayBuffer;   // como en los demás navegadores: solo para páginas aisladas, y aquí no hay ninguna
-for (const C of [Map, WeakMap]) add(C.prototype, { getOrInsert(k, v) { if (!this.has(k)) this.set(k, v); return this.get(k); }, getOrInsertComputed(k, f) { if (!this.has(k)) this.set(k, f(k)); return this.get(k); } });
-add(String.prototype, { toWellFormed() { return str(this).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, c => c.length > 1 ? c : '\uFFFD'); } }); for (const [k, t, a] of [['anchor', 'a', 'name'], ['big', 'big'], ['blink', 'blink'], ['bold', 'b'], ['fixed', 'tt'], ['fontcolor', 'font', 'color'], ['fontsize', 'font', 'size'], ['italics', 'i'], ['link', 'a', 'href'], ['small', 'small'], ['strike', 'strike'], ['sub', 'sub'], ['sup', 'sup']]) add(String.prototype, { [k](v) { return `<${t}${a ? ` ${a}="${str(v).replaceAll('"', '&quot;')}"` : ''}>${this}</${t}>`; } });
-add(Math, { sumPrecise(l) { const p = []; let s = 0, any = false; for (let x of l) { if (typeof x !== 'number') throw new TypeError('Math.sumPrecise requires numbers'); any ||= !Object.is(x, -0); if (!Number.isFinite(x)) { s += x; continue; } let i = 0; for (let y of p) { if (Math.abs(x) < Math.abs(y)) [x, y] = [y, x]; const h = x + y, e = y - (h - x); if (e) p[i++] = e; x = h; } p.length = i; p.push(x); } return s || Number.isNaN(s) ? s : any ? p.reduceRight((a, b) => a + b, 0) : -0; } });
-add(W.Iterator, { from(o) { const it = typeof o === 'string' || o[Symbol.iterator] ? o[Symbol.iterator]() : o; if (it instanceof W.Iterator) return it; const n = it.next; return Object.assign(Object.create(W.Iterator.prototype), { next: () => n.call(it), return: v => it.return ? it.return(v) : { value: v, done: true } }); }, *concat(...l) { for (const x of l) yield* x; } });
-lazy(['SuppressedError', 'DisposableStack', 'AsyncDisposableStack'], () => {
-  class SuppressedError extends Error { constructor(e, s, m) { super(m); Object.defineProperty(this, 'error', { value: e, writable: true, configurable: true }); Object.defineProperty(this, 'suppressed', { value: s, writable: true, configurable: true }); } } Object.defineProperty(SuppressedError.prototype, 'name', { value: 'SuppressedError', writable: true, configurable: true });
-  const pile = (sym, C) => ({ [C]: class { #l = []; disposed = false; #add(f) { if (this.disposed) throw new ReferenceError('Cannot add values to a disposed stack!'); this.#l.push(f); } use(v) { if (v != null) { const f = v[sym] ?? v[Symbol.dispose]; if (typeof f !== 'function') throw new TypeError('The value is not disposable'); this.#add(() => f.call(v)); } return v; } adopt(v, f) { this.#add(() => f(v)); return v; } defer(f) { this.#add(() => f()); } move() { const n = new this.constructor; for (const f of this.#l) n.defer(f); this.#l = []; this.disposed = true; return n; }
-    take() { const l = this.#l.reverse(); this.#l = []; this.disposed = true; return l; } } })[C], over = (e, x) => e ? { e: new SuppressedError(x, e.e, '') } : { e: x };
-  class DisposableStack extends pile(Symbol.dispose, 'DisposableStack') { dispose() { let e; for (const f of this.take()) try { f(); } catch (x) { e = over(e, x); } if (e) throw e.e; } [Symbol.dispose]() { this.dispose(); } }
-  class AsyncDisposableStack extends pile(Symbol.asyncDispose, 'AsyncDisposableStack') { async disposeAsync() { let e; for (const f of this.take()) try { await f(); } catch (x) { e = over(e, x); } if (e) throw e.e; } [Symbol.asyncDispose]() { return this.disposeAsync(); } }
-  own({ SuppressedError, DisposableStack, AsyncDisposableStack });
-});
 
 // ---------- errores y eventos ----------
 const CODES = { IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11, SyntaxError: 12, InvalidAccessError: 15, SecurityError: 18, NetworkError: 19, AbortError: 20, URLMismatchError: 21, QuotaExceededError: 22, TimeoutError: 23, DataCloneError: 25 };

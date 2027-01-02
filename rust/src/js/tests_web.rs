@@ -449,6 +449,7 @@ fn all_with(html: &str, cases: &str, stress: u32) {
     lento.terminate(); w.postMessage({ a: f32.buffer, v: f32, f: new Date(5) }); 1 ==> 1
     [r.ultimo.suma, r.ultimo.mismo, [...r.ultimo.v], r.ultimo.v instanceof Float32Array, +r.ultimo.m.get(1), f32[0]].join() ==> 18,true,2,3,4,true,5,1
     r.c = new MessageChannel; r.c.port1.onmessage = e => r.doble = e.data; w.postMessage(0, [r.c.port2]); r.c.port1.postMessage(21); 1 ==> 1
+    espera
     r.doble ==> 42
     r.n = 0; w.postMessage('fin'); w.postMessage('hola'); 1 ==> 1
     r.fotos.sort().join() ==> 1x1,5x3

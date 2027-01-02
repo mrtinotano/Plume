@@ -19,9 +19,15 @@ pub fn fixed(v: f64, d: usize) -> String {
     let a = v.abs(); let long = format!("{:.*}", d + 30, a); let cut = long.len() - 30; let mut s = format!("{a:.d$}"); if long[cut..].starts_with('5') && long[cut + 1..].bytes().all(|c| c == b'0') { s = bump(long[..cut].trim_end_matches('.')); } if v < 0. && s.bytes().any(|c| c.is_ascii_digit() && c != b'0') { s.insert(0, '-'); } s
 }
 fn bump(s: &str) -> String { let mut b = s.as_bytes().to_vec(); let mut i = b.len(); loop { if i == 0 { b.insert(0, b'1'); break; } i -= 1; if b[i] == b'.' { continue; } if b[i] == b'9' { b[i] = b'0'; } else { b[i] += 1; break; } } String::from_utf8(b).unwrap_or_default() }
-pub fn exponential(v: f64, d: Option<usize>) -> String { let s = match d { Some(d) => format!("{:.*e}", d, v.abs()), None => format!("{:e}", v.abs()) }; let (m, e) = s.split_once('e').unwrap(); exp_form(if v < 0. { "-" } else { "" }, &m.replace('.', ""), e.parse().unwrap_or(0)) }
+/// `d` cifras tras la primera y el exponente; lo que queda justo a la mitad, hacia arriba.
+fn sci(a: f64, d: usize) -> String {
+    let quick = format!("{a:e}"); let (q, _) = quick.split_once('e').unwrap(); if d < 14 && (q.len() != d + 3 || !q.ends_with('5')) { return format!("{a:.d$e}"); }
+    let long = format!("{a:.0$e}", d + 800); let (m, e) = long.split_once('e').unwrap(); let cut = m.len() - 800; if !m[cut..].starts_with('5') || !m[cut + 1..].bytes().all(|c| c == b'0') { return format!("{a:.d$e}"); }
+    let m = bump(m[..cut].trim_end_matches('.')); if m.starts_with("10") { format!("1{}{}e{}", if d > 0 { "." } else { "" }, "0".repeat(d), e.parse::<i32>().unwrap_or(0) + 1) } else { format!("{m}e{e}") }
+}
+pub fn exponential(v: f64, d: Option<usize>) -> String { let s = match d { Some(d) => sci(v.abs(), d), None => format!("{:e}", v.abs()) }; let (m, e) = s.split_once('e').unwrap(); exp_form(if v < 0. { "-" } else { "" }, &m.replace('.', ""), e.parse().unwrap_or(0)) }
 pub fn precision(v: f64, p: usize) -> String {
-    if v == 0. { return if p > 1 { format!("0.{}", "0".repeat(p - 1)) } else { "0".into() }; } let s = format!("{:.*e}", p - 1, v.abs()); let (m, e) = s.split_once('e').unwrap(); let e: i32 = e.parse().unwrap_or(0); let d = m.replace('.', ""); let sg = if v < 0. { "-" } else { "" };
+    if v == 0. { return if p > 1 { format!("0.{}", "0".repeat(p - 1)) } else { "0".into() }; } let s = sci(v.abs(), p - 1); let (m, e) = s.split_once('e').unwrap(); let e: i32 = e.parse().unwrap_or(0); let d = m.replace('.', ""); let sg = if v < 0. { "-" } else { "" };
     if e < -6 || e >= p as i32 { return exp_form(sg, &d, e); } if e == p as i32 - 1 { return format!("{sg}{d}"); } if e >= 0 { format!("{sg}{}.{}", &d[..e as usize + 1], &d[e as usize + 1..]) } else { format!("{sg}0.{}{d}", "0".repeat((-e - 1) as usize)) }
 }
 fn blank(c: u16) -> bool { matches!(c, 9..=13 | 32 | 0xA0 | 0x1680 | 0x2000..=0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000 | 0xFEFF) }

@@ -47,6 +47,7 @@ return {
   windows(it, n, under) {
     let l = [], k = 0, end = false; return N.helper(() => { if (end) return; for (;;) { const r = N.step(it); if (!r) { end = true; return under === 'allow-partial' && k && k < n ? [l] : undefined; } if (k === n) { const m = []; for (let i = 1; i < n; i++) define(m, i - 1, l[i]); l = m; k--; } define(l, k++, r[0]); if (k === n) { const m = []; for (let i = 0; i < n; i++) define(m, i, l[i]); return [m]; } } }, () => N.close(it));
   },
+  async disposeAsync(o) { const l = N.pile(o); if (l) for (let r; (r = N.disp(l));) try { await r[0]; } catch (x) { N.fail(l, x); } },
   async fromAsync(items, mapper, self, C) {
     if (mapper !== undefined && typeof mapper !== 'function') throw new TypeError('Array.fromAsync: the mapper is not a function');
     const wait = method(items, asyncIterator), now = wait ? undefined : method(items, iterator); let k = 0;

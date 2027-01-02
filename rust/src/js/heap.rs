@@ -116,16 +116,16 @@ impl<'a> Sr<'a> {
 pub const W: u8 = 1; pub const E: u8 = 2; pub const CF: u8 = 4; pub const ACC: u8 = 8;
 pub const WEC: u8 = W | E | CF; pub const WC: u8 = W | CF;
 /// Marcas de un objeto: no ampliable, elementos congelados, elementos sellados, función con `name`/`length`/`prototype` sin crear.
-pub const NOEXT: u8 = 1; pub const FROZEN: u8 = 2; pub const SEALED: u8 = 4; pub const LAZY: u8 = 8; /** lista de nodos: por dentro es un array, pero no lo parece */ pub const LIST: u8 = 16; /** función del sistema que se puede llamar con `new` */ pub const NEWS: u8 = 32; /** bloque grande de datos: se cuenta aparte */ pub const BIG: u8 = 64; const BULK: usize = 1 << 20;
+pub const NOEXT: u8 = 1; pub const FROZEN: u8 = 2; pub const SEALED: u8 = 4; pub const LAZY: u8 = 8; /** lista de nodos: por dentro es un array, pero no lo parece */ pub const LIST: u8 = 16; /** función del sistema que se puede llamar con `new` */ pub const NEWS: u8 = 32; /** bloque grande de datos: se cuenta aparte */ pub const BIG: u8 = 64; /** un array cuyos huecos hay que escribir mirando sus prototipos; en un objeto corriente, el que da `JSON.rawJSON` */ pub const ODD: u8 = 128; const BULK: usize = 1 << 20;
 /// Función del sistema: recibe `this` y los argumentos.
 pub type Nf = fn(&mut super::Vm, V, super::A) -> R;
 pub struct Obj { pub shape: u32, pub fl: u8, mark: bool, /** `length` de una función del sistema */ pub len: u8, pub slots: Vals, pub k: Kind }
 pub enum Kind {
-    Plain, Free, Array(Vals), /** un array raro: cuánto mide y si se puede cambiar; sus elementos son propiedades corrientes (ver `Vm::slow`) */ Slow(u32, bool), /** `arguments`; en las funciones de antes, cada elemento enlazado con su parámetro */ Args(Box<[Option<C>]>), Error, Date(f64), Prim(V),
+    Plain, Free, Array(Vals), /** un array raro: cuánto mide y si se puede cambiar; sus elementos son propiedades corrientes (ver `Vm::slow`) */ Slow(u32, bool), /** `arguments`; en las funciones de antes, cada elemento enlazado con su parámetro */ Args(Box<[Option<C>]>), /** con dónde se hizo, para `stack` */ Error(V), Date(f64), Prim(V),
     Func(Box<Fun>), Native { f: Nf, name: K, magic: K }, Bound(Box<(V, V, Vec<V>)>), /** función del sistema con datos propios */ Data(Box<(Nf, Box<[V]>)>),
     /** captador y definidor de una propiedad */ Acc(P, P),
     Re(Box<super::regexp::Re>), Map(Box<Table>), Set(Box<Table>), /** WeakMap (0), WeakSet (1) o FinalizationRegistry (2), con la clave invisible con que guardan */ Weak(K, u8), WRef(V), Promise(Box<super::promise::Prom>), Co(Box<super::run::Co>), Iter(Box<Iter>), Proxy(P, P),
-    Buf(Box<super::bytes::Block>), Typed { buf: O, ty: u8, off: u32, len: u32 }, Node(Id), Host(Box<super::dom::Host>), /** el contexto de un lienzo, un trayecto o un tinte */ Draw(Box<super::draw::Draw>), /** un mezclador de sonido, una pieza suya o un sonido */ Snd(Box<super::tune::Snd>), /** se expone como lista de solo lectura, calculada al leerla */ Live(Box<super::dom::Live>), Wasm(Box<super::wasm::W>),
+    Buf(Box<super::bytes::Block>), Typed { buf: O, ty: u8, off: u32, len: u32 }, Node(Id), Host(Box<super::dom::Host>), /** el contexto de un lienzo, un trayecto o un tinte */ Draw(Box<super::draw::Draw>), /** un mezclador de sonido, una pieza suya o un sonido */ Snd(Box<super::tune::Snd>), /** DisposableStack o, con `true`, AsyncDisposableStack: lo que tiene que cerrar, hasta que lo hace */ Pile(P, bool), /** se expone como lista de solo lectura, calculada al leerla */ Live(Box<super::dom::Live>), Wasm(Box<super::wasm::W>),
 }
 pub fn accessor(g: V, s: V) -> Kind { Kind::Acc(P::new(g), P::new(s)) }
 pub fn proxied(t: V, h: V) -> Kind { Kind::Proxy(P::new(t), P::new(h)) }
@@ -167,7 +167,7 @@ macro_rules! atoms { ($($id:ident $s:literal)*) => {
 atoms! {
     break_ "break" case "case" catch "catch" class "class" const_ "const" continue_ "continue" debugger "debugger" default "default" delete "delete" do_ "do" else_ "else" enum_ "enum" export "export" extends "extends" false_ "false" finally "finally" for_ "for" function "function" if_ "if" import "import" in_ "in"
     instanceof "instanceof" new "new" null "null" return_ "return" super_ "super" switch "switch" this "this" throw "throw" true_ "true" try_ "try" typeof_ "typeof" var "var" void "void" while_ "while" with "with"
-    /* hasta aquí, reservadas */ yield_ "yield" let_ "let" static_ "static" async_ "async" await_ "await" of "of" get "get" set "set" from "from" as_ "as" target "target" meta "meta" use_strict "use strict"
+    /* hasta aquí, reservadas */ yield_ "yield" let_ "let" static_ "static" async_ "async" await_ "await" of "of" get "get" set "set" from "from" as_ "as" target "target" meta "meta" using "using" use_strict "use strict"
     empty "" new_target "new.target" home "%home" callee_ "%callee" def_ "*default*" arguments "arguments" constructor "constructor" prototype "prototype" proto "__proto__" length "length" name "name" message "message" stack "stack" cause "cause" errors "errors" value "value" done "done" next "next" raw "raw" undefined "undefined" NaN "NaN" Infinity "Infinity" eval "eval"
     toString "toString" valueOf "valueOf" toJSON "toJSON" writable "writable" enumerable "enumerable" configurable "configurable" index "index" input "input" groups "groups" indices "indices" lastIndex "lastIndex" implements "implements" interface "interface" package "package" private "private" protected "protected" public "public" source "source" flags "flags" then "then" resolve "resolve" reject "reject" promise "promise" status "status" reason "reason" join "join" exec "exec" add "add" has "has" size "size" callee "callee"
     apply "apply" call "call" construct "construct" defineProperty "defineProperty" deleteProperty "deleteProperty" getOwnPropertyDescriptor "getOwnPropertyDescriptor" getPrototypeOf "getPrototypeOf" isExtensible "isExtensible" ownKeys "ownKeys" preventExtensions "preventExtensions" setPrototypeOf "setPrototypeOf"
@@ -239,6 +239,10 @@ impl Heap {
     /// El texto de un nombre, si no es un símbolo ni un índice.
     pub fn name_of(&self, k: K) -> Option<Sr<'_>> { let a = self.atoms.get(k.0 as usize)?; if a.sym != 0 { return None; } match &self.strs[a.s.0 as usize].s { Str::L(b) => Some(Sr::L(b)), _ => None } }
     pub fn is_sym(&self, k: K) -> bool { k.0 & IDX == 0 && self.atoms[k.0 as usize].sym != 0 }
+    /// ¿Es un símbolo hecho sin decir cómo se llama?
+    pub fn nameless(&self, k: K) -> bool { k.0 & IDX == 0 && self.atoms[k.0 as usize].sym == 3 }
+    /// El nombre que da una clave a una función.
+    pub fn title(&self, k: K) -> String { if !self.is_sym(k) || self.is_priv(k) { self.ktext(k) } else if self.nameless(k) { String::new() } else { format!("[{}]", self.ktext(k)) } }
     pub fn is_priv(&self, k: K) -> bool { k.0 & IDX == 0 && self.atoms[k.0 as usize].sym == 2 }
     pub fn kstr(&mut self, k: K) -> S { match k.idx() { Some(i) => self.lat(i.to_string().as_bytes()), None => self.atoms[k.0 as usize].s } }
     pub fn ktext(&self, k: K) -> String { match k.idx() { Some(i) => i.to_string(), None if k == NOK => String::new(), None => self.sr(self.atoms[k.0 as usize].s).text() } }
@@ -324,7 +328,7 @@ impl Heap {
     }
     fn kids(&mut self, k: &Kind) {
         match k {
-            Kind::Array(v) => for x in v.iter() { self.mark(x); }, Kind::Prim(v) | Kind::WRef(v) => self.mark(*v), Kind::Acc(a, b) | Kind::Proxy(a, b) => { self.mark(a.v()); self.mark(b.v()); }
+            Kind::Array(v) => for x in v.iter() { self.mark(x); }, Kind::Prim(v) | Kind::WRef(v) | Kind::Error(v) => self.mark(*v), Kind::Pile(v, _) => self.mark(v.v()), Kind::Acc(a, b) | Kind::Proxy(a, b) => { self.mark(a.v()); self.mark(b.v()); }
             Kind::Func(f) => { for &c in &f.ups { self.mark(V::Cell(c)); } if let Some(h) = f.home { self.mark(V::Obj(h)); } if let Some(c) = &f.cls { for x in c.0.iter().chain(&c.1) { self.mark(x.key); self.mark(x.val); } } }
             Kind::Bound(b) => { self.mark(b.0); self.mark(b.1); for &x in &b.2 { self.mark(x); } } Kind::Data(d) => for &x in d.1.iter() { self.mark(x); },
             Kind::Map(t) | Kind::Set(t) => for (a, b) in t.iter() { self.mark(a); self.mark(b); }, Kind::Promise(p) => p.each(&mut |v| self.mark(v)), Kind::Co(c) => c.each(&mut |v| self.mark(v)), Kind::Host(h) => h.each(&mut |v| self.mark(v)), Kind::Draw(d) => d.each(&mut |v| self.mark(v)), Kind::Live(l) => l.each(&mut |v| self.mark(v)), Kind::Wasm(w) => w.each(&mut |v| self.mark(v)),

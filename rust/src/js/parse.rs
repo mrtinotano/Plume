@@ -19,7 +19,7 @@ pub enum N {
     Un(u32, Nid), Upd { inc: bool, pre: bool, t: Nid }, Bin(u32, Nid, Nid), Logic(u32, Nid, Nid), Asg(u32, Nid, Nid), Cond(Nid, Nid, Nid), Call(Nid, L, bool), New(Nid, L), Dot(Nid, K, bool), Idx(Nid, Nid, bool), Priv(Nid, Nid, bool), PrivIn(Nid, Nid),
     /** clave y nodos de `%home` y `this` */ SupDot(K, Nid), SupIdx(Nid, Nid), SupCall(L, Nid), Chain(Nid), Seq(L), Spread(Nid), Yield(Nid, bool), Await(Nid), Import(Nid), Meta, Paren(Nid), Params(L),
     PArr(L), PObj(L), PDef(Nid, Nid), Rest(Nid),
-    /** 0 var, 1 let, 2 const */ Var(u8, L), Decl(Nid, Nid), Expr(Nid), Block(u32, L), If(Nid, Nid, Nid), For { sc: u32, init: Nid, test: Nid, upd: Nid, body: Nid }, /** 0 in, 1 of, 2 await of; el tipo de declaración o 9 */ ForIn { sc: u32, kind: u8, decl: u8, t: Nid, e: Nid, body: Nid },
+    /** 0 var, 1 let, 2 const, 3 using, 4 await using */ Var(u8, L), /** lo de un bloque que declara algo con `using`, y si es con `await` */ Using(L, bool), Decl(Nid, Nid), Expr(Nid), Block(u32, L), If(Nid, Nid, Nid), For { sc: u32, init: Nid, test: Nid, upd: Nid, body: Nid }, /** 0 in, 1 of, 2 await of; el tipo de declaración o 9 */ ForIn { sc: u32, kind: u8, decl: u8, t: Nid, e: Nid, body: Nid },
     /** `eval(...)` que ve lo de su alrededor: la función, un cierre con las variables a la vista, y lo que se le pasa */ Eval(Nid, Nid, L), While(Nid, Nid), Do(Nid, Nid), Ret(Nid), Break(K), Cont(K), Throw(Nid), Try { b: Nid, sc: u32, param: Nid, h: Nid, f: Nid }, Switch(u32, Nid, L), Case(Nid, L), Label(K, Nid), /** nombre y número de la variable con el objeto */ With(K, u32, Nid), Empty, ClassDecl(Nid, Nid), ExpDef(Nid),
 }
 #[derive(Clone, Copy, Debug)] pub struct Node { pub k: N, pub p: u32 }
@@ -65,7 +65,7 @@ impl Script {
 impl Tok { fn p(&self, p: u32) -> bool { self.t == T::P && self.v == p } fn w(&self, w: K) -> bool { self.t == T::Id && self.v == w.0 && !self.esc } fn reserved(&self) -> bool { self.t == T::Id && self.v <= heap::LAST_KW } fn name(&self) -> bool { self.t == T::Id && self.v > heap::LAST_KW } }
 
 pub type P<T> = Result<T, (String, u32)>;
-struct Scope { func: bool, sw: bool, r0: usize, names: Vec<(K, u32)>, map: Map<u32, u32>, fns: Vec<Nid>, /** el bloque de un `catch` */ catch: bool, /** funciones que no son corrientes (generadoras, asíncronas) */ odd: Vec<K>, /** los `var` que lo atraviesan */ thru: Vec<K>, /** cuántos `eval` había al abrirlo */ s0: usize }
+struct Scope { func: bool, sw: bool, r0: usize, names: Vec<(K, u32)>, map: Map<u32, u32>, fns: Vec<Nid>, /** el bloque de un `catch` */ catch: bool, /** funciones que no son corrientes (generadoras, asíncronas) */ odd: Vec<K>, /** los `var` que lo atraviesan */ thru: Vec<K>, /** 1 si declara algo con `using`, 2 con `await using` */ using: u8, /** cuántos `eval` había al abrirlo */ s0: usize }
 /// Un `eval(...)` cuyo alrededor se está leyendo: su cierre y las funciones ya cerradas que lo envuelven, lo que ya ve, si está en unos parámetros y si ya se sabe de qué función es.
 pub struct Look { ids: Vec<u32>, seen: Map<u32, ()>, par: bool, done: bool, s: Sight }
 #[derive(Clone, Copy)] struct Ref { name: K, node: Nid, cap: bool }
@@ -227,7 +227,7 @@ impl<'a> Parser<'a> {
     fn awaits(&self) -> bool { self.fl & ASYNC != 0 || (self.fl & (TOP | MODULE)) == TOP | MODULE }
 
     // ---------- ámbitos ----------
-    fn open(&mut self, func: bool) { let r0 = self.refs.len(); if self.ns == self.scopes.len() { self.scopes.push(Scope { func, sw: false, r0, names: vec![], map: Map::default(), fns: vec![], catch: false, odd: vec![], thru: vec![], s0: self.looks.len() }); } else { let s0 = self.looks.len(); let s = &mut self.scopes[self.ns]; s.func = func; s.sw = false; s.r0 = r0; s.names.clear(); s.map.clear(); s.fns.clear(); s.catch = false; s.odd.clear(); s.thru.clear(); s.s0 = s0; } self.ns += 1; }
+    fn open(&mut self, func: bool) { let r0 = self.refs.len(); if self.ns == self.scopes.len() { self.scopes.push(Scope { func, sw: false, r0, names: vec![], map: Map::default(), fns: vec![], catch: false, odd: vec![], thru: vec![], using: 0, s0: self.looks.len() }); } else { let s0 = self.looks.len(); let s = &mut self.scopes[self.ns]; s.func = func; s.sw = false; s.r0 = r0; s.names.clear(); s.map.clear(); s.fns.clear(); s.catch = false; s.odd.clear(); s.thru.clear(); s.using = 0; s.s0 = s0; } self.ns += 1; }
     fn look(&self, s: usize, n: K) -> Option<u32> { let s = &self.scopes[s]; if s.map.is_empty() { s.names.iter().find(|x| x.0 == n).map(|x| x.1) } else { s.map.get(&n.0).copied() } }
     fn new_var(&mut self, s: usize, name: K, kind: Vk) -> u32 {
         let v = self.vars.len() as u32; self.vars.push(Var { name, kind, cap: false, tdz: false, dpos: if kind.lexical() { NIL } else { 0 }, slot: NIL, deep: s as u32 }); let s = &mut self.scopes[s]; s.names.push((name, v)); if !s.map.is_empty() { s.map.insert(name.0, v); } else if s.names.len() > 12 { s.map = s.names.iter().map(|x| (x.0.0, x.1)).collect(); } v
@@ -330,7 +330,7 @@ impl<'a> Parser<'a> {
         if split { for i in self.l(a.params) { let e = if i + 1 < self.l(a.params).end { self.n[self.ls[i + 1] as usize].p } else { self.tok.s }; self.ready(self.ls[i], e); } } if self.fl & ARROW != 0 { self.need(p!("=>"))?; }
         if self.dup && (!a.simple || self.fl & (STRICT | ARROW | METHOD) != 0) { return self.err("Duplicate parameter name not allowed in this context"); } if self.fl & FIELD != 0 || (self.fl & ARROW != 0 && !self.tok.p(p!("{"))) { self.fl |= EXPR; if split { self.open(true); } let e = self.assign()?; self.no_cover()?; if self.fl & FIELD != 0 { self.name_it(e, name); } self.tmp.push(e); a.body = self.list(t); }
         else {
-            if !self.tok.p(p!("{")) { return self.unexp(); } self.next()?; let was = self.fl; self.directives()?; if (self.fl ^ was) & STRICT != 0 { if self.dup { return self.err("Duplicate parameter name not allowed in this context"); } self.strict_names(name)?; } if self.fl & STRICT != 0 && !a.simple && self.own_strict { return self.err("Illegal 'use strict' directive in function with non-simple parameter list"); } if split { self.open(true); self.scopes[pi + 1].catch = true; } while !self.tok.p(p!("}")) { let s = self.stmt()?; self.tmp.push(s); } a.body = self.list(t); if split { self.split(&mut a, pi); }
+            if !self.tok.p(p!("{")) { return self.unexp(); } self.next()?; let was = self.fl; self.directives()?; if (self.fl ^ was) & STRICT != 0 { if self.dup { return self.err("Duplicate parameter name not allowed in this context"); } self.strict_names(name)?; } if self.fl & STRICT != 0 && !a.simple && self.own_strict { return self.err("Illegal 'use strict' directive in function with non-simple parameter list"); } if split { self.open(true); self.scopes[pi + 1].catch = true; } while !self.tok.p(p!("}")) { let s = self.stmt()?; self.tmp.push(s); } let l = self.list(t); a.body = self.guarded(l); if split { self.split(&mut a, pi); }
             // El `}` de una función no se lee con las reglas de fuera hasta haber cerrado su ámbito
             self.pe = self.tok.e; let e = self.tok.e; a.sc = self.close_fn(name); self.next()?; self.pe = e; return Ok(a);
         }
@@ -354,7 +354,7 @@ impl<'a> Parser<'a> {
     }
     /// Programa entero (primera pasada).
     pub fn program(&mut self) -> P<FnAst> {
-        self.fl = TOP | if self.s.module { MODULE | STRICT | ASYNC } else { 0 }; self.open(true); if self.eye.as_ref().is_some_and(|e| e.strict) { self.fl |= STRICT; } if let Some(e) = &self.eye { self.ctx = e.s.ctx; self.withs = Self::bags(self.h, e.env.iter().map(|x| x.0)); if let Some(w) = e.s.bag { self.refer(w, 0); } } self.next()?; self.directives()?; if self.eye.is_some() { self.open(true); } let t = self.tmp.len(); while self.tok.t != T::Eof { let s = self.stmt()?; self.tmp.push(s); } let body = self.list(t); if self.eye.is_some() { let sc = self.close(); self.eye.as_mut().unwrap().sc = sc; }
+        self.fl = TOP | if self.s.module { MODULE | STRICT | ASYNC } else { 0 }; self.open(true); if self.eye.as_ref().is_some_and(|e| e.strict) { self.fl |= STRICT; } if let Some(e) = &self.eye { self.ctx = e.s.ctx; self.withs = Self::bags(self.h, e.env.iter().map(|x| x.0)); if let Some(w) = e.s.bag { self.refer(w, 0); } } self.next()?; self.directives()?; if self.eye.is_some() { self.open(true); } let t = self.tmp.len(); while self.tok.t != T::Eof { let s = self.stmt()?; self.tmp.push(s); } let body = self.list(t); let body = self.guarded(body); if self.eye.is_some() { let sc = self.close(); self.eye.as_mut().unwrap().sc = sc; }
         if self.s.module && !self.m.tla { self.fl &= !ASYNC; } let sc = self.close_fn(NOK); Ok(FnAst { params: L::default(), body, sc, len: 0, simple: true, inner: NIL, copy: L::default(), bag: NIL })
     }
     /// Segunda lectura de una función concreta.
@@ -550,8 +550,8 @@ impl<'a> Parser<'a> {
         if self.bindable() { name = K(self.tok.v); if matches!(name, k::eval | k::arguments) { return self.unexp(); } self.next()?; own = self.declare(name, Vk::Const)?; } else if decl { return self.unexp(); }
         let rs = self.refs.len(); let sup = if self.eat_w(k::extends)? { self.postfix()? } else { NIL }; let (held, rest): (Vec<Ref>, Vec<Ref>) = self.refs[rs..].iter().partition(|r| self.h.ktext(r.name).starts_with('#')); if !held.is_empty() { self.refs.truncate(rs); self.refs.extend(rest); } /* en `extends` no valen los nombres privados de dentro */ let end_h = self.tok.s; self.need(p!("{"))?; let (mut ctor, t) = (NIL, self.tmp.len()); let mut privs: Vec<(K, u8, bool)> = vec![];
         while !self.tok.p(p!("}")) {
-            if self.eat(p!(";"))? { continue; } let q = self.tok.s; let mut stat = false;
-            if self.tok.w(k::static_) && self.is_mod()? { let x = self.peek()?; self.next()?; stat = true; if x.p(p!("{")) { let key = self.tok.s * 2 + 1; let f = self.func(self.tok.s, key, SBLOCK | METHOD, NOK, None)?; let m = self.add(N::Member { key: NIL, val: f, kind: 5, stat, comp: false }, q); self.tmp.push(m); continue; } }
+            if self.eat(p!(";"))? { continue; } let mut q = self.tok.s; let mut stat = false;
+            if self.tok.w(k::static_) && self.is_mod()? { let x = self.peek()?; self.next()?; stat = true; if x.p(p!("{")) { let key = self.tok.s * 2 + 1; let f = self.func(self.tok.s, key, SBLOCK | METHOD, NOK, None)?; let m = self.add(N::Member { key: NIL, val: f, kind: 5, stat, comp: false }, q); self.tmp.push(m); continue; } q = self.tok.s; }
             let (fl, mut kind) = self.mods()?; let kt = self.tok; let (key, comp) = self.prop_key()?; if kt.t == T::Priv { let n = K(kt.v); if self.h.ktext(n) == "#constructor" { return self.err("Classes may not have a private field named '#constructor'"); } let kd = if kind >= 2 { kind } else { 9 }; if privs.iter().any(|&(p, d, s)| p == n && !(d >= 2 && kd >= 2 && d < 4 && kd < 4 && d != kd && s == stat)) { return self.err("Identifier has already been declared"); } if !privs.iter().any(|p| p.0 == n) { let v = self.declare(n, Vk::Const)?; self.vars[v as usize].dpos = 0; } privs.push((n, kd, stat)); }
             if !comp && kt.t != T::Priv { let call = kind != 0 || self.tok.p(p!("(")); match self.n[key as usize].k { N::Str(k::constructor) if !call || !stat && (kind != 0 || fl != 0) => return self.err("Classes may not have a field named 'constructor'"), N::Str(k::prototype) if stat => return self.err("Classes may not have a static property named 'prototype'"), _ => {} } }
             let is_ctor = !comp && !stat && matches!(self.n[key as usize].k, N::Str(k::constructor)) && self.tok.p(p!("("));
@@ -575,13 +575,20 @@ impl<'a> Parser<'a> {
     /// El cuerpo de un bucle.
     fn looped(&mut self) -> P<Nid> { self.loops += 1; self.breaks += 1; let r = self.sub()?; self.loops -= 1; self.breaks -= 1; Ok(r) }
     fn block(&mut self) -> P<Nid> { let s = self.tok.s; self.need(p!("{"))?; self.open(false); let b = self.block_rest()?; let sc = self.close(); Ok(self.add(N::Block(sc, b), s)) }
-    fn block_rest(&mut self) -> P<L> { let t = self.tmp.len(); while !self.tok.p(p!("}")) { let x = self.stmt()?; self.tmp.push(x); } self.next()?; Ok(self.list(t)) }
+    fn block_rest(&mut self) -> P<L> { let t = self.tmp.len(); while !self.tok.p(p!("}")) { let x = self.stmt()?; self.tmp.push(x); } self.next()?; let l = self.list(t); Ok(self.guarded(l)) }
+    /// Las instrucciones del ámbito abierto, envueltas si hay que cerrar algo al salir.
+    fn guarded(&mut self, l: L) -> L { let u = self.scopes[self.ns - 1].using; if u == 0 { return l; } let t = self.tmp.len(); let x = self.add(N::Using(l, u > 1), 0); self.tmp.push(x); self.list(t) }
+    /// 3 si aquí empieza una declaración con `using`, 4 si es con `await using`.
+    fn using(&mut self) -> P<u8> {
+        if self.tok.w(k::using) { let x = self.peek()?; return Ok(if x.name() && !x.nl { 3 } else { 0 }); } if !self.tok.w(k::await_) || !self.awaits() { return Ok(0); }
+        let sv = self.save(); self.next()?; let r = self.tok.w(k::using) && !self.tok.nl && { let x = self.peek()?; x.name() && !x.nl }; self.back(sv); Ok(if r { 4 } else { 0 })
+    }
     fn is_let(&mut self) -> P<bool> { if !self.tok.w(k::let_) { return Ok(false); } let x = self.peek()?; Ok(x.p(p!("[")) || x.p(p!("{")) || (x.name() || x.w(k::yield_))) }
     /// Declaraciones tras `var`, `let` o `const`, ya leída la palabra.
     fn decls(&mut self, kind: u8, first: Option<Nid>) -> P<L> {
-        let vk = [Vk::Var, Vk::Let, Vk::Const][kind as usize]; let t = self.tmp.len(); let mut first = first;
+        let vk = [Vk::Var, Vk::Let, Vk::Const, Vk::Const, Vk::Const][kind as usize]; let t = self.tmp.len(); let mut first = first;
         loop {
-            let s = self.tok.s; let v0 = self.vars.len(); let b = match first.take() { Some(b) => b, None => self.binding(vk)? }; let init = if self.eat(p!("="))? { let e = self.assign()?; self.no_cover()?; if let N::Id(n, _) = self.n[b as usize].k { self.name_it(e, n); } e } else { if kind == 2 || !matches!(self.n[b as usize].k, N::Id(..)) { return self.err("Missing initializer in declaration"); } NIL };
+            let s = self.tok.s; let v0 = self.vars.len(); let b = match first.take() { Some(b) => b, None => { if kind > 2 && !self.bindable() { return self.unexp(); } self.binding(vk)? } }; let init = if self.eat(p!("="))? { let e = self.assign()?; self.no_cover()?; if let N::Id(n, _) = self.n[b as usize].k { self.name_it(e, n); } e } else { if kind > 1 || !matches!(self.n[b as usize].k, N::Id(..)) { return self.err("Missing initializer in declaration"); } NIL };
             self.inited(b, v0); let d = self.add(N::Decl(b, init), s); self.tmp.push(d); if !self.eat(p!(","))? { break; }
         }
         Ok(self.list(t))
@@ -631,6 +638,10 @@ impl<'a> Parser<'a> {
                     if self.fl & STRICT != 0 { return self.err("Strict mode code may not include a with statement"); } self.next()?; self.need(p!("("))?; let e = self.expr()?; self.need(p!(")"))?; self.open(false); let w = self.hidden('w', s * 2); let v = self.declare(w, Vk::Let)?;
                     let id = self.add(N::Id(w, v), s); let e = self.add(N::Un(0, e), s); let d = self.add(N::Decl(id, e), s); let l = self.tmp.len(); self.tmp.push(d); let l = self.list(l); let d = self.add(N::Var(1, l), s); self.inited(id, 0); self.withs.push(w); let b = self.sub(); self.withs.pop(); let b = self.add(N::With(w, v, b?), s); let l = self.tmp.len(); self.tmp.push(d); self.tmp.push(b); let l = self.list(l); let sc = self.close(); return Ok(self.add(N::Block(sc, l), s));
                 }
+                k::using | k::await_ => { let u = self.using()?; if u > 0 {
+                    let i = self.ns - 1; if self.scopes[i].sw || self.scopes[i].func && self.fl & (TOP | MODULE) == TOP { return self.err("Using declarations are not allowed here"); } if u > 3 { self.next()?; if self.fl & TOP != 0 { self.m.tla = true; } } self.next()?;
+                    self.scopes[i].using = self.scopes[i].using.max(u - 2); let l = self.decls(u, None)?; self.semi()?; return Ok(self.add(N::Var(u, l), s));
+                } }
                 _ => {}
             }
         }
@@ -645,16 +656,16 @@ impl<'a> Parser<'a> {
     fn sub_if(&mut self) -> P<Nid> { if self.tok.w(k::function) && self.fl & STRICT == 0 && !self.peek()?.p(p!("*")) { let s = self.tok.s; self.open(false); self.fn_decl(s, 0)?; let sc = self.close(); return Ok(self.add(N::Block(sc, L::default()), s)); } self.sub() }
     /// Cualquier instrucción que no sea una declaración.
     fn sub(&mut self) -> P<Nid> {
-        let t = self.tok; if t.w(k::function) || t.w(k::class) || t.w(k::const_) || t.w(k::let_) && self.peek()?.p(p!("[")) || t.w(k::async_) && { let x = self.peek()?; x.w(k::function) && !x.nl } { return self.unexp(); }
+        let t = self.tok; if t.w(k::function) || t.w(k::class) || t.w(k::const_) || t.w(k::let_) && self.peek()?.p(p!("[")) || t.w(k::async_) && { let x = self.peek()?; x.w(k::function) && !x.nl } || self.using()? > 0 { return self.unexp(); }
         if t.w(k::let_) { let e = self.expr()?; self.semi()?; return Ok(self.add(N::Expr(e), t.s)); } let r = self.stmt()?; let mut b = r; while let N::Label(_, x) = self.n[b as usize].k { b = x; } if b != r && matches!(self.n[b as usize].k, N::Block(sc, l) if l.n == 0 && sc != NIL && self.src[self.n[b as usize].p as usize] == b'f') && self.labels.is_empty() { return self.unexp(); } Ok(r)
     }
     fn for_stmt(&mut self) -> P<Nid> {
         let s = self.tok.s; self.next()?; let aw = self.tok.w(k::await_) && self.awaits() && { self.next()?; if self.fl & TOP != 0 { self.m.tla = true; } true }; self.need(p!("("))?; self.open(false); let q = self.tok.s; let (mut init, mut head) = (NIL, true); let mut decl = 9; let (is_let, is_async) = (self.tok.w(k::let_), self.tok.w(k::async_) && self.peek()?.w(k::of));
         if self.tok.p(p!(";")) {} else {
-            decl = if self.tok.w(k::var) { 0 } else if self.tok.w(k::const_) { 2 } else if self.is_let()? { 1 } else { 9 }; self.no_in = true;
-            if decl < 3 { self.next()?; let v0 = self.vars.len(); let b = self.binding([Vk::Var, Vk::Let, Vk::Const][decl as usize])?; if self.tok.w(k::of) || self.tok.w(k::in_) { init = b; let _ = v0; } else if decl == 0 && self.fl & STRICT == 0 && !aw && matches!(self.n[b as usize].k, N::Id(..)) && { let sv = (self.save(), self.refs.len(), self.marks(), self.s.fns.borrow().len()); self.eat(p!("="))? && { let e = self.assign()?; if self.tok.w(k::in_) { self.add(N::PDef(b, e), q); true } else { self.back(sv.0); self.refs.truncate(sv.1); self.n.truncate(sv.2[0]); self.ls.truncate(sv.2[1]); self.vars.truncate(sv.2[2]); self.scs.truncate(sv.2[3]); false } } } { init = self.n.len() as u32 - 1; } else { head = false; let l = self.decls(decl, Some(b))?; init = self.add(N::Var(decl, l), q); } }
+            decl = if self.tok.w(k::var) { 0 } else if self.tok.w(k::const_) { 2 } else if self.is_let()? { 1 } else { match self.using()? { 0 => 9, 3 if { let sv = self.save(); self.next()?; let r = self.tok.w(k::of) && !self.peek()?.p(p!("=")); self.back(sv); r } => 9, u => u } }; self.no_in = true;
+            if decl < 9 { if decl == 4 { self.next()?; if self.fl & TOP != 0 { self.m.tla = true; } } self.next()?; if decl > 2 && !self.bindable() { return self.unexp(); } let v0 = self.vars.len(); let b = self.binding([Vk::Var, Vk::Let, Vk::Const, Vk::Const, Vk::Const][decl as usize])?; if self.tok.w(k::of) || self.tok.w(k::in_) && decl < 3 { init = b; let _ = v0; } else if decl == 0 && self.fl & STRICT == 0 && !aw && matches!(self.n[b as usize].k, N::Id(..)) && { let sv = (self.save(), self.refs.len(), self.marks(), self.s.fns.borrow().len()); self.eat(p!("="))? && { let e = self.assign()?; if self.tok.w(k::in_) { self.add(N::PDef(b, e), q); true } else { self.back(sv.0); self.refs.truncate(sv.1); self.n.truncate(sv.2[0]); self.ls.truncate(sv.2[1]); self.vars.truncate(sv.2[2]); self.scs.truncate(sv.2[3]); false } } } { init = self.n.len() as u32 - 1; } else { head = false; let l = self.decls(decl, Some(b))?; init = self.add(N::Var(decl, l), q); } }
             else { self.for_head = true; let e = self.expr_c(); self.for_head = false; let e = e?; init = if self.tok.w(k::of) || self.tok.w(k::in_) { if self.tok.w(k::of) && (is_let || is_async && !aw) || matches!(self.n[e as usize].k, N::Asg(..)) { return self.unexp(); } self.calls = self.tok.w(k::in_) || matches!(self.n[e as usize].k, N::Call(..)); let r = self.to_pat(e); self.calls = false; r? } else { self.no_cover()?; self.add(N::Expr(e), q) }; } self.no_in = false;
-            if head && (self.tok.w(k::of) || self.tok.w(k::in_)) { let of = self.tok.w(k::of); self.next()?; let e = if of { self.assign()? } else { self.expr()? }; if decl < 3 { self.inited(init, 0); } self.need(p!(")"))?; let body = self.looped()?; let sc = self.close(); return Ok(self.add(N::ForIn { sc, kind: if aw { 2 } else { of as u8 }, decl, t: init, e, body }, s)); }
+            if head && (self.tok.w(k::of) || self.tok.w(k::in_)) { let of = self.tok.w(k::of); self.next()?; let e = if of { self.assign()? } else { self.expr()? }; if decl < 9 { self.inited(init, 0); } self.need(p!(")"))?; let body = self.looped()?; let sc = self.close(); return Ok(self.add(N::ForIn { sc, kind: if aw { 2 } else { of as u8 }, decl, t: init, e, body }, s)); }
         }
         let _ = decl; self.need(p!(";"))?; let test = if self.tok.p(p!(";")) { NIL } else { self.expr()? }; self.need(p!(";"))?; let upd = if self.tok.p(p!(")")) { NIL } else { self.expr()? }; self.need(p!(")"))?; let body = self.looped()?; let sc = self.close(); Ok(self.add(N::For { sc, init, test, upd, body }, s))
     }
@@ -678,7 +689,7 @@ impl<'a> Parser<'a> {
             if named != NOK { self.m.exports.push((k::default, named)); return self.stmt(); } self.m.exports.push((k::default, k::def_)); self.declare(k::def_, Vk::Let)?; let e = self.assign()?; self.no_cover()?; self.name_it(e, k::default); if !f && !matches!(self.n[e as usize].k, N::Class { .. }) { self.semi()?; } return Ok(self.add(N::ExpDef(e), s));
         }
         if self.eat(p!("*"))? { let n = if self.eat_w(k::as_)? { self.mod_name()? } else { NOK }; let u = self.from()?; if n == NOK { self.m.stars.push(u); } else { self.m.re.push((n, u, NOK)); } return Ok(self.add(N::Empty, s)); }
-        if self.eat(p!("{"))? { let mut l = vec![]; while !self.tok.p(p!("}")) { let a = self.mod_name()?; let b = if self.eat_w(k::as_)? { self.mod_name()? } else { a }; l.push((a, b)); if !self.tok.p(p!("}")) { self.need(p!(","))?; } } self.next()?; if self.tok.w(k::from) { let u = self.from()?; for (a, b) in l { self.m.re.push((b, u, a)); } } else { self.semi()?; for (a, b) in l { self.m.exports.push((b, a)); } } return Ok(self.add(N::Empty, s)); }
+        if self.eat(p!("{"))? { let mut l = vec![]; while !self.tok.p(p!("}")) { let a = self.mod_name()?; let b = if self.eat_w(k::as_)? { self.mod_name()? } else { a }; l.push((a, b)); if !self.tok.p(p!("}")) { self.need(p!(","))?; } } self.next()?; if self.tok.w(k::from) { let u = self.from()?; for (a, b) in l { self.m.re.push((b, u, a)); } } else { self.semi()?; for (a, b) in l { self.m.exports.push((b, a)); } } return Ok(self.add(N::Empty, s)); } if self.using()? > 0 { return self.unexp(); }
         let n0 = self.scopes[0].names.len(); let r = self.stmt()?; for i in n0..self.scopes[0].names.len() { let n = self.scopes[0].names[i].0; self.m.exports.push((n, n)); } Ok(r)
     }
 }
