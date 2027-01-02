@@ -15,7 +15,7 @@ fn tubes() -> (Pipe, Ends) { let ((r1, w1), (r2, w2)) = (std::io::pipe().unwrap(
 /// Un archivo abierto, suelto: el número por el que lo conoce el sistema.
 fn out(f: std::fs::File) -> u64 { #[cfg(windows)] { std::os::windows::io::IntoRawHandle::into_raw_handle(f) as u64 } #[cfg(not(windows))] { std::os::fd::IntoRawFd::into_raw_fd(f) as u64 } }
 /// Webs honradas: cada una, en un hilo.
-#[derive(Default)] struct Good(Vec<(u32, u64, u64)>);
+#[derive(Default)] pub(super) struct Good(Vec<(u32, u64, u64)>);
 impl Nest for Good {
     fn born(&mut self, _: u32) -> Option<Pipe> { let (a, b) = tubes(); std::thread::Builder::new().stack_size(8 << 20).spawn(move || { join(b); App::new(Path::new(""), false).live(); }).ok()?; Some(a) }
     fn sheet(&mut self, _: u32, px: usize, no: u32) { let (a, b) = Sheet::pair(px); self.0.push((no, a, b)); }
@@ -37,7 +37,7 @@ impl Web {
     fn ask(&mut self, a: &mut App, m: Out) -> Option<Vec<u8>> { self.say(m); self.want(a, "respuesta", |m| if let In::Is(b) = m { Some(b.clone()) } else { None }) }
     fn fetch(&mut self, a: &mut App, q: Request) -> Response { let i = q.idx; self.say(Out::Fetch(Box::new(q))); self.want(a, "descarga", |m| if let In::Got(r) = m { (r.req.idx == i).then(|| Response { url: r.url.clone(), body: r.body.clone(), error: r.error.clone(), status: r.status, heads: r.heads.clone(), ..Default::default() }) } else { None }) }
 }
-fn step(a: &mut App) { a.on_net(); a.run(); a.sync(); a.painted(); std::thread::sleep(Duration::from_millis(1)); }
+pub(super) fn step(a: &mut App) { a.on_net(); a.run(); a.sync(); a.painted(); std::thread::sleep(Duration::from_millis(1)); }
 fn until(a: &mut App, what: &str, f: impl Fn(&App) -> bool) { let t = Instant::now(); while !f(a) { assert!(t.elapsed() < Duration::from_secs(10), "no llega: {what} (título {:?})", a.tabs[a.cur].title); step(a); } }
 fn app(name: &str, nest: Option<Box<dyn Nest>>) -> App { let mut a = App::new(&dir(name), false); a.set_size(800, 600); if let Some(n) = nest { a.split_by(n); } a.sync(); a }
 /// Pone una página como si acabara de llegar de internet, sin pedirla.

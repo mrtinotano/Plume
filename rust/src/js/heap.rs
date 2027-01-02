@@ -245,6 +245,8 @@ impl Heap {
     pub fn title(&self, k: K) -> String { if !self.is_sym(k) || self.is_priv(k) { self.ktext(k) } else if self.nameless(k) { String::new() } else { format!("[{}]", self.ktext(k)) } }
     pub fn is_priv(&self, k: K) -> bool { k.0 & IDX == 0 && self.atoms[k.0 as usize].sym == 2 }
     pub fn kstr(&mut self, k: K) -> S { match k.idx() { Some(i) => self.lat(i.to_string().as_bytes()), None => self.atoms[k.0 as usize].s } }
+    /// Las letras de un nombre, con las mitades sueltas que tenga.
+    pub fn kunits(&self, k: K) -> Vec<u16> { match k.idx() { Some(i) => i.to_string().encode_utf16().collect(), None => self.sr(self.atoms[k.0 as usize].s).iter().collect() } }
     pub fn ktext(&self, k: K) -> String { match k.idx() { Some(i) => i.to_string(), None if k == NOK => String::new(), None => self.sr(self.atoms[k.0 as usize].s).text() } }
     /// La clave como valor de JavaScript.
     pub fn kval(&mut self, k: K) -> V { if self.is_sym(k) { V::Sym(k) } else { V::Str(self.kstr(k)) } }

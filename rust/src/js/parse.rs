@@ -86,7 +86,7 @@ const C_NT: u16 = 1; const C_SP: u16 = 2; const C_SC: u16 = 4; const C_NOARGS: u
 #[inline(never)] pub fn here() -> usize { let x = 0u8; std::hint::black_box(&x) as *const u8 as usize }
 fn id_start(c: u8) -> bool { c.is_ascii_alphabetic() || c == b'_' || c == b'$' || c >= 0x80 || c == b'\\' }
 /// ¿Puede ir esta letra en un nombre, o empezarlo?
-fn idc(ch: char, start: bool) -> bool { if ch.is_ascii() { return id_start(ch as u8) && ch != '\\' || !start && ch.is_ascii_digit(); } if matches!(ch, '\u{2E2F}' | '\u{180E}' | '\u{FEFF}' | '\u{3000}' | '\u{FFFD}') { return false; } ch.is_alphabetic() || ch as u32 > 0x2E7F || matches!(ch, '\u{2118}' | '\u{212E}' | '\u{309B}' | '\u{309C}' | '\u{1885}' | '\u{1886}') || !start && (ch.is_alphanumeric() || super::regexp::mark(ch) || matches!(ch, '\u{200C}' | '\u{200D}' | '\u{B7}' | '\u{387}' | '\u{19DA}' | '\u{30FB}' | '\u{FF65}') || ('\u{1369}'..='\u{1371}').contains(&ch)) }
+fn idc(ch: char, start: bool) -> bool { super::uni::id(ch as u32, start) }
 fn id_part(c: u8) -> bool { c.is_ascii_alphanumeric() || c == b'_' || c == b'$' }
 fn prec(p: u32) -> u8 { match p { p!("??") => 1, p!("||") => 2, p!("&&") => 3, p!("|") => 4, p!("^") => 5, p!("&") => 6, p!("==") | p!("!=") | p!("===") | p!("!==") => 7, p!("<") | p!(">") | p!("<=") | p!(">=") | p!("in") | p!("inst") => 8, p!("<<") | p!(">>") | p!(">>>") => 9, p!("+") | p!("-") => 10, p!("*") | p!("/") | p!("%") => 11, p!("**") => 12, _ => 0 } }
 
@@ -207,7 +207,7 @@ impl<'a> Parser<'a> {
     fn regex(&mut self) -> P<Nid> {
         let s = self.tok.s; self.pos = s as usize + 1; let mut set = false;
         loop { let c = self.at(self.pos); if self.pos >= self.src.len() || self.eol(self.pos) { return self.err("Invalid regular expression: missing /"); } match c { b'\\' => { self.pos += 1; if self.eol(self.pos) { return self.err("Invalid regular expression: missing /"); } } b'[' => set = true, b']' => set = false, b'/' if !set => break, _ => {} } self.pos += 1; }
-        let b = self.h.atom(&String::from_utf8_lossy(&self.src[s as usize + 1..self.pos])); self.pos += 1; let f = self.pos; while id_part(self.at(self.pos)) { self.pos += 1; } if self.at(self.pos) == b'\\' { return self.err("Invalid regular expression flags"); } let f = self.h.intern(Sr::L(&self.src[f..self.pos])); if !self.again { let (t, fl) = (self.h.ktext(b), self.h.ktext(f)); if let Err(e) = super::regexp::valid(&t, &fl) { return Err((e, s)); } } self.tok.e = self.pos as u32; self.next()?; Ok(self.add(N::Re(b, f), s))
+        let b = self.h.atom(&String::from_utf8_lossy(&self.src[s as usize + 1..self.pos])); self.pos += 1; let f = self.pos; while id_part(self.at(self.pos)) { self.pos += 1; } if self.at(self.pos) == b'\\' { return self.err("Invalid regular expression flags"); } let f = self.h.intern(Sr::L(&self.src[f..self.pos])); if !self.again { let (t, fl) = (self.h.kunits(b), self.h.ktext(f)); if let Err(e) = super::regexp::valid(&t, &fl) { return Err((e, s)); } } self.tok.e = self.pos as u32; self.next()?; Ok(self.add(N::Re(b, f), s))
     }
 
     // ---------- ayudas ----------

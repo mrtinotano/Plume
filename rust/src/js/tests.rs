@@ -346,7 +346,7 @@ D' ==> ABCD
 }
 /// Guiones que se comprueban solos: cada trozo acaba diciendo cuántas han ido mal. También recogiendo memoria sin parar.
 #[test] fn guiones() {
-    for (name, src) in [("objetos", include_str!("pruebas/objetos.js")), ("cierres", include_str!("pruebas/cierres.js"))] { for stress in [0, 400] { for p in src.replace('\r', "").split("\n---\n") {
+    for (name, src) in [("objetos", include_str!("pruebas/objetos.js")), ("cierres", include_str!("pruebas/cierres.js")), ("expresiones", include_str!("pruebas/expresiones.js"))] { for stress in [0, 400] { for p in src.replace('\r', "").split("\n---\n") {
         let mut v = vm(); let o = v.func("print", 1, |vm, _, a| { let s = vm.a(a, 0); let s = vm.show(s); vm.say(s); Ok(V::Undef) }, false, NOK); v.global("print", V::Obj(o)); if stress > 0 { v.h.stress = stress; v.h.gc_at = 0; } ev(&mut v, p); while v.pump(Duration::from_millis(50)) {} let l = v.log.join("\n"); assert!(l.contains(" 0 mal"), "{name}, recogiendo {stress}: {l}");
     } } }
 }

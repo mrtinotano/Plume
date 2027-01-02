@@ -66,7 +66,7 @@ const FUNCTION_P: Ns = &[
 
 // ---------- Array ----------
 const TOP: usize = (1 << 53) - 1;
-fn len(vm: &mut Vm, o: O) -> R<usize> { if let Kind::Array(a) = vm.h.k(o) { return Ok(a.len()); } let n = vm.geto(o, k::length)?; vm.to_len(n) }
+pub fn len(vm: &mut Vm, o: O) -> R<usize> { if let Kind::Array(a) = vm.h.k(o) { return Ok(a.len()); } let n = vm.geto(o, k::length)?; vm.to_len(n) }
 /// La clave de un elemento, por grande que sea. Mira también el reloj: una lista puede decir que mide 2^53.
 pub fn ki(vm: &mut Vm, i: usize) -> R<K> { vm.tick()?; Ok(if i <= MAX_IX as usize { K::of(i) } else { vm.h.atom(&i.to_string()) }) }
 pub fn at(vm: &mut Vm, o: O, i: usize) -> R { if let Kind::Array(a) = vm.h.k(o) { if let Some(v) = a.get(i) { if v != V::Empty { return Ok(v); } } } let k = ki(vm, i)?; vm.geto(o, k) }

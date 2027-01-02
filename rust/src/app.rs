@@ -36,6 +36,7 @@ mod saves;
 mod split;
 mod talk;
 #[cfg(test)] mod split_tests;
+#[cfg(test)] mod webs_tests;
 #[cfg(test)] mod ext_tests;
 #[cfg(all(test, windows))]
 mod ataques;
