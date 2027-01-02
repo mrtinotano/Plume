@@ -149,14 +149,14 @@ impl Vm {
     /// El guion que está en marcha: lo que se crea a partir de un texto pide sus módulos desde el mismo sitio.
     pub fn whence(&self) -> String { self.fr.iter().rev().find_map(|f| if let Kind::Func(f) = self.h.k(f.func) { Some(f.s.url.clone()) } else { None }).unwrap_or_else(|| "anonymous".into()) }
     pub fn may_eval(&mut self) -> R<()> { if self.noeval { Err(self.err(obj::Er::Eval, "Refused to evaluate a string as JavaScript because 'unsafe-eval' is not an allowed source of script (Content Security Policy).")) } else { Ok(()) } }
-    pub fn eval(&mut self, src: &str) -> R { let url = self.whence(); let f = self.build(src.as_bytes().to_vec(), &url, 1, true, Some((parse::Eye { all: true, ..Default::default() }, &Map::default())))?; self.root(f); self.call(f, V::Obj(self.gl), &[]) }
+    pub fn eval(&mut self, src: &str) -> R { let url = self.whence(); let f = self.build(src.as_bytes().to_vec(), &url, 1, true, Some((parse::Eye::default(), &Map::default())))?; self.root(f); self.call(f, V::Obj(self.gl), &[]) }
     /// Una orden suelta: lo que declara queda para las siguientes.
     #[cfg(test)] pub fn typed(&mut self, src: &str) -> R { let f = self.compile_script(src.as_bytes().to_vec(), "eval", 1, true)?; self.root(f); self.call(f, V::Obj(self.gl), &[]) }
-    /// Un `eval(...)` escrito tal cual en `from`: compila su texto con las variables que coge el cierre `eye`.
-    pub fn near_eval(&mut self, src: S, eye: O, from: O) -> R {
-        self.may_eval()?; let src = self.h.text(src); let (Kind::Func(e), Kind::Func(f)) = (self.h.k(eye), self.h.k(from)) else { return Ok(V::Undef) }; let look = |f: &heap::Fun| -> Vec<(K, parse::Up, parse::Vk)> { f.s.free(f.id).into_iter().zip(f.s.ups(f.id).iter().map(|&u| parse::unpack(u))).map(|(k, u)| (k, u.0, u.1)).collect() };
-        let env: Vec<_> = look(e).into_iter().filter(|x| x.1 != parse::Up::Global).collect(); let cells: Map<u32, C> = env.iter().zip(&e.ups).map(|(x, c)| (x.0.0, *c)).collect(); let strict = e.s.fns.borrow()[e.id as usize].fl & parse::STRICT != 0; let all = f.s.fns.borrow()[f.id as usize].fl & parse::TOP != 0;
-        let outs = look(f).into_iter().filter(|x| x.1 == parse::Up::Global).map(|x| x.0).collect(); let url = self.whence(); self.build(src.into_bytes(), &url, 1, true, Some((parse::Eye { env: env.iter().map(|x| (x.0, x.2)).collect(), outs, all, strict, sc: heap::NIL }, &cells)))
+    /// Un `eval(...)` escrito tal cual: compila su texto con las variables que coge el cierre `eye`.
+    pub fn near_eval(&mut self, src: S, eye: O) -> R {
+        self.may_eval()?; let src = self.h.text(src); let Kind::Func(e) = self.h.k(eye) else { return Ok(V::Undef) };
+        let env: Vec<_> = e.s.free(e.id).into_iter().zip(e.s.ups(e.id).iter().map(|&u| parse::unpack(u))).filter(|x| x.1.0 != parse::Up::Global).map(|(k, u)| (k, u.1)).collect(); let cells: Map<u32, C> = env.iter().zip(&e.ups).map(|(x, c)| (x.0.0, *c)).collect();
+        let strict = e.s.fns.borrow()[e.id as usize].fl & parse::STRICT != 0; let s = e.s.sights.borrow().get(&e.id).cloned().unwrap_or_default(); let url = self.whence(); self.build(src.into_bytes(), &url, 1, true, Some((parse::Eye { env, s, strict, sc: heap::NIL }, &cells)))
     }
     pub fn named(&mut self, k: K) -> Option<V> { dom::named(self, k) }
 }

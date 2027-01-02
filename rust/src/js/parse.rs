@@ -31,22 +31,26 @@ pub const FIELD: u16 = 128; pub const SBLOCK: u16 = 256; pub const EXPR: u16 = 5
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Vk { Var, Let, Const, Fn, Param, Catch, Import, This, Args, NewTarget, Home, Callee }
 impl Vk { pub fn lexical(self) -> bool { matches!(self, Vk::Let | Vk::Const | Vk::Import) } pub fn konst(self) -> bool { matches!(self, Vk::Const | Vk::Import) } }
-#[derive(Clone, Copy, Debug)] pub struct Var { pub name: K, pub kind: Vk, /** la usa otra función */ pub cap: bool, /** hay que comprobar que ya tiene valor */ pub tdz: bool, dpos: u32, pub slot: u32 }
+#[derive(Clone, Copy, Debug)] pub struct Var { pub name: K, pub kind: Vk, /** la usa otra función */ pub cap: bool, /** hay que comprobar que ya tiene valor */ pub tdz: bool, dpos: u32, pub slot: u32, /** cuántos ámbitos tiene por fuera */ pub deep: u32 }
 const VKS: [Vk; 12] = [Vk::Var, Vk::Let, Vk::Const, Vk::Fn, Vk::Param, Vk::Catch, Vk::Import, Vk::This, Vk::Args, Vk::NewTarget, Vk::Home, Vk::Callee];
 fn pack(u: Up, k: Vk) -> u32 { let (t, i) = match u { Up::Global => (0, 0), Up::Loc(i) => (1, i), Up::Up(i) => (2, i) }; i << 6 | (k as u32) << 2 | t }
 pub fn unpack(x: u32) -> (Up, Vk) { (match x & 3 { 0 => Up::Global, 1 => Up::Loc(x >> 6), _ => Up::Up(x >> 6) }, VKS[(x >> 2 & 15) as usize]) }
 /// De dónde sale una variable de fuera.
 #[derive(Clone, Copy, Debug, PartialEq)] pub enum Up { Global, Loc(u32), Up(u32) }
 pub struct FnInfo { pub start: u32, pub ps: u32, pub end: u32, /** fin del texto que enseña `toString` */ pub tend: u32, pub name: K, pub fl: u16, pub len: u16, /** variables de fuera que usa: cuántas, dónde empiezan sus nombres en `Script::pool` y, si ya se sabe, de dónde sale cada una */ pub nfree: u32, pub free: u32, pub ups: u32, pub code: Option<Rc<Code>> }
-pub struct Script { pub src: Box<[u8]>, pub url: String, pub line: u32, pub fns: RefCell<Vec<FnInfo>>, pub pool: RefCell<Vec<u32>>, by: RefCell<Map<u32, u32>>, lines: RefCell<Vec<u32>>, pub module: bool }
+/// Un `eval(...)` escrito tal cual: qué vale en ese sitio (`C_…`), qué variables son de su función, con cuáles choca un `var` suyo y dónde van los `var` nuevos (NOK: son globales).
+#[derive(Default, Clone)] pub struct Sight { pub ctx: u16, pub own: Vec<K>, pub clash: Vec<K>, pub bag: Option<K> }
+pub struct Script { /** para que los nombres ocultos de un texto no se confundan con los de otro */ uid: u32, pub sights: RefCell<Map<u32, Sight>>, /** funciones con un `eval(...)` dentro: la variable oculta con el objeto de lo que declare */ pub bags: RefCell<Map<u32, K>>, pub src: Box<[u8]>, pub url: String, pub line: u32, pub fns: RefCell<Vec<FnInfo>>, pub pool: RefCell<Vec<u32>>, by: RefCell<Map<u32, u32>>, lines: RefCell<Vec<u32>>, pub module: bool }
 impl Script {
     pub fn new(src: Vec<u8>, url: &str, line: u32, module: bool) -> Script {
         // Solo en compilaciones de prueba: cambia trozos del código mientras carga (líneas «viejo»→«nuevo» del archivo NAV_PARCHE).
         let src = if option_env!("NAV_LAB").is_some() && let Some(l) = std::env::var_os("NAV_PARCHE").and_then(|f| std::fs::read_to_string(f).ok()) { let mut t = String::from_utf8_lossy(&src).into_owned(); for (a, b) in l.lines().filter_map(|l| l.split_once('→')) { if t.contains(a) { eprintln!("!! parche en {url}"); t = t.replacen(a, b, 1); } } t.into_bytes() } else { src };
         if option_env!("NAV_LAB").is_some() && let Some(d) = std::env::var_os("NAV_GUARDA") { let n: String = url.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect(); let _ = std::fs::write(std::path::Path::new(&d).join(format!("{}_{line}.js", &n[n.len().saturating_sub(90)..])), &src); }   // y los guarda
-        let src = if std::str::from_utf8(&src).is_ok() { src } else { String::from_utf8_lossy(&src).into_owned().into_bytes() }; Script { src: src.into(), url: url.into(), line, fns: RefCell::default(), pool: RefCell::default(), by: RefCell::default(), lines: RefCell::default(), module } }
+        let src = if std::str::from_utf8(&src).is_ok() { src } else { String::from_utf8_lossy(&src).into_owned().into_bytes() }; static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); let uid = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed); Script { uid, sights: RefCell::default(), bags: RefCell::default(), src: src.into(), url: url.into(), line, fns: RefCell::default(), pool: RefCell::default(), by: RefCell::default(), lines: RefCell::default(), module } }
     /// Apunta una función. Hay decenas de miles por página: sus listas van todas juntas en `pool`.
     pub fn add_fn(&self, (start, ps, end): (u32, u32, u32), name: K, fl: u16, len: u16, free: &[K]) -> u32 { let mut p = self.pool.borrow_mut(); let at = p.len() as u32; p.extend(free.iter().map(|k| k.0)); let mut f = self.fns.borrow_mut(); f.push(FnInfo { start, ps, end, tend: end, name, fl, len, nfree: free.len() as u32, free: at, ups: NIL, code: None }); f.len() as u32 - 1 }
+    /// Una función que usa más variables de fuera de las que se vieron al leerla.
+    fn add_free(&self, id: u32, more: &[K]) { let mut l = self.free(id); let n = l.len(); for &k in more { if !l.contains(&k) { l.push(k); } } if l.len() == n { return; } let mut p = self.pool.borrow_mut(); let f = &mut self.fns.borrow_mut()[id as usize]; f.free = p.len() as u32; f.nfree = l.len() as u32; p.extend(l.iter().map(|k| k.0)); }
     fn part(&self, at: u32, n: u32) -> std::cell::Ref<'_, [u32]> { std::cell::Ref::map(self.pool.borrow(), |p| &p[at as usize..(at + n) as usize]) }
     pub fn free(&self, id: u32) -> Vec<K> { let f = &self.fns.borrow()[id as usize]; self.part(f.free, f.nfree).iter().map(|&k| K(k)).collect() }
     pub fn ups(&self, id: u32) -> std::cell::Ref<'_, [u32]> { let f = &self.fns.borrow()[id as usize]; if f.ups == NIL { self.part(0, 0) } else { self.part(f.ups, f.nfree) } }
@@ -61,31 +65,35 @@ impl Script {
 impl Tok { fn p(&self, p: u32) -> bool { self.t == T::P && self.v == p } fn w(&self, w: K) -> bool { self.t == T::Id && self.v == w.0 && !self.esc } fn reserved(&self) -> bool { self.t == T::Id && self.v <= heap::LAST_KW } fn name(&self) -> bool { self.t == T::Id && self.v > heap::LAST_KW } }
 
 pub type P<T> = Result<T, (String, u32)>;
-struct Scope { func: bool, sw: bool, r0: usize, names: Vec<(K, u32)>, map: Map<u32, u32>, fns: Vec<Nid>, /** el bloque de un `catch` */ catch: bool, /** funciones que no son corrientes (generadoras, asíncronas) */ odd: Vec<K> }
+struct Scope { func: bool, sw: bool, r0: usize, names: Vec<(K, u32)>, map: Map<u32, u32>, fns: Vec<Nid>, /** el bloque de un `catch` */ catch: bool, /** funciones que no son corrientes (generadoras, asíncronas) */ odd: Vec<K>, /** los `var` que lo atraviesan */ thru: Vec<K>, /** cuántos `eval` había al abrirlo */ s0: usize }
+/// Un `eval(...)` cuyo alrededor se está leyendo: su cierre y las funciones ya cerradas que lo envuelven, lo que ya ve, si está en unos parámetros y si ya se sabe de qué función es.
+pub struct Look { ids: Vec<u32>, seen: Map<u32, ()>, par: bool, done: bool, s: Sight }
 #[derive(Clone, Copy)] struct Ref { name: K, node: Nid, cap: bool }
-/// Para el texto de un `eval`: las variables que ve, los nombres que declara para fuera (`all`: todos) y el ámbito de lo demás.
-#[derive(Default)] pub struct Eye { pub env: Vec<(K, Vk)>, pub outs: Vec<K>, pub all: bool, pub strict: bool, pub sc: u32 }
+/// Para el texto de un `eval`: las variables que ve, lo que se sabe del sitio donde está y el ámbito de lo que declara para él solo.
+#[derive(Default, Clone)] pub struct Eye { pub env: Vec<(K, Vk)>, pub s: Sight, pub strict: bool, pub sc: u32 }
 /// Una función ya leída, lista para compilar.
-pub struct FnAst { pub params: L, pub body: L, pub sc: u32, pub len: u16, pub simple: bool }
+pub struct FnAst { pub params: L, pub body: L, pub sc: u32, pub len: u16, pub simple: bool, /** ámbito del cuerpo, si los parámetros llevan expresiones */ pub inner: u32, /** parámetro y variable del cuerpo que empieza valiendo lo mismo, por parejas */ pub copy: L, /** la variable oculta de los `eval` */ pub bag: u32 }
 
 pub struct Parser<'a> {
     pub h: &'a mut Heap, pub s: &'a Script, src: &'a [u8], pos: usize, tok: Tok, pe: u32, lim: usize,
     pub n: Vec<Node>, pub ls: Vec<Nid>, tmp: Vec<Nid>, pub vars: Vec<Var>, pub scs: Vec<(L, L)>, scopes: Vec<Scope>, ns: usize, refs: Vec<Ref>,
     pub fl: u16, no_in: bool, cover: u32, again: bool, pub free: Vec<K>, /** objetos de los `with` abiertos */ pub withs: Vec<K>, pub m: Mod, pub eye: Option<Eye>,
-    /** lo que vale en este sitio, que las flechas heredan: ver `C_…` */ ctx: u16, /** se están leyendo parámetros */ inpar: bool, /** hay un parámetro repetido */ dup: bool, /** se está convirtiendo una expresión en parámetros */ strictly: bool, /** etiquetas abiertas; las de un bucle admiten `continue` */ labels: Vec<(K, bool)>, /** bucles abiertos, y bucles o `switch` */ loops: u32, breaks: u32, /** el `(` de la última función */ lp: u32, /** el último texto tenía escapes octales */ oct: bool, /** se declara una función que no es corriente */ odd: bool, /** lo que se lee es un `get`, no un `set` */ getter: bool, /** el último cuerpo leído empieza por 'use strict' */ own_strict: bool, /** dónde empiezan las listas con una coma después de `...x` */ trail: Vec<u32>, /** `f() = 1` se lee, y falla al ejecutarse */ calls: bool, /** se lee la cabecera de un `for` */ for_head: bool,
+    /** lo que vale en este sitio, que las flechas heredan: ver `C_…` */ ctx: u16, /** se están leyendo parámetros */ inpar: bool, /** hay un parámetro repetido */ dup: bool, /** se está convirtiendo una expresión en parámetros */ strictly: bool, /** etiquetas abiertas; las de un bucle admiten `continue` */ labels: Vec<(K, bool)>, /** bucles abiertos, y bucles o `switch` */ loops: u32, breaks: u32, /** el `(` de la última función */ lp: u32, /** el último texto tenía escapes octales */ oct: bool, /** se declara una función que no es corriente */ odd: bool, /** lo que se lee es un `get`, no un `set` */ getter: bool, /** el último cuerpo leído empieza por 'use strict' */ own_strict: bool, /** dónde empiezan las listas con una coma después de `...x` */ trail: Vec<u32>, /** `f() = 1` se lee, y falla al ejecutarse */ calls: bool, /** se lee la cabecera de un `for` */ for_head: bool, /** el último `await` usado como nombre */ awp: u32, /** la función que se lee, y su número si es la segunda vez */ key: u32, cur: u32, /** los `eval` de dentro */ pub looks: Vec<Look>, /** la variable oculta de la función que se acaba de cerrar */ bag: Option<K>,
 }
 /// Dónde valen `new.target`, `super.x` y `super()`, y dónde no valen `arguments` ni `await`.
 const C_NT: u16 = 1; const C_SP: u16 = 2; const C_SC: u16 = 4; const C_NOARGS: u16 = 8; const C_NOAWAIT: u16 = 16;
 /// Cuánta pila queda, mirando dónde está una variable local.
 #[inline(never)] pub fn here() -> usize { let x = 0u8; std::hint::black_box(&x) as *const u8 as usize }
 fn id_start(c: u8) -> bool { c.is_ascii_alphabetic() || c == b'_' || c == b'$' || c >= 0x80 || c == b'\\' }
+/// ¿Puede ir esta letra en un nombre, o empezarlo?
+fn idc(ch: char, start: bool) -> bool { if ch.is_ascii() { return id_start(ch as u8) && ch != '\\' || !start && ch.is_ascii_digit(); } if matches!(ch, '\u{2E2F}' | '\u{180E}' | '\u{FEFF}' | '\u{3000}' | '\u{FFFD}') { return false; } ch.is_alphabetic() || ch as u32 > 0x2E7F || matches!(ch, '\u{2118}' | '\u{212E}' | '\u{309B}' | '\u{309C}' | '\u{1885}' | '\u{1886}') || !start && (ch.is_alphanumeric() || super::regexp::mark(ch) || matches!(ch, '\u{200C}' | '\u{200D}' | '\u{B7}' | '\u{387}' | '\u{19DA}' | '\u{30FB}' | '\u{FF65}') || ('\u{1369}'..='\u{1371}').contains(&ch)) }
 fn id_part(c: u8) -> bool { c.is_ascii_alphanumeric() || c == b'_' || c == b'$' }
 fn prec(p: u32) -> u8 { match p { p!("??") => 1, p!("||") => 2, p!("&&") => 3, p!("|") => 4, p!("^") => 5, p!("&") => 6, p!("==") | p!("!=") | p!("===") | p!("!==") => 7, p!("<") | p!(">") | p!("<=") | p!(">=") | p!("in") | p!("inst") => 8, p!("<<") | p!(">>") | p!(">>>") => 9, p!("+") | p!("-") => 10, p!("*") | p!("/") | p!("%") => 11, p!("**") => 12, _ => 0 } }
 
 impl<'a> Parser<'a> {
     pub fn new(h: &'a mut Heap, s: &'a Script, lim: usize) -> Parser<'a> {
         let t = Tok { t: T::Eof, v: 0, raw: 0, n: 0., s: 0, e: 0, nl: true, esc: false }; let again = !s.by.borrow().is_empty();
-        Parser { h, s, src: &s.src, pos: 0, tok: t, pe: 0, lim, n: vec![], ls: vec![], tmp: vec![], vars: vec![], scs: vec![], scopes: vec![], ns: 0, refs: vec![], fl: 0, no_in: false, cover: NIL, again, free: vec![], withs: vec![], m: Mod::default(), eye: None, ctx: 0, inpar: false, dup: false, strictly: false, labels: vec![], loops: 0, breaks: 0, lp: 0, oct: false, odd: false, getter: false, own_strict: false, trail: vec![], calls: false, for_head: false }
+        Parser { h, s, src: &s.src, pos: 0, tok: t, pe: 0, lim, n: vec![], ls: vec![], tmp: vec![], vars: vec![], scs: vec![], scopes: vec![], ns: 0, refs: vec![], fl: 0, no_in: false, cover: NIL, again, free: vec![], withs: vec![], m: Mod::default(), eye: None, ctx: 0, inpar: false, dup: false, strictly: false, labels: vec![], loops: 0, breaks: 0, lp: 0, oct: false, odd: false, getter: false, own_strict: false, trail: vec![], calls: false, for_head: false, awp: 0, key: 0, cur: NIL, looks: vec![], bag: None }
     }
     fn err<X>(&self, m: &str) -> P<X> { Err((m.into(), self.tok.s)) }
     fn unexp<X>(&self) -> P<X> { let t = &self.src[self.tok.s as usize..(self.tok.e as usize).min(self.tok.s as usize + 30)]; Err((if self.tok.t == T::Eof { "Unexpected end of input".into() } else { format!("Unexpected token '{}'", String::from_utf8_lossy(t)) }, self.tok.s)) }
@@ -139,8 +147,8 @@ impl<'a> Parser<'a> {
         let mut o = String::from_utf8_lossy(&self.src[s..self.pos]).into_owned();
         loop {
             let c = self.at(self.pos);
-            if c == b'\\' { if self.at(self.pos + 1) != b'u' { return self.err("Identificador no válido"); } self.pos += 2; t.esc = true; let Some(ch) = self.uni().and_then(char::from_u32) else { return self.err("Identificador no válido") }; o.push(ch); }
-            else if id_part(c) { o.push(c as char); self.pos += 1; } else if c >= 0x80 { let (ch, n) = self.cp(self.pos); if !(ch.is_alphanumeric() || ch as u32 > 0x2E7F && ch != '\u{FEFF}' && ch != '\u{3000}' && ch != '\u{FFFD}' || super::regexp::mark(ch) || matches!(ch, '\u{200C}' | '\u{200D}' | '\u{2118}' | '\u{212E}' | '\u{309B}' | '\u{309C}')) { if self.pos == s { self.tok = *t; self.tok.e += n as u32; return self.unexp(); } break; } o.push(ch); self.pos += n; } else { break; }
+            if c == b'\\' { if self.at(self.pos + 1) != b'u' { return self.err("Identificador no válido"); } self.pos += 2; t.esc = true; let Some(ch) = self.uni().and_then(char::from_u32).filter(|&c| idc(c, o.is_empty())) else { return self.err("Identificador no válido") }; o.push(ch); }
+            else if id_part(c) { o.push(c as char); self.pos += 1; } else if c >= 0x80 { let (ch, n) = self.cp(self.pos); if !idc(ch, o.is_empty()) { if self.pos == s { self.tok = *t; self.tok.e += n as u32; return self.unexp(); } break; } o.push(ch); self.pos += n; } else { break; }
         }
         t.v = self.h.atom(&o).0; Ok(())
     }
@@ -162,7 +170,7 @@ impl<'a> Parser<'a> {
             let w = &self.src[s..self.pos]; if w.contains(&b'_') && (w[0] == b'0' && w.len() > 1 && (w[1].is_ascii_digit() || w[1] == b'_') || w.iter().enumerate().any(|(i, c)| *c == b'_' && !(i > 0 && w[i - 1].is_ascii_digit() && w.get(i + 1).is_some_and(|c| c.is_ascii_digit())))) { return self.err("Numeric separators are not allowed here"); } let d: String = w.iter().filter(|&&c| c != b'_').map(|&c| c as char).collect(); t.n = d.parse().unwrap_or(f64::NAN);
         }
         if self.at(self.pos) == b'n' { let d: Vec<u8> = self.src[s..self.pos].iter().copied().filter(|&c| c != b'_').collect(); if radix == 0 && (d.iter().any(|c| !c.is_ascii_digit()) || (d.len() > 1 && d[0] == b'0')) { return self.err("Invalid BigInt syntax"); } self.pos += 1; t.v = self.h.intern(heap::Sr::L(&d)).0; t.esc = true; }
-        if id_start(self.at(self.pos)) || self.at(self.pos).is_ascii_digit() { return self.err("Número no válido"); } Ok(())
+        let c = self.at(self.pos); if c.is_ascii_digit() || if c < 0x80 { id_start(c) } else { idc(self.cp(self.pos).0, true) } { return self.err("Número no válido"); } Ok(())
     }
     /// Texto entre comillas (o trozo de plantilla) hasta `q`.
     fn quoted(&mut self, q: u8, esc: &mut bool) -> P<K> {
@@ -219,52 +227,73 @@ impl<'a> Parser<'a> {
     fn awaits(&self) -> bool { self.fl & ASYNC != 0 || (self.fl & (TOP | MODULE)) == TOP | MODULE }
 
     // ---------- ámbitos ----------
-    fn open(&mut self, func: bool) { let r0 = self.refs.len(); if self.ns == self.scopes.len() { self.scopes.push(Scope { func, sw: false, r0, names: vec![], map: Map::default(), fns: vec![], catch: false, odd: vec![] }); } else { let s = &mut self.scopes[self.ns]; s.func = func; s.sw = false; s.r0 = r0; s.names.clear(); s.map.clear(); s.fns.clear(); s.catch = false; s.odd.clear(); } self.ns += 1; }
+    fn open(&mut self, func: bool) { let r0 = self.refs.len(); if self.ns == self.scopes.len() { self.scopes.push(Scope { func, sw: false, r0, names: vec![], map: Map::default(), fns: vec![], catch: false, odd: vec![], thru: vec![], s0: self.looks.len() }); } else { let s0 = self.looks.len(); let s = &mut self.scopes[self.ns]; s.func = func; s.sw = false; s.r0 = r0; s.names.clear(); s.map.clear(); s.fns.clear(); s.catch = false; s.odd.clear(); s.thru.clear(); s.s0 = s0; } self.ns += 1; }
     fn look(&self, s: usize, n: K) -> Option<u32> { let s = &self.scopes[s]; if s.map.is_empty() { s.names.iter().find(|x| x.0 == n).map(|x| x.1) } else { s.map.get(&n.0).copied() } }
     fn new_var(&mut self, s: usize, name: K, kind: Vk) -> u32 {
-        let v = self.vars.len() as u32; self.vars.push(Var { name, kind, cap: false, tdz: false, dpos: if kind.lexical() { NIL } else { 0 }, slot: NIL }); let s = &mut self.scopes[s]; s.names.push((name, v)); if !s.map.is_empty() { s.map.insert(name.0, v); } else if s.names.len() > 12 { s.map = s.names.iter().map(|x| (x.0.0, x.1)).collect(); } v
+        let v = self.vars.len() as u32; self.vars.push(Var { name, kind, cap: false, tdz: false, dpos: if kind.lexical() { NIL } else { 0 }, slot: NIL, deep: s as u32 }); let s = &mut self.scopes[s]; s.names.push((name, v)); if !s.map.is_empty() { s.map.insert(name.0, v); } else if s.names.len() > 12 { s.map = s.names.iter().map(|x| (x.0.0, x.1)).collect(); } v
     }
     fn func_scope(&self) -> usize { (0..self.ns).rev().find(|&i| self.scopes[i].func).unwrap_or(0) }
     fn declare(&mut self, n: K, kind: Vk) -> P<u32> {
-        let cur = self.ns - 1; let f = self.func_scope(); let own = cur == f; let f = if self.goes_out(n) { 0 } else { f }; let dup = |p: &Self| Err((format!("Identifier '{}' has already been declared", p.h.ktext(n)), p.tok.s)); let modfn = own && self.s.module && cur == 0;
+        let cur = self.ns - 1; let f = self.func_scope(); let own = cur == f; let f = if self.goes_out(n) { 0 } else { f }; let dup = |p: &Self| Err((format!("Identifier '{}' has already been declared", p.h.ktext(n)), p.tok.s)); if f == 0 && self.clashes(n) && (kind == Vk::Var || kind == Vk::Fn && own) { return dup(self); } let modfn = own && self.s.module && cur == 0;
         if kind == Vk::Var || (kind == Vk::Fn && own) {
-            for i in (f..=cur).rev() { if let Some(v) = self.look(i, n) { let o = self.vars[v as usize].kind; if o.lexical() || (i > f && o == Vk::Fn) || modfn && (kind == Vk::Fn || o == Vk::Fn) { return dup(self); } if i == f { if kind == Vk::Fn { self.vars[v as usize].kind = if o == Vk::Param { o } else { Vk::Fn }; } return Ok(v); } } }
-            return Ok(self.new_var(f, n, kind));
+            for i in (f..=cur).rev() { if let Some(v) = self.look(i, n) { let o = self.vars[v as usize].kind; if o.lexical() || (i > f && o == Vk::Fn) || modfn && (kind == Vk::Fn || o == Vk::Fn) { return dup(self); } if i == f { if kind == Vk::Fn { self.vars[v as usize].kind = if o == Vk::Param { o } else { Vk::Fn }; } for s in &mut self.scopes[f + 1..=cur] { s.thru.push(n); } return Ok(v); } } }
+            for s in &mut self.scopes[f + 1..=cur] { s.thru.push(n); } return Ok(self.new_var(f, n, kind));
         }
         if let Some(v) = self.look(cur, n) { let o = self.vars[v as usize].kind; if kind == Vk::Param { self.dup = true; } if (kind == Vk::Param && self.fl & (STRICT | ARROW) == 0) || (kind == Vk::Fn && o == Vk::Fn && self.fl & STRICT == 0 && !self.odd && !self.scopes[cur].odd.contains(&n)) { return Ok(v); } return dup(self); }
-        // `catch (e) { let e }`: el bloque va en su propio ámbito, pero choca con el del parámetro
-        if kind != Vk::Param && cur > 0 && self.scopes[cur].catch && self.look(cur - 1, n).is_some() { return dup(self); } if kind == Vk::Fn && self.odd { self.scopes[cur].odd.push(n); }
+        // `catch (e) { let e }`: el bloque va en su propio ámbito, pero choca con el del parámetro; y `{ { var x } let x }`, con lo que pasa por él
+        if kind != Vk::Param && self.scopes[cur].thru.contains(&n) { return dup(self); } if kind != Vk::Param && cur > 0 && self.scopes[cur].catch && self.look(cur - 1, n).is_some() { return dup(self); } if kind == Vk::Fn && self.odd { self.scopes[cur].odd.push(n); }
         Ok(self.new_var(cur, n, kind))
     }
-    /// En un `eval`: ¿este `var` es de quien lo llama (o global) y no de aquí?
-    fn goes_out(&self, n: K) -> bool { self.fl & (TOP | STRICT) == TOP && self.eye.as_ref().is_some_and(|e| e.all || e.outs.contains(&n) || e.env.iter().any(|x| x.0 == n)) }
+    /// En un `eval` los `var` son de quien lo llama (o globales), no de aquí.
+    fn goes_out(&self, _n: K) -> bool { self.fl & (TOP | STRICT) == TOP && self.eye.is_some() }
+    /// ¿Ese `var` de un `eval` choca con un `let` de quien lo llama?
+    fn clashes(&self, n: K) -> bool { self.goes_out(n) && self.eye.as_ref().is_some_and(|e| e.s.clash.contains(&n)) }
     /// Las variables a la vista, cogidas por una función que nunca se llama: con ellas compila su texto un `eval(...)`.
-    // límite: las que se declaran más abajo que el `eval` no se ven; haría falta una pasada más
+    /// Aquí solo se apunta lo que no es una variable corriente; las demás se le añaden al cerrarse cada ámbito (ver `looked`).
     fn sight(&mut self, at: u32) -> Nid {
         let id = match self.cached(at * 2) { Some(id) => id, None => {
-            let mut l = vec![k::this, k::arguments]; for s in &self.scopes[usize::from(!self.s.module)..self.ns] { l.extend(s.names.iter().map(|x| x.0)); } if let Some(e) = &self.eye { l.extend(e.env.iter().map(|x| x.0)); } l.sort_unstable_by_key(|k| k.0); l.dedup();
-            let id = self.s.add_fn((at, at, at), NOK, self.fl & STRICT, 0, &l); self.s.by.borrow_mut().insert(at * 2, id); id } };
+            let c = self.ctx; let mut l = vec![k::this]; if c & C_NOARGS == 0 { l.push(k::arguments); } if c & (C_NT | C_SC) != 0 { l.push(k::new_target); } if c & C_SP != 0 { l.push(k::home); } if c & C_SC != 0 { l.push(k::callee_); } if let Some(e) = &self.eye { for x in &e.env { if !l.contains(&x.0) { l.push(x.0); } } }
+            let id = self.s.add_fn((at, at, at), NOK, self.fl & STRICT, 0, &l); self.s.by.borrow_mut().insert(at * 2, id); self.looks.push(Look { ids: vec![id], seen: l.iter().map(|k| (k.0, ())).collect(), par: self.inpar, done: false, s: Sight { ctx: c & (C_NT | C_SP | C_SC | C_NOARGS), ..Default::default() } }); id } };
         self.stub(id, at)
     }
+    /// Se cierra un ámbito con algún `eval` dentro: lo que hay en él también lo ven, y todas las funciones que queden en medio.
+    fn looked(&mut self, si: usize) {
+        let (s0, func) = (self.scopes[si].s0, self.scopes[si].func); let names = self.scopes[si].names.clone(); let args = func && self.fl & (ARROW | TOP) == 0;
+        for x in &mut self.looks[s0..] {
+            let new: Vec<K> = names.iter().map(|n| n.0).filter(|n| x.seen.insert(n.0, ()).is_none()).collect(); for &id in &x.ids { self.s.add_free(id, &new); } if x.done { continue; }
+            for &(n, v) in &names { let kind = self.vars[v as usize].kind; if matches!(kind, Vk::Catch | Vk::This | Vk::NewTarget | Vk::Home | Vk::Callee) || self.h.ktext(n).starts_with(['%', '#']) { continue; } if x.par || kind.lexical() || !func && kind == Vk::Fn { x.s.clash.push(n); } else if func { x.s.own.push(n); } }
+            if args { if x.par { x.s.clash.push(k::arguments); } else { x.s.own.push(k::arguments); } }
+        }
+    }
+    /// Se cierra una función: los `eval` que eran suyos ya saben dónde van sus `var`. Devuelve la variable oculta que hace falta.
+    fn settle(&mut self, si: usize) -> Option<K> {
+        let s0 = self.scopes[si].s0; if self.looks[s0..].iter().all(|x| x.done) { return None; } let top = self.fl & TOP != 0; let bag = if top { self.eye.as_ref().and_then(|e| e.s.bag) } else if self.fl & STRICT != 0 { None } else { Some(self.hidden('v', self.key)) };
+        let e = if top { self.eye.as_ref().map(|e| e.s.clone()) } else { None }; for x in self.looks[s0..].iter_mut().filter(|x| !x.done) { x.done = true; x.s.bag = bag; if let Some(e) = &e { x.s.own.extend(&e.own); x.s.clash.extend(&e.clash); } self.s.sights.borrow_mut().insert(x.ids[0], x.s.clone()); } if top { None } else { bag }
+    }
+    /// Nombre de una variable que no se puede escribir. Ordenados por letras van del de fuera al de dentro.
+    fn hidden(&mut self, c: char, at: u32) -> K { let n = format!("%{c}{:08x}{at:08x}", self.s.uid); self.h.atom(&n) }
+    /// Los objetos de los `with` y de los `eval` que hay entre estos nombres, del de fuera al de dentro.
+    pub fn bags(h: &Heap, l: impl Iterator<Item = K>) -> Vec<K> { let mut l: Vec<(String, K)> = l.map(|k| (h.ktext(k), k)).filter(|x| x.0.starts_with("%w") || x.0.starts_with("%v")).collect(); l.sort_by(|a, b| a.0[2..].cmp(&b.0[2..])); l.into_iter().map(|x| x.1).collect() }
     /// Un nombre usado. Dentro de un `with` se apuntan también sus objetos, para que las funciones de dentro los alcancen.
-    fn refer(&mut self, name: K, p: u32) -> Nid { for i in 0..self.withs.len() { let name = self.withs[i]; let node = self.add(N::Id(name, NIL), p); self.refs.push(Ref { name, node, cap: false }); } let node = self.add(N::Id(name, NIL), p); self.refs.push(Ref { name, node, cap: false }); node }
+    fn refer(&mut self, name: K, p: u32) -> Nid { if name == k::await_ { self.awp = p + 1; } for i in 0..self.withs.len() { let name = self.withs[i]; let node = self.add(N::Id(name, NIL), p); self.refs.push(Ref { name, node, cap: false }); } let node = self.add(N::Id(name, NIL), p); self.refs.push(Ref { name, node, cap: false }); node }
     fn bind(&mut self, r: Ref, v: u32, sw: bool) { let p = self.n[r.node as usize].p; self.n[r.node as usize].k = N::Id(r.name, v); let x = &mut self.vars[v as usize]; if r.cap { x.cap = true; } else if p < x.dpos || (sw && x.kind.lexical()) { x.tdz = true; } }
     /// Cierra un ámbito: une cada uso con su variable; lo que no es de aquí pasa al de fuera.
     fn close(&mut self) -> u32 {
         let si = self.ns - 1; let (r0, sw) = (self.scopes[si].r0, self.scopes[si].sw);
         if !self.scopes[si].names.is_empty() { let mut w = r0; for i in r0..self.refs.len() { let r = self.refs[i]; match self.look(si, r.name) { Some(v) => self.bind(r, v, sw), None => { self.refs[w] = r; w += 1; } } } self.refs.truncate(w); }
-        self.ns -= 1; let s = &self.scopes[si]; if s.names.is_empty() && s.fns.is_empty() { return NIL; }
+        if self.looks.len() > self.scopes[si].s0 { self.looked(si); } self.ns -= 1; let s = &self.scopes[si]; if s.names.is_empty() && s.fns.is_empty() { return NIL; }
         let a = self.ls.len() as u32; self.ls.extend(s.names.iter().map(|x| x.1)); let b = self.ls.len() as u32; self.ls.extend_from_slice(&s.fns); self.scs.push((L { s: a, n: b - a }, L { s: b, n: self.ls.len() as u32 - b })); self.scs.len() as u32 - 1
     }
     fn close_fn(&mut self, name: K) -> u32 {
         let si = self.ns - 1; let r0 = self.scopes[si].r0;
         if self.fl & TOP != 0 {   // las variables de arriba son globales (o del módulo): se buscan por nombre
-            if self.fl & MODULE != 0 { self.m.env = self.scopes[si].names.iter().map(|x| (x.0, self.vars[x.1 as usize].kind)).collect(); for i in 0..self.m.env.len() { let name = self.m.env[i].0; self.refer(name, 0); } }
+            if self.looks.len() > self.scopes[si].s0 { if self.fl & MODULE != 0 { self.looked(si); } self.settle(si); } if self.fl & MODULE != 0 { self.m.env = self.scopes[si].names.iter().map(|x| (x.0, self.vars[x.1 as usize].kind)).collect(); for i in 0..self.m.env.len() { let name = self.m.env[i].0; self.refer(name, 0); } }
         } else if self.fl & ARROW == 0 {
+            if let Some(v) = self.look(si, k::arguments) && self.vars[v as usize].kind == Vk::Var { self.vars[v as usize].kind = Vk::Args; }   // `var arguments` no quita el de verdad
             for (n, kind) in [(k::this, Vk::This), (k::arguments, Vk::Args), (k::new_target, Vk::NewTarget), (k::home, Vk::Home), (k::callee_, Vk::Callee)] { if self.look(si, n).is_none() && self.refs[r0..].iter().any(|r| r.name == n) { let v = self.new_var(si, n, kind); if kind == Vk::This && self.fl & DERIVED != 0 { self.vars[v as usize].tdz = true; } } }
         }
-        if self.fl & NAMED != 0 && self.look(si, name).is_none() && self.refs[r0..].iter().any(|r| r.name == name) { self.new_var(si, name, Vk::Callee); }
-        let sc = if self.fl & TOP == 0 { self.close() } else { self.ns -= 1; let a = self.ls.len() as u32; self.ls.extend(self.scopes[si].names.iter().map(|x| x.1)); let b = self.ls.len() as u32; self.ls.extend_from_slice(&self.scopes[si].fns); self.scs.push((L { s: a, n: b - a }, L { s: b, n: self.ls.len() as u32 - b })); self.scs.len() as u32 - 1 };
+        if self.fl & NAMED != 0 && self.look(si, name).is_none() && (self.looks.len() > self.scopes[si].s0 || self.refs[r0..].iter().any(|r| r.name == name)) { self.new_var(si, name, Vk::Callee); }
+        let sc = if self.fl & TOP == 0 { let sc = self.close(); self.bag = self.settle(si); sc } else { self.ns -= 1; let a = self.ls.len() as u32; self.ls.extend(self.scopes[si].names.iter().map(|x| x.1)); let b = self.ls.len() as u32; self.ls.extend_from_slice(&self.scopes[si].fns); self.scs.push((L { s: a, n: b - a }, L { s: b, n: self.ls.len() as u32 - b })); self.scs.len() as u32 - 1 };
         self.free.clear(); let mut seen: Map<u32, ()> = Map::default(); let big = self.refs.len() - r0 > 16;
         for i in r0..self.refs.len() { let n = self.refs[i].name; if big { if seen.insert(n.0, ()).is_none() { self.free.push(n); } } else if !self.free.contains(&n) { self.free.push(n); } } self.refs.truncate(r0); sc
     }
@@ -277,32 +306,44 @@ impl<'a> Parser<'a> {
     /// Se salta una función que ya se leyó en la primera pasada.
     fn skip(&mut self, id: u32, p: u32) -> P<Nid> { let e = self.s.fns.borrow()[id as usize].end; self.pos = e as usize; self.tok.e = e; self.tok.t = T::Eof; self.next()?; Ok(self.stub(id, p)) }
     /// Lee una función. `ps` es donde empiezan los parámetros; con `cover` ya se leyeron como si fueran una expresión.
-    fn func(&mut self, start: u32, key: u32, fl: u16, name: K, cover: Option<(L, usize, [usize; 4])>) -> P<Nid> {
+    fn func(&mut self, start: u32, key: u32, fl: u16, name: K, cover: Option<(L, usize, [usize; 6])>) -> P<Nid> {
         if cover.is_none() { if let Some(id) = self.cached(key) { return self.skip(id, start); } } self.guard()?;
-        let ps = if cover.is_some() { start } else { self.tok.s }; let marks = cover.map_or([self.n.len(), self.ls.len(), self.vars.len(), self.scs.len()], |c| c.2); let (sf, si, sc) = (self.fl, self.no_in, if cover.is_some() && self.cover >= start { NIL } else { self.cover }); self.cover = NIL; self.fl = fl | sf & STRICT; self.no_in = false;
+        let ps = if cover.is_some() { start } else { self.tok.s }; let marks = cover.map_or(self.marks(), |c| c.2); let sk = std::mem::replace(&mut self.key, key); let (sf, si, sc) = (self.fl, self.no_in, if cover.is_some() && self.cover >= start { NIL } else { self.cover }); self.cover = NIL; self.fl = fl | sf & STRICT; self.no_in = false;
         let held = (self.ctx, self.inpar, self.dup, std::mem::take(&mut self.labels), self.loops, self.breaks); self.loops = 0; self.breaks = 0; self.dup = false; self.inpar = false; self.lp = self.tok.s;
         self.ctx = if fl & ARROW != 0 { held.0 } else { C_NT | if fl & METHOD != 0 { C_SP } else { 0 } | if fl & (CTOR | DERIVED) == CTOR | DERIVED { C_SC } else { 0 } | if fl & (FIELD | SBLOCK) != 0 { C_NOARGS } else { 0 } | if fl & SBLOCK != 0 { C_NOAWAIT } else { 0 } };
-        let ast = self.fn_rest(cover.map(|c| (c.0, c.1)), name)?; let fl = self.fl; (self.ctx, self.inpar, self.dup, self.labels, self.loops, self.breaks) = held; self.fl = sf; self.no_in = si; self.cover = sc;
+        let ast = self.fn_rest(cover.map(|c| (c.0, c.1, c.2[4])), name)?; let fl = self.fl; self.key = sk; (self.ctx, self.inpar, self.dup, self.labels, self.loops, self.breaks) = held; self.fl = sf; self.no_in = si; self.cover = sc;
         let ps = if cover.is_some() && fl & ASYNC != 0 { ps + 5 } else { ps };
         self.n.truncate(marks[0]); self.ls.truncate(marks[1]); self.vars.truncate(marks[2]); self.scs.truncate(marks[3]);
-        let id = self.s.add_fn((start, ps, self.pe), name, fl, ast.len, &self.free); self.s.by.borrow_mut().insert(key, id); Ok(self.stub(id, start))
+        let id = self.s.add_fn((start, ps, self.pe), name, fl, ast.len, &self.free); self.s.by.borrow_mut().insert(key, id);
+        if self.looks.len() > marks[4] { if let Some(w) = self.bag.take() { self.s.bags.borrow_mut().insert(id, w); for i in marks[5] as u32..id { self.s.add_free(i, &[w]); } } for x in &mut self.looks[marks[4]..] { x.ids.push(id); } } Ok(self.stub(id, start))
     }
     /// Parámetros y cuerpo. `self.fl` ya son las marcas de esta función.
-    fn fn_rest(&mut self, cover: Option<(L, usize)>, name: K) -> P<FnAst> {
-        self.open(true); if let Some((_, r0)) = cover { let i = self.ns - 1; self.scopes[i].r0 = r0; } let mut a = FnAst { params: L::default(), body: L::default(), sc: NIL, len: 0, simple: true }; let t = self.tmp.len(); let mut open = true;
-        if let Some((l, _)) = cover { self.strictly = true; for i in self.l(l) { let p = self.ls[i]; let p = self.to_pat(p)?; self.param(p, &mut a, &mut open)?; } self.strictly = false; }
+    fn fn_rest(&mut self, cover: Option<(L, usize, usize)>, name: K) -> P<FnAst> {
+        self.open(true); let pi = self.ns - 1; if let Some((_, r0, s0)) = cover { self.scopes[pi].r0 = r0; self.scopes[pi].s0 = s0; for x in &mut self.looks[s0..] { x.par = true; } } let bag = self.s.bags.borrow().get(&self.cur).copied(); let mut a = FnAst { params: L::default(), body: L::default(), sc: NIL, len: 0, simple: true, inner: NIL, copy: L::default(), bag: NIL }; let t = self.tmp.len(); let mut open = true; if let Some(w) = bag { a.bag = self.new_var(pi, w, Vk::Let); self.vars[a.bag as usize].dpos = 0; self.withs.push(w); }
+        if let Some((l, ..)) = cover { self.strictly = true; for i in self.l(l) { let p = self.ls[i]; let p = self.to_pat(p)?; self.param(p, &mut a, &mut open)?; } self.strictly = false; }
         else if self.fl & (FIELD | SBLOCK) != 0 {}
         else if self.fl & ARROW != 0 && self.tok.t == T::Id { let p = self.binding(Vk::Param)?; self.tmp.push(p); a.len = 1; }
         else { self.need(p!("("))?; self.inpar = true; while !self.tok.p(p!(")")) { let p = if self.eat(p!("..."))? { let s = self.tok.s; let b = self.binding(Vk::Param)?; self.add(N::Rest(b), s) } else { self.bind_def(Vk::Param)? }; self.count(p, &mut a, &mut open); self.tmp.push(p); if matches!(self.n[p as usize].k, N::Rest(_)) || !self.eat(p!(","))? { break; } } self.inpar = false; self.need(p!(")"))?; }
         if self.fl & ACCESSOR != 0 && !(match a.len as usize { _ if self.getter => self.tmp.len() == t, _ => self.tmp.len() == t + 1 && !matches!(self.n[self.tmp[t] as usize].k, N::Rest(_)) }) { return self.err(if self.getter { "Getter must not have any formal parameters." } else { "Setter must have exactly one formal parameter." }); }
-        a.params = self.list(t); if self.fl & ARROW != 0 { self.need(p!("=>"))?; }
-        if self.dup && (!a.simple || self.fl & (STRICT | ARROW | METHOD) != 0) { return self.err("Duplicate parameter name not allowed in this context"); } if self.fl & FIELD != 0 || (self.fl & ARROW != 0 && !self.tok.p(p!("{"))) { self.fl |= EXPR; let e = self.assign()?; self.no_cover()?; if self.fl & FIELD != 0 { self.name_it(e, name); } self.tmp.push(e); a.body = self.list(t); }
+        a.params = self.list(t); let split = !a.simple && self.l(a.params).any(|i| self.exprs(self.ls[i]));
+        // los parámetros con expresiones no se pueden mirar unos a otros antes de tiempo, y el cuerpo lleva sus propias variables
+        if split { for i in self.l(a.params) { let e = if i + 1 < self.l(a.params).end { self.n[self.ls[i + 1] as usize].p } else { self.tok.s }; self.ready(self.ls[i], e); } } if self.fl & ARROW != 0 { self.need(p!("=>"))?; }
+        if self.dup && (!a.simple || self.fl & (STRICT | ARROW | METHOD) != 0) { return self.err("Duplicate parameter name not allowed in this context"); } if self.fl & FIELD != 0 || (self.fl & ARROW != 0 && !self.tok.p(p!("{"))) { self.fl |= EXPR; if split { self.open(true); } let e = self.assign()?; self.no_cover()?; if self.fl & FIELD != 0 { self.name_it(e, name); } self.tmp.push(e); a.body = self.list(t); }
         else {
-            if !self.tok.p(p!("{")) { return self.unexp(); } self.next()?; let was = self.fl; self.directives()?; if (self.fl ^ was) & STRICT != 0 { if self.dup { return self.err("Duplicate parameter name not allowed in this context"); } self.strict_names(name)?; } if self.fl & STRICT != 0 && !a.simple && self.own_strict { return self.err("Illegal 'use strict' directive in function with non-simple parameter list"); } while !self.tok.p(p!("}")) { let s = self.stmt()?; self.tmp.push(s); } a.body = self.list(t);
+            if !self.tok.p(p!("{")) { return self.unexp(); } self.next()?; let was = self.fl; self.directives()?; if (self.fl ^ was) & STRICT != 0 { if self.dup { return self.err("Duplicate parameter name not allowed in this context"); } self.strict_names(name)?; } if self.fl & STRICT != 0 && !a.simple && self.own_strict { return self.err("Illegal 'use strict' directive in function with non-simple parameter list"); } if split { self.open(true); self.scopes[pi + 1].catch = true; } while !self.tok.p(p!("}")) { let s = self.stmt()?; self.tmp.push(s); } a.body = self.list(t); if split { self.split(&mut a, pi); }
             // El `}` de una función no se lee con las reglas de fuera hasta haber cerrado su ámbito
             self.pe = self.tok.e; let e = self.tok.e; a.sc = self.close_fn(name); self.next()?; self.pe = e; return Ok(a);
         }
-        let e = self.pe; a.sc = self.close_fn(name); self.pe = e; Ok(a)
+        let e = self.pe; if split { self.split(&mut a, pi); } a.sc = self.close_fn(name); self.pe = e; Ok(a)
+    }
+    /// ¿Lleva este parámetro alguna expresión (un valor de repuesto o una clave calculada)?
+    fn exprs(&self, p: Nid) -> bool { match self.n[p as usize].k { N::PDef(..) => true, N::Rest(t) => self.exprs(t), N::PArr(l) => self.l(l).any(|i| self.exprs(self.ls[i])), N::PObj(l) => self.l(l).any(|i| match self.n[self.ls[i] as usize].k { N::Prop { val, comp, .. } => comp || self.exprs(val), _ => self.exprs(self.ls[i]) }), _ => false } }
+    /// Las variables de un parámetro tienen valor a partir de `e`.
+    fn ready(&mut self, p: Nid, e: u32) { match self.n[p as usize].k { N::Id(_, v) => if let Some(x) = self.vars.get_mut(v as usize) { x.dpos = e; }, N::PDef(t, _) | N::Rest(t) => self.ready(t, e), N::PArr(l) => for i in self.l(l) { self.ready(self.ls[i], e); }, N::PObj(l) => for i in self.l(l) { match self.n[self.ls[i] as usize].k { N::Prop { val, .. } => self.ready(val, e), _ => self.ready(self.ls[i], e) } }, _ => {} } }
+    /// Cierra el ámbito del cuerpo, que va aparte del de los parámetros: un `var` con el nombre de uno empieza valiendo lo que él.
+    fn split(&mut self, a: &mut FnAst, pi: usize) {
+        let l: Vec<(K, u32)> = self.scopes[pi + 1].names.iter().copied().filter(|&(n, v)| self.vars[v as usize].kind == Vk::Var && (self.look(pi, n).is_some() || n == k::arguments && self.fl & ARROW == 0)).collect(); a.inner = self.close();
+        let t = self.tmp.len(); let p = self.tok.s; for (n, v) in l { let x = self.refer(n, p); let y = self.add(N::Id(n, v), p); self.tmp.push(x); self.tmp.push(y); } a.copy = self.list(t);
     }
     fn count(&mut self, p: Nid, a: &mut FnAst, open: &mut bool) { match self.n[p as usize].k { N::Id(..) => if *open { a.len += 1; }, N::PDef(..) | N::Rest(_) => { *open = false; a.simple = false; } _ => { a.simple = false; if *open { a.len += 1; } } } }
     fn param(&mut self, p: Nid, a: &mut FnAst, open: &mut bool) -> P<()> { self.count(p, a, open); self.declare_pat(p, Vk::Param)?; self.tmp.push(p); Ok(()) }
@@ -313,15 +354,15 @@ impl<'a> Parser<'a> {
     }
     /// Programa entero (primera pasada).
     pub fn program(&mut self) -> P<FnAst> {
-        self.fl = TOP | if self.s.module { MODULE | STRICT | ASYNC } else { 0 }; self.open(true); if self.eye.as_ref().is_some_and(|e| e.strict) { self.fl |= STRICT; } if self.eye.as_ref().is_some_and(|e| !e.all) { self.ctx = C_NT | C_SP | C_SC; } self.next()?; self.directives()?; if self.eye.is_some() { self.open(true); } let t = self.tmp.len(); while self.tok.t != T::Eof { let s = self.stmt()?; self.tmp.push(s); } let body = self.list(t); if self.eye.is_some() { let sc = self.close(); self.eye.as_mut().unwrap().sc = sc; }
-        if self.s.module && !self.m.tla { self.fl &= !ASYNC; } let sc = self.close_fn(NOK); Ok(FnAst { params: L::default(), body, sc, len: 0, simple: true })
+        self.fl = TOP | if self.s.module { MODULE | STRICT | ASYNC } else { 0 }; self.open(true); if self.eye.as_ref().is_some_and(|e| e.strict) { self.fl |= STRICT; } if let Some(e) = &self.eye { self.ctx = e.s.ctx; self.withs = Self::bags(self.h, e.env.iter().map(|x| x.0)); if let Some(w) = e.s.bag { self.refer(w, 0); } } self.next()?; self.directives()?; if self.eye.is_some() { self.open(true); } let t = self.tmp.len(); while self.tok.t != T::Eof { let s = self.stmt()?; self.tmp.push(s); } let body = self.list(t); if self.eye.is_some() { let sc = self.close(); self.eye.as_mut().unwrap().sc = sc; }
+        if self.s.module && !self.m.tla { self.fl &= !ASYNC; } let sc = self.close_fn(NOK); Ok(FnAst { params: L::default(), body, sc, len: 0, simple: true, inner: NIL, copy: L::default(), bag: NIL })
     }
     /// Segunda lectura de una función concreta.
     pub fn one(&mut self, id: u32) -> P<FnAst> {
-        let (ps, fl, name) = { let f = &self.s.fns.borrow()[id as usize]; (f.ps, f.fl, f.name) }; self.pos = ps as usize; self.tok.nl = true; self.tok.e = 1; self.fl = fl & !EXPR; self.ctx = C_NT | C_SP | C_SC; self.getter = self.src[self.s.fns.borrow()[id as usize].start as usize..].starts_with(b"get") || self.src[self.s.fns.borrow()[id as usize].start as usize..ps as usize].windows(3).any(|w| w == b"get") && fl & ACCESSOR != 0 && self.src[ps as usize + 1..].iter().find(|c| !c.is_ascii_whitespace()) == Some(&b')'); self.next()?; self.fn_rest(None, name)
+        self.cur = id;         let (ps, fl, name) = { let f = &self.s.fns.borrow()[id as usize]; (f.ps, f.fl, f.name) }; self.pos = ps as usize; self.tok.nl = true; self.tok.e = 1; self.fl = fl & !EXPR; self.ctx = C_NT | C_SP | C_SC; self.getter = self.src[self.s.fns.borrow()[id as usize].start as usize..].starts_with(b"get") || self.src[self.s.fns.borrow()[id as usize].start as usize..ps as usize].windows(3).any(|w| w == b"get") && fl & ACCESSOR != 0 && self.src[ps as usize + 1..].iter().find(|c| !c.is_ascii_whitespace()) == Some(&b')'); self.next()?; self.fn_rest(None, name)
     }
     /// Nombre de una función o clase anónima: el de la variable o propiedad donde se guarda.
-    fn name_it(&mut self, v: Nid, name: K) { if v == NIL { return; } match self.n[v as usize].k { N::Fn(id, _) => { let f = &mut self.s.fns.borrow_mut()[id as usize]; if f.name == NOK { f.name = name; } } N::Class { sc, name: NOK, sup, ctor, mem } => { self.n[v as usize].k = N::Class { sc, name, sup, ctor, mem }; self.name_it(ctor, name); } _ => {} } }
+    fn name_it(&mut self, v: Nid, name: K) { if v == NIL { return; } match self.n[v as usize].k { N::Fn(id, _) => { let f = &mut self.s.fns.borrow_mut()[id as usize]; if f.name == NOK { f.name = name; } } N::Class { sc, name: NOK, sup, ctor, mem } => { self.n[v as usize].k = N::Class { sc, name, sup, ctor, mem }; self.name_it(ctor, name); } N::Paren(x) if !matches!(self.n[x as usize].k, N::Seq(_)) => self.name_it(x, name), _ => {} } }
 
     // ---------- patrones ----------
     fn binding(&mut self, kind: Vk) -> P<Nid> {
@@ -331,7 +372,7 @@ impl<'a> Parser<'a> {
             let t = self.tmp.len();
             while !self.tok.p(p!("}")) {
                 let s = self.tok.s; if self.eat(p!("..."))? { if !self.bindable() { return self.unexp(); } let b = self.binding(kind)?; let r = self.add(N::Rest(b), s); self.tmp.push(r); if !self.tok.p(p!("}")) { return self.err("Rest element must be last element"); } } else {
-                    let short = self.bindable(); let nm = self.tok.v; let (key, comp) = self.prop_key()?;
+                    if self.tok.t == T::Priv { return self.unexp(); } let short = self.bindable(); let nm = self.tok.v; let (key, comp) = self.prop_key()?;
                     let val = if self.eat(p!(":"))? { self.bind_def(kind)? } else if short { let v = self.bound(K(nm), kind, s)?; if self.eat(p!("="))? { let d = self.assign_in()?; self.name_it(d, K(nm)); self.add(N::PDef(v, d), s) } else { v } } else { return self.unexp() }; let p = self.add(N::Prop { key, val, kind: 0, comp }, s); self.tmp.push(p);
                 }
                 if !self.tok.p(p!("}")) { self.need(p!(","))?; }
@@ -342,7 +383,7 @@ impl<'a> Parser<'a> {
     }
     fn assign_in(&mut self) -> P<Nid> { let i = std::mem::replace(&mut self.no_in, false); let r = self.assign(); self.no_in = i; r }
     fn bind_def(&mut self, kind: Vk) -> P<Nid> { let s = self.tok.s; let b = self.binding(kind)?; if self.eat(p!("="))? { let d = self.assign_in()?; if let N::Id(n, _) = self.n[b as usize].k { self.name_it(d, n); } return Ok(self.add(N::PDef(b, d), s)); } Ok(b) }
-    fn bound(&mut self, n: K, kind: Vk, s: u32) -> P<Nid> { if self.fl & STRICT != 0 && (n == k::eval || n == k::arguments) { return self.err("Unexpected eval or arguments in strict mode"); } if n == k::let_ && kind.lexical() { return self.err("let is disallowed as a lexically bound name"); } let v = self.declare(n, kind)?; let top = self.fl & TOP != 0 && self.look(0, n) == Some(v); Ok(self.add(N::Id(n, if top { NIL } else { v }), s)) }
+    fn bound(&mut self, n: K, kind: Vk, s: u32) -> P<Nid> { if n == k::await_ { self.awp = s + 1; } if self.fl & STRICT != 0 && (n == k::eval || n == k::arguments) { return self.err("Unexpected eval or arguments in strict mode"); } if n == k::let_ && kind.lexical() { return self.err("let is disallowed as a lexically bound name"); } let v = self.declare(n, kind)?; let top = self.fl & TOP != 0 && self.look(0, n) == Some(v); if kind == Vk::Var { if let Some(c) = (self.func_scope()..self.ns).rev().find_map(|i| self.look(i, n).filter(|&c| self.vars[c as usize].kind == Vk::Catch)) { return Ok(self.add(N::Id(n, c), s)); } } if top && self.eye.is_some() { return Ok(self.refer(n, s)); } Ok(self.add(N::Id(n, if top { NIL } else { v }), s)) }
     fn declare_pat(&mut self, p: Nid, kind: Vk) -> P<()> {
         match self.n[p as usize].k {
             N::Id(n, _) => { let v = self.declare(n, kind)?; self.n[p as usize].k = N::Id(n, v); }
@@ -354,7 +395,7 @@ impl<'a> Parser<'a> {
         self.guard()?; let Node { k: x, p } = self.n[e as usize]; if self.cover != NIL && self.cover >= p { self.cover = NIL; }
         match x {
             N::Id(n, _) => if self.fl & STRICT != 0 && (n == k::eval || n == k::arguments) || n == k::this || n == k::new_target { return Err(("Invalid assignment target".into(), p)); }, N::Dot(_, _, false) | N::Idx(_, _, false) | N::Priv(_, _, false) | N::SupDot(..) | N::SupIdx(..) | N::Hole | N::PArr(_) | N::PObj(_) | N::PDef(..) | N::Rest(_) => {}
-            N::Paren(i) if !self.strictly && matches!(self.n[i as usize].k, N::Id(..) | N::Dot(..) | N::Idx(..) | N::Priv(..) | N::Paren(_)) => return self.to_pat(i), N::Call(_, _, false) if self.fl & STRICT == 0 && !self.strictly && self.calls => {}
+            N::Paren(i) if !self.strictly && matches!(self.n[i as usize].k, N::Id(..) | N::Dot(..) | N::Idx(..) | N::Priv(..) | N::SupDot(..) | N::SupIdx(..) | N::Paren(_)) => return self.to_pat(i), N::Call(_, _, false) if self.fl & STRICT == 0 && !self.strictly && self.calls => {}
             N::Arr(l) => { let r = self.l(l); for i in r.clone() { let q = self.ls[i]; if matches!(self.n[q as usize].k, N::Spread(x) if i + 1 < r.end || matches!(self.n[x as usize].k, N::Asg(..))) || i + 1 == r.end && matches!(self.n[q as usize].k, N::Spread(_)) && self.trail.contains(&p) { return Err(("Rest element must be last element".into(), p)); } let q = self.to_pat(q)?; self.ls[i] = q; } self.n[e as usize].k = N::PArr(l); }
             N::Obj(l) => { for i in self.l(l) { let q = self.ls[i]; match self.n[q as usize].k { N::Prop { key, val, kind: 0 | 5 | 6, comp } => { let val = self.to_pat(val)?; self.n[q as usize].k = N::Prop { key, val, kind: 0, comp }; } N::Prop { val, kind: 4, .. } => { if i + 1 < self.l(l).end || self.trail.contains(&p) || matches!(self.n[val as usize].k, N::Arr(_) | N::Obj(_) | N::Asg(..)) { return Err(("`...` must be followed by an assignable reference in assignment contexts".into(), p)); } let t = self.to_pat(val)?; self.n[q as usize].k = N::Rest(t); } _ => return Err(("Invalid destructuring assignment target".into(), p)) } } self.n[e as usize].k = N::PObj(l); }
             N::Asg(p!("="), t, v) => { let t = self.to_pat(t)?; self.n[e as usize].k = N::PDef(t, v); } N::Spread(t) => { let t = self.to_pat(t)?; self.n[e as usize].k = N::Rest(t); }
@@ -377,22 +418,22 @@ impl<'a> Parser<'a> {
         if self.tok.p(p!("=>")) && !self.tok.nl {
             let i = self.tmp.len(); let mut fl = ARROW;
             let near = !self.broken(t.s as usize + 5); let l = match self.n[e as usize].k { N::Id(n, _) if n.0 > heap::LAST_KW => { self.tmp.push(e); self.list(i) } N::Params(l) => l, N::Paren(x) => match self.n[x as usize].k { N::Seq(l) => l, _ => { self.tmp.push(x); self.list(i) } }, N::Call(f, l, false) if matches!(self.n[f as usize].k, N::Id(k::async_, _)) && self.src[t.s as usize..].starts_with(b"async") && near => { fl |= ASYNC; l } _ => return self.unexp() };
-            if self.n[m[0]..].iter().any(|n| matches!(n.k, N::Yield(..) | N::Await(_))) || (fl & ASYNC != 0 || self.ctx & C_NOAWAIT != 0) && self.n[m[0]..].iter().any(|n| matches!(n.k, N::Id(k::await_, _))) { return self.err("Yield or await expression not allowed in formal parameter"); }
+            if self.n[m[0]..].iter().any(|n| matches!(n.k, N::Yield(..) | N::Await(_))) || (fl & ASYNC != 0 || self.ctx & C_NOAWAIT != 0) && self.awp > t.s || fl & ASYNC != 0 && self.trail.contains(&(NIL - l.s)) { return self.err("Yield or await expression not allowed in formal parameter"); }
             return self.func(t.s, t.s * 2, fl, NOK, Some((l, r0, m)));
         }
         if matches!(self.n[e as usize].k, N::Params(_)) { return self.unexp(); }
         if self.tok.t == T::P && (self.tok.v == p!("=") || (self.tok.v >> (8 * (self.tok.e - self.tok.s - 1)) == b'=' as u32 && !matches!(self.tok.v, p!("==") | p!("===") | p!("!=") | p!("!==") | p!("<=") | p!(">=")))) {
-            let op = self.tok.v; let target = if op == p!("=") { self.calls = matches!(self.n[e as usize].k, N::Call(..)); let r = self.to_pat(e); self.calls = false; r? } else { match self.n[e as usize].k { N::Arr(_) | N::Obj(_) => return Err(("Invalid left-hand side in assignment".into(), t.s)), _ => { self.calls = !matches!(op, p!("&&=") | p!("||=") | p!("??=")); let r = self.to_pat(e); self.calls = false; r? } } };
-            self.next()?; let cv = std::mem::replace(&mut self.cover, NIL); let v = self.assign()?; self.no_cover()?; self.cover = cv; if let N::Id(n, _) = self.n[target as usize].k { self.name_it(v, n); } return Ok(self.add(N::Asg(op, target, v), t.s));
+            let op = self.tok.v; let bare = matches!(self.n[e as usize].k, N::Id(..)); let target = if op == p!("=") { self.calls = matches!(self.n[e as usize].k, N::Call(..)); let r = self.to_pat(e); self.calls = false; r? } else { match self.n[e as usize].k { N::Arr(_) | N::Obj(_) => return Err(("Invalid left-hand side in assignment".into(), t.s)), _ => { self.calls = !matches!(op, p!("&&=") | p!("||=") | p!("??=")); let r = self.to_pat(e); self.calls = false; r? } } };
+            self.next()?; let cv = std::mem::replace(&mut self.cover, NIL); let v = self.assign()?; self.no_cover()?; self.cover = cv; if let N::Id(n, _) = self.n[target as usize].k && bare { self.name_it(v, n); } return Ok(self.add(N::Asg(op, target, v), t.s));
         }
         Ok(e)
     }
     /// ¿Hay un salto de línea entre `i` y la siguiente pieza?
     fn broken(&mut self, i: usize) -> bool { let p = std::mem::replace(&mut self.pos, i); let r = self.space().unwrap_or(false); self.pos = p; r }
-    fn marks(&self) -> [usize; 4] { [self.n.len(), self.ls.len(), self.vars.len(), self.scs.len()] }
+    fn marks(&self) -> [usize; 6] { [self.n.len(), self.ls.len(), self.vars.len(), self.scs.len(), self.looks.len(), self.s.fns.borrow().len()] }
     fn cond(&mut self) -> P<Nid> { let s = self.tok.s; let c = self.binary(1)?; if !self.eat(p!("?"))? { return Ok(c); } let a = self.assign_in()?; self.need(p!(":"))?; let b = self.assign()?; Ok(self.add(N::Cond(c, a, b), s)) }
     fn binary(&mut self, min: u8) -> P<Nid> {
-        let s = self.tok.s; let un = matches!(self.tok.t, T::P) && matches!(self.tok.v, p!("-") | p!("+") | p!("~") | p!("!")) || self.tok.w(k::typeof_) || self.tok.w(k::void) || self.tok.w(k::delete) || self.tok.w(k::await_) && self.awaits(); let mut first = true; let mut a = if self.tok.t == T::Priv { let n = self.refer(K(self.tok.v), s); self.next()?; if !self.tok.w(k::in_) || self.no_in { return self.unexp(); } self.next()?; let b = self.binary(9)?; self.add(N::PrivIn(n, b), s) } else { self.unary()? };
+        let s = self.tok.s; let un = matches!(self.tok.t, T::P) && matches!(self.tok.v, p!("-") | p!("+") | p!("~") | p!("!")) || self.tok.w(k::typeof_) || self.tok.w(k::void) || self.tok.w(k::delete) || self.tok.w(k::await_) && self.awaits(); let mut first = true; let mut a = if self.tok.t == T::Priv { if min > 8 { return self.unexp(); } let n = self.refer(K(self.tok.v), s); self.next()?; if !self.tok.w(k::in_) || self.no_in { return self.unexp(); } self.next()?; let b = self.binary(9)?; self.add(N::PrivIn(n, b), s) } else { self.unary()? };
         loop {
             let op = if self.tok.t == T::P { self.tok.v } else if self.tok.w(k::in_) && !self.no_in { p!("in") } else if self.tok.w(k::instanceof) { p!("inst") } else { 0 }; let pr = prec(op); if pr == 0 || pr < min { return Ok(a); }
             if pr == 12 && un && first { return self.unexp(); } first = false; let at = self.tok.s; self.next()?; let b = self.binary(if pr == 12 { 12 } else { pr + 1 })?; if pr <= 3 && [a, b].iter().any(|&x| matches!(self.n[x as usize].k, N::Logic(o, ..) if (o == p!("??")) != (op == p!("??")))) { return self.unexp(); } a = self.add(if pr <= 3 { N::Logic(op, a, b) } else { N::Bin(op, a, b) }, if pr <= 3 { s } else { at });
@@ -406,8 +447,10 @@ impl<'a> Parser<'a> {
     }
     /// Sin los paréntesis ni el `?.` que lo envuelven.
     fn bare(&self, mut e: Nid) -> Nid { while let N::Paren(x) | N::Chain(x) = self.n[e as usize].k { e = x; } e }
+    /// El nombre que hay dentro de unos paréntesis; si no es un nombre, lo mismo que llega.
+    pub fn bare_id(&self, e: Nid) -> Nid { let mut x = e; while let N::Paren(y) = self.n[x as usize].k { x = y; } if matches!(self.n[x as usize].k, N::Id(..)) { x } else { e } }
     fn simple(&mut self, e: Nid) -> P<Nid> { if matches!(self.n[e as usize].k, N::Arr(_) | N::Obj(_)) { return self.err("Invalid left-hand side expression"); } self.calls = true; let r = self.to_pat(e); self.calls = false; r }
-    fn args(&mut self) -> P<L> { let i = std::mem::replace(&mut self.no_in, false); self.next()?; let t = self.tmp.len(); while !self.tok.p(p!(")")) { let s = self.tok.s; let e = if self.eat(p!("..."))? { let e = self.assign()?; self.add(N::Spread(e), s) } else { self.assign()? }; self.tmp.push(e); if !self.tok.p(p!(")")) { self.need(p!(","))?; } } self.no_in = i; self.next()?; Ok(self.list(t)) }
+    fn args(&mut self) -> P<L> { let mut more = false; let i = std::mem::replace(&mut self.no_in, false); self.next()?; let t = self.tmp.len(); while !self.tok.p(p!(")")) { let s = self.tok.s; let e = if self.eat(p!("..."))? { let e = self.assign()?; self.add(N::Spread(e), s) } else { self.assign()? }; self.tmp.push(e); if !self.tok.p(p!(")")) { self.need(p!(","))?; } more = matches!(self.n[e as usize].k, N::Spread(_)) && self.src[..self.tok.s as usize].trim_ascii_end().ends_with(b","); } self.no_in = i; self.next()?; let l = self.list(t); if more { self.trail.push(NIL - l.s); } Ok(l) }
     fn prop_name(&mut self) -> P<K> { if self.tok.t != T::Id { return self.unexp(); } let k = K(self.tok.v); self.next()?; Ok(k) }
     fn postfix(&mut self) -> P<Nid> {
         let s = self.tok.s; let mut e = if self.tok.w(k::new) { self.new_expr()? } else { self.primary()? }; let mut chain = false; if matches!(self.n[e as usize].k, N::Params(_)) { return Ok(e); }
@@ -473,7 +516,7 @@ impl<'a> Parser<'a> {
     fn rest_cover(&mut self) -> P<Nid> { let e = if self.tok.p(p!("[")) || self.tok.p(p!("{")) { self.primary()? } else { if !self.bindable() { return self.unexp(); } let e = self.refer(K(self.tok.v), self.tok.s); self.next()?; e }; self.to_pat(e) }
     /// Nombre de propiedad: el nodo y si se calcula. Los números se pasan a texto como manda el lenguaje.
     fn prop_key(&mut self) -> P<(Nid, bool)> {
-        let t = self.tok; match t.t { T::Id | T::Str => { self.next()?; Ok((self.add(N::Str(K(t.v)), t.s), false)) } T::Num => { self.next()?; let s = super::num::to_str(t.n, 10); let a = self.h.atom(&s); Ok((self.add(N::Str(a), t.s), false)) } T::Priv => { self.next()?; Ok((self.refer(K(t.v), t.s), true)) } _ => { self.need(p!("["))?; let e = self.assign_in()?; self.need(p!("]"))?; Ok((e, true)) } }
+        let t = self.tok; match t.t { T::Id | T::Str => { self.next()?; Ok((self.add(N::Str(K(t.v)), t.s), false)) } T::Num => { self.next()?; let s = if t.esc { super::big::B::parse(&self.h.ktext(K(t.v))).map_or(String::new(), |b| b.text(10)) } else { super::num::to_str(t.n, 10) }; let a = self.h.atom(&s); Ok((self.add(N::Str(a), t.s), false)) } T::Priv => { self.next()?; Ok((self.refer(K(t.v), t.s), true)) } _ => { self.need(p!("["))?; let e = self.assign_in()?; self.need(p!("]"))?; Ok((e, true)) } }
     }
     /// ¿Lo que hay tras `get`, `set`, `async` o `static` es un nombre, o esa palabra es el nombre?
     fn is_mod(&mut self) -> P<bool> { let x = self.peek()?; Ok(!(x.t == T::Eof || (x.t == T::P && !matches!(x.v, p!("[") | p!("*") | p!("{"))))) }
@@ -487,7 +530,7 @@ impl<'a> Parser<'a> {
         let s = self.tok.s; let i = std::mem::replace(&mut self.no_in, false); self.next()?; let t = self.tmp.len(); let mut proto = false;
         while !self.tok.p(p!("}")) {
             let q = self.tok.s; if self.eat(p!("..."))? { let e = self.assign()?; let x = self.add(N::Prop { key: NIL, val: e, kind: 4, comp: false }, q); self.tmp.push(x); if !self.tok.p(p!("}")) { self.trail.push(s); self.need(p!(","))?; } continue; }
-            let (fl, mut kind) = self.mods()?; let short = kind == 0 && self.bindable_ref(); let nt = self.tok; let (key, comp) = self.prop_key()?;
+            let (fl, mut kind) = self.mods()?; let short = kind == 0 && self.bindable_ref(); let nt = self.tok; if nt.t == T::Priv { return self.unexp(); } let (key, comp) = self.prop_key()?;
             let val = if kind != 0 || self.tok.p(p!("(")) { if kind == 0 { kind = 1; } self.method(q, key, comp, fl)? }
                 else if self.eat(p!(":"))? { let v = self.assign()?; if let (N::Str(n), false) = (self.n[key as usize].k, comp) { if n == k::proto { kind = 6; if std::mem::replace(&mut proto, true) && self.cover == NIL { self.cover = q; } } else { self.name_it(v, n); } } v }
                 else if short { kind = 5; let r = self.refer(K(nt.v), q); if self.tok.p(p!("=")) { if self.cover == NIL { self.cover = self.tok.s; } let c = self.cover; self.next()?; self.cover = NIL; let d = self.assign()?; self.no_cover()?; self.cover = c; self.name_it(d, K(nt.v)); self.add(N::Asg(p!("="), r, d), q) } else { r } } else { return self.unexp() };
@@ -505,7 +548,7 @@ impl<'a> Parser<'a> {
     fn class(&mut self, decl: bool) -> P<Nid> {
         let s = self.tok.s; self.next()?; let strict = self.fl; self.fl |= STRICT; let mut name = NOK; self.open(false); let mut own = NIL;
         if self.bindable() { name = K(self.tok.v); if matches!(name, k::eval | k::arguments) { return self.unexp(); } self.next()?; own = self.declare(name, Vk::Const)?; } else if decl { return self.unexp(); }
-        let sup = if self.eat_w(k::extends)? { self.postfix()? } else { NIL }; let end_h = self.tok.s; self.need(p!("{"))?; let (mut ctor, t) = (NIL, self.tmp.len()); let mut privs: Vec<(K, u8, bool)> = vec![];
+        let rs = self.refs.len(); let sup = if self.eat_w(k::extends)? { self.postfix()? } else { NIL }; let (held, rest): (Vec<Ref>, Vec<Ref>) = self.refs[rs..].iter().partition(|r| self.h.ktext(r.name).starts_with('#')); if !held.is_empty() { self.refs.truncate(rs); self.refs.extend(rest); } /* en `extends` no valen los nombres privados de dentro */ let end_h = self.tok.s; self.need(p!("{"))?; let (mut ctor, t) = (NIL, self.tmp.len()); let mut privs: Vec<(K, u8, bool)> = vec![];
         while !self.tok.p(p!("}")) {
             if self.eat(p!(";"))? { continue; } let q = self.tok.s; let mut stat = false;
             if self.tok.w(k::static_) && self.is_mod()? { let x = self.peek()?; self.next()?; stat = true; if x.p(p!("{")) { let key = self.tok.s * 2 + 1; let f = self.func(self.tok.s, key, SBLOCK | METHOD, NOK, None)?; let m = self.add(N::Member { key: NIL, val: f, kind: 5, stat, comp: false }, q); self.tmp.push(m); continue; } }
@@ -525,12 +568,12 @@ impl<'a> Parser<'a> {
         let e = self.tok.e; if ctor == NIL {
             let key = end_h * 2 + 1; let id = match self.cached(key) { Some(id) => id, None => { let id = self.s.add_fn((s, end_h, e), name, CTOR | METHOD | AUTO | STRICT | if sup != NIL { DERIVED } else { 0 }, 0, &[]); self.s.by.borrow_mut().insert(key, id); id } }; ctor = self.stub(id, s);
         } else if let N::Fn(id, _) = self.n[ctor as usize].k { let mut f = self.s.fns.borrow_mut(); let f = &mut f[id as usize]; f.start = s; f.tend = e; if f.name == NOK { f.name = name; } }
-        if own != NIL { self.vars[own as usize].dpos = e; } self.fl = strict; let mem = self.list(t); let sc = self.close(); self.next()?; Ok(self.add(N::Class { sc, name, sup, ctor, mem }, s))
+        if own != NIL { self.vars[own as usize].dpos = e; } self.fl = strict; let mem = self.list(t); let sc = self.close(); self.refs.extend(held); self.next()?; Ok(self.add(N::Class { sc, name, sup, ctor, mem }, s))
     }
 
     // ---------- instrucciones ----------
     /// El cuerpo de un bucle.
-    fn looped(&mut self) -> P<Nid> { self.loops += 1; self.breaks += 1; let r = self.sub(); self.loops -= 1; self.breaks -= 1; r }
+    fn looped(&mut self) -> P<Nid> { self.loops += 1; self.breaks += 1; let r = self.sub()?; self.loops -= 1; self.breaks -= 1; Ok(r) }
     fn block(&mut self) -> P<Nid> { let s = self.tok.s; self.need(p!("{"))?; self.open(false); let b = self.block_rest()?; let sc = self.close(); Ok(self.add(N::Block(sc, b), s)) }
     fn block_rest(&mut self) -> P<L> { let t = self.tmp.len(); while !self.tok.p(p!("}")) { let x = self.stmt()?; self.tmp.push(x); } self.next()?; Ok(self.list(t)) }
     fn is_let(&mut self) -> P<bool> { if !self.tok.w(k::let_) { return Ok(false); } let x = self.peek()?; Ok(x.p(p!("[")) || x.p(p!("{")) || (x.name() || x.w(k::yield_))) }
@@ -548,9 +591,9 @@ impl<'a> Parser<'a> {
     fn fn_decl(&mut self, start: u32, fl: u16) -> P<()> {
         // El nombre se declara fuera antes de leer el cuerpo
         let sv = self.save(); self.next()?; self.eat(p!("*"))?; if !self.bindable() { return self.unexp(); } let name = K(self.tok.v); let ns = self.tok.s; let block = self.ns - 1 != self.func_scope(); if self.fl & STRICT != 0 && matches!(name, k::eval | k::arguments) { return self.unexp(); } let v = self.declare(name, Vk::Fn)?; let odd = std::mem::replace(&mut self.odd, false); self.back(sv); let f = self.function(start, fl, true)?;
-        let top = self.fl & TOP != 0 && self.look(0, name) == Some(v); let id = self.add(N::Id(name, if top { NIL } else { v }), ns); let t = self.tmp.len(); self.tmp.push(id); self.tmp.push(f); let mut outer = NIL;
+        let top = self.fl & TOP != 0 && self.look(0, name) == Some(v); let id = if top && self.eye.is_some() { self.refer(name, ns) } else { self.add(N::Id(name, if top { NIL } else { v }), ns) }; let t = self.tmp.len(); self.tmp.push(id); self.tmp.push(f); let mut outer = NIL;
         // Sin modo estricto, una función dentro de un bloque también se ve desde fuera de él
-        if block && self.fl & STRICT == 0 && !odd { let fs = if self.goes_out(name) { 0 } else { self.func_scope() }; if !(fs..self.ns - 1).any(|i| self.look(i, name).is_some_and(|v| self.vars[v as usize].kind.lexical() || self.vars[v as usize].kind == Vk::Catch)) { let w = match self.look(fs, name) { Some(w) => w, None => self.new_var(fs, name, Vk::Var) }; outer = self.add(N::Id(name, if self.fl & TOP != 0 && fs == 0 { NIL } else { w }), ns); } }
+        if block && self.fl & STRICT == 0 && !odd { let fs = if self.goes_out(name) { 0 } else { self.func_scope() }; let par = |p: &Self, i: usize| p.look(i, name).is_some_and(|v| p.vars[v as usize].kind == Vk::Param); if !(fs..self.ns - 1).any(|i| self.look(i, name).is_some_and(|v| self.vars[v as usize].kind.lexical() || i > fs && self.vars[v as usize].kind == Vk::Fn)) && !par(self, fs) && !(fs > 0 && self.scopes[fs].catch && par(self, fs - 1)) && !self.clashes(name) { let w = match self.look(fs, name) { Some(w) => w, None => self.new_var(fs, name, Vk::Var) }; outer = if self.goes_out(name) { self.refer(name, ns) } else { self.add(N::Id(name, if self.fl & TOP != 0 && fs == 0 { NIL } else { w }), ns) }; } }
         if outer == NIL { outer = self.add(N::Empty, ns); } self.tmp.push(outer); let l = self.list(t); let d = self.add(N::Seq(l), start); let i = self.ns - 1; self.scopes[i].fns.push(d); Ok(())
     }
     fn stmt(&mut self) -> P<Nid> {
@@ -585,13 +628,13 @@ impl<'a> Parser<'a> {
                 k::import => { let x = self.peek()?; if !x.p(p!("(")) && !x.p(p!(".")) { return self.import(); } }
                 k::export => return self.export(),
                 k::with => {
-                    if self.fl & STRICT != 0 { return self.err("Strict mode code may not include a with statement"); } self.next()?; self.need(p!("("))?; let e = self.expr()?; self.need(p!(")"))?; self.open(false); let w = self.h.atom(&format!("%w{s}")); let v = self.declare(w, Vk::Let)?;
-                    let id = self.add(N::Id(w, v), s); let d = self.add(N::Decl(id, e), s); let l = self.tmp.len(); self.tmp.push(d); let l = self.list(l); let d = self.add(N::Var(1, l), s); self.inited(id, 0); self.withs.push(w); let b = self.sub(); self.withs.pop(); let b = self.add(N::With(w, v, b?), s); let l = self.tmp.len(); self.tmp.push(d); self.tmp.push(b); let l = self.list(l); let sc = self.close(); return Ok(self.add(N::Block(sc, l), s));
+                    if self.fl & STRICT != 0 { return self.err("Strict mode code may not include a with statement"); } self.next()?; self.need(p!("("))?; let e = self.expr()?; self.need(p!(")"))?; self.open(false); let w = self.hidden('w', s * 2); let v = self.declare(w, Vk::Let)?;
+                    let id = self.add(N::Id(w, v), s); let e = self.add(N::Un(0, e), s); let d = self.add(N::Decl(id, e), s); let l = self.tmp.len(); self.tmp.push(d); let l = self.list(l); let d = self.add(N::Var(1, l), s); self.inited(id, 0); self.withs.push(w); let b = self.sub(); self.withs.pop(); let b = self.add(N::With(w, v, b?), s); let l = self.tmp.len(); self.tmp.push(d); self.tmp.push(b); let l = self.list(l); let sc = self.close(); return Ok(self.add(N::Block(sc, l), s));
                 }
                 _ => {}
             }
         }
-        let e = self.expr()?;
+        let c = self.ctx; if t.w(k::arguments) && c & C_NOARGS != 0 && self.peek()?.p(p!(":")) { self.ctx &= !C_NOARGS; } let e = self.expr(); self.ctx = c; let e = e?;
         if let N::Id(n, _) = self.n[e as usize].k { if self.tok.p(p!(":")) && n.0 > heap::LAST_KW && self.pe == t.e { self.refs.pop(); self.next()?; if self.labels.iter().any(|x| x.0 == n) { return Err((format!("Label '{}' has already been declared", self.h.ktext(n)), s)); }
             // La etiqueta es de un bucle si lo que hay detrás, pasadas otras etiquetas, es un bucle
             let sv = self.save(); while self.tok.name() && self.peek()?.p(p!(":")) { self.next()?; self.next()?; } let lp = self.tok.w(k::for_) || self.tok.w(k::while_) || self.tok.w(k::do_); self.back(sv);
@@ -606,12 +649,12 @@ impl<'a> Parser<'a> {
         if t.w(k::let_) { let e = self.expr()?; self.semi()?; return Ok(self.add(N::Expr(e), t.s)); } let r = self.stmt()?; let mut b = r; while let N::Label(_, x) = self.n[b as usize].k { b = x; } if b != r && matches!(self.n[b as usize].k, N::Block(sc, l) if l.n == 0 && sc != NIL && self.src[self.n[b as usize].p as usize] == b'f') && self.labels.is_empty() { return self.unexp(); } Ok(r)
     }
     fn for_stmt(&mut self) -> P<Nid> {
-        let s = self.tok.s; self.next()?; let aw = self.tok.w(k::await_) && self.awaits() && { self.next()?; if self.fl & TOP != 0 { self.m.tla = true; } true }; self.need(p!("("))?; self.open(false); let q = self.tok.s; let mut init = NIL; let mut decl = 9; let (is_let, is_async) = (self.tok.w(k::let_), self.tok.w(k::async_) && self.peek()?.w(k::of));
+        let s = self.tok.s; self.next()?; let aw = self.tok.w(k::await_) && self.awaits() && { self.next()?; if self.fl & TOP != 0 { self.m.tla = true; } true }; self.need(p!("("))?; self.open(false); let q = self.tok.s; let (mut init, mut head) = (NIL, true); let mut decl = 9; let (is_let, is_async) = (self.tok.w(k::let_), self.tok.w(k::async_) && self.peek()?.w(k::of));
         if self.tok.p(p!(";")) {} else {
             decl = if self.tok.w(k::var) { 0 } else if self.tok.w(k::const_) { 2 } else if self.is_let()? { 1 } else { 9 }; self.no_in = true;
-            if decl < 3 { self.next()?; let v0 = self.vars.len(); let b = self.binding([Vk::Var, Vk::Let, Vk::Const][decl as usize])?; if self.tok.w(k::of) || self.tok.w(k::in_) { init = b; let _ = v0; } else if decl == 0 && self.fl & STRICT == 0 && !aw && matches!(self.n[b as usize].k, N::Id(..)) && { let sv = (self.save(), self.refs.len(), self.marks(), self.s.fns.borrow().len()); self.eat(p!("="))? && { let e = self.assign()?; if self.tok.w(k::in_) { self.add(N::PDef(b, e), q); true } else { self.back(sv.0); self.refs.truncate(sv.1); self.n.truncate(sv.2[0]); self.ls.truncate(sv.2[1]); self.vars.truncate(sv.2[2]); self.scs.truncate(sv.2[3]); false } } } { init = self.n.len() as u32 - 1; } else { let l = self.decls(decl, Some(b))?; init = self.add(N::Var(decl, l), q); } }
-            else { self.for_head = true; let e = self.expr_c(); self.for_head = false; let e = e?; init = if self.tok.w(k::of) || self.tok.w(k::in_) { if self.tok.w(k::of) && (is_let || is_async && !aw) { return self.unexp(); } self.calls = self.tok.w(k::in_) || matches!(self.n[e as usize].k, N::Call(..)); let r = self.to_pat(e); self.calls = false; r? } else { self.no_cover()?; self.add(N::Expr(e), q) }; } self.no_in = false;
-            if self.tok.w(k::of) || self.tok.w(k::in_) { let of = self.tok.w(k::of); self.next()?; let e = if of { self.assign()? } else { self.expr()? }; if decl < 3 { self.inited(init, 0); } self.need(p!(")"))?; let body = self.looped()?; let sc = self.close(); return Ok(self.add(N::ForIn { sc, kind: if aw { 2 } else { of as u8 }, decl, t: init, e, body }, s)); }
+            if decl < 3 { self.next()?; let v0 = self.vars.len(); let b = self.binding([Vk::Var, Vk::Let, Vk::Const][decl as usize])?; if self.tok.w(k::of) || self.tok.w(k::in_) { init = b; let _ = v0; } else if decl == 0 && self.fl & STRICT == 0 && !aw && matches!(self.n[b as usize].k, N::Id(..)) && { let sv = (self.save(), self.refs.len(), self.marks(), self.s.fns.borrow().len()); self.eat(p!("="))? && { let e = self.assign()?; if self.tok.w(k::in_) { self.add(N::PDef(b, e), q); true } else { self.back(sv.0); self.refs.truncate(sv.1); self.n.truncate(sv.2[0]); self.ls.truncate(sv.2[1]); self.vars.truncate(sv.2[2]); self.scs.truncate(sv.2[3]); false } } } { init = self.n.len() as u32 - 1; } else { head = false; let l = self.decls(decl, Some(b))?; init = self.add(N::Var(decl, l), q); } }
+            else { self.for_head = true; let e = self.expr_c(); self.for_head = false; let e = e?; init = if self.tok.w(k::of) || self.tok.w(k::in_) { if self.tok.w(k::of) && (is_let || is_async && !aw) || matches!(self.n[e as usize].k, N::Asg(..)) { return self.unexp(); } self.calls = self.tok.w(k::in_) || matches!(self.n[e as usize].k, N::Call(..)); let r = self.to_pat(e); self.calls = false; r? } else { self.no_cover()?; self.add(N::Expr(e), q) }; } self.no_in = false;
+            if head && (self.tok.w(k::of) || self.tok.w(k::in_)) { let of = self.tok.w(k::of); self.next()?; let e = if of { self.assign()? } else { self.expr()? }; if decl < 3 { self.inited(init, 0); } self.need(p!(")"))?; let body = self.looped()?; let sc = self.close(); return Ok(self.add(N::ForIn { sc, kind: if aw { 2 } else { of as u8 }, decl, t: init, e, body }, s)); }
         }
         let _ = decl; self.need(p!(";"))?; let test = if self.tok.p(p!(";")) { NIL } else { self.expr()? }; self.need(p!(";"))?; let upd = if self.tok.p(p!(")")) { NIL } else { self.expr()? }; self.need(p!(")"))?; let body = self.looped()?; let sc = self.close(); Ok(self.add(N::For { sc, init, test, upd, body }, s))
     }

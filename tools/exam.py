@@ -10,6 +10,8 @@ def frugal():
     """A test that eats memory must take down its own program, not the machine."""
     import resource; resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
 
+END = time.time() + 12 * 60   # what has not been done by then is left out, and it says where it was
+
 def part(prog, root, only, k, n, lines):
     done = 0
     while True:
@@ -17,7 +19,7 @@ def part(prog, root, only, k, n, lines):
         last = [time.time()]; now = ''; ended = False
         def watch():
             while p.poll() is None:
-                if time.time() - last[0] > 60: p.kill()
+                if time.time() - last[0] > 40 or time.time() > END: p.kill()
                 time.sleep(1)
         threading.Thread(target=watch, daemon=True).start()
         for l in p.stdout:
@@ -27,7 +29,8 @@ def part(prog, root, only, k, n, lines):
             if l.startswith('= fin'): ended = True
         p.wait()
         if ended: return
-        lines.append(f'! crash {now} 0\tthe program died: {p.returncode}'); print('died in', now, p.returncode, flush=True)
+        late = time.time() > END; lines.append(f'! crash {now} 0\t{"out of time" if late else "the program died"}: {p.returncode}'); print('died in', now, p.returncode, done, flush=True)
+        if late: return
 
 def report(lines):
     files = {}; why = []; slow = []

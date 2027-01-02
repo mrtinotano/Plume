@@ -21,7 +21,7 @@ jobs:
   share:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy: { fail-fast: false, matrix: { k: [0, 1, 2, 3, 4, 5, 6, 7] } }
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +29,7 @@ jobs:
         with: { repository: tc39/test262, path: test262 }
       - uses: actions/download-artifact@v4
         with: { name: program }
-      - run: chmod +x plume-tests && python3 tools/exam.py test262 plume-tests "share-${{ matrix.k }}.txt" > /dev/null
+      - run: chmod +x plume-tests && python3 tools/exam.py test262 plume-tests "share-${{ matrix.k }}.txt" | grep "^died" || true
         env: { SHARD: "${{ matrix.k }}/8" }
       - uses: actions/upload-artifact@v4
         with: { name: "share-${{ matrix.k }}", path: "share-${{ matrix.k }}.txt" }

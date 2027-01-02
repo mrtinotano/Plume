@@ -1,0 +1,18 @@
+# Remakes the tables of Unicode when the message of the commit has [unicode], with the version that the official JavaScript tests use.
+name: Unicode
+on:
+  push: { branches: [systems] }
+permissions: { contents: read }
+jobs:
+  tables:
+    if: contains(github.event.head_commit.message, '[unicode]')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: tc39/test262, path: test262 }
+      - run: |
+          V=$(grep -rhoE "Unicode v[0-9.]+[0-9]" test262/test/built-ins/RegExp/property-escapes/generated | sort | uniq -c | sort -rn | head -1 | sed 's/.*v//'); echo "Unicode $V"
+          python3 tools/unicode.py "$V" unicode.bin
+      - uses: actions/upload-artifact@v4
+        with: { name: unicode, path: unicode.bin }
