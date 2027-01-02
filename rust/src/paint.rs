@@ -5,7 +5,7 @@ use crate::grad::Blend;
 use crate::html::Dom;
 use crate::layout::{Bx, Eye, Frag, Go, Lay, Roll, Ty, Walk};
 use crate::moves::Fx;
-use crate::page::{Ctl, Images, Load, Page, img_src};
+use crate::page::{Ctl, Images, Load, Page};
 use crate::plat;
 use crate::shade;
 use crate::shape;
@@ -454,7 +454,7 @@ impl Eye for Painter<'_> {
         if k.ty == Ty::Img && is!(self.d.n[k.node].tag, "video" | "audio") { self.film(k.node, s, inside); }
         if k.ty == Ty::Img && !self.env.paper && self.holes.0.contains(&k.node) { let [ix, iy, iw, ih] = inside; let (r, c) = (s.radius.map(|l| (l.at(k.w.min(k.h)) - (ix - x)).max(0.)), self.holes.1); self.rounded(inside, &r, |z| z.c.fill(ix, iy, ix + iw, iy + ih, c)); }
         if k.ty == Ty::Img && is!(self.d.n[k.node].tag, "canvas") { self.sketch(k.node, s, inside); }
-        if k.ty == Ty::Img && is!(self.d.n[k.node].tag, "img") { if let Some(i) = self.im.id(img_src(self.d, k.node)) {
+        if k.ty == Ty::Img && is!(self.d.n[k.node].tag, "img") { if let Some(i) = self.im.of(self.d, k.node) {
             let [ix, iy, iw, ih] = inside; let im = &mut self.im.v[i];
             if im.state == Load::Ready { let r = s.radius.map(|l| l.at(k.w.min(k.h)) - (ix - x)); self.rounded([ix, iy, iw, ih], &r.map(|q| q.max(0.)), |z| z.photo(i, s, inside)); } else if im.failed() && iw > 8. { let alt = self.d.attr(k.node, a!("alt")).text(); let f = font(s); self.clipped(inter(self.c.clip, ix, iy, iw + 1., ih), |z| z.c.text(&f, ix, iy, &alt, fade(0xFF66_6666, s.i.alpha), 0.)); }
         } }

@@ -215,7 +215,7 @@ impl App {
         while !l.shut.get() {
             let mut m = l.next(wait);
             while let Some((tab, g, x)) = m { let mut after = l.next(Some(Duration::ZERO)); if !skips((tab, &x), &mut after) { let _ = catch_unwind(AssertUnwindSafe(|| self.hear(&l, tab, g, x))); self.flush(&l); } m = after; }
-            wait = catch_unwind(AssertUnwindSafe(|| self.run())).unwrap_or(None); self.report(&l); self.flush(&l); self.wishes(&l); self.grow(&l); self.draw(&l); self.flush(&l);
+            wait = catch_unwind(AssertUnwindSafe(|| self.run())).unwrap_or(None); self.report(&l); self.flush(&l); self.wishes(&l, self.cur); self.grow(&l); self.draw(&l); self.flush(&l);
         }
     }
     fn slot(&mut self, id: u32) -> usize { if id == 0 { return 0; } self.tabs.iter().position(|t| t.id == id).unwrap_or_else(|| { self.tabs.push(Tab { id, ..Default::default() }); self.tabs.len() - 1 }) }
@@ -228,7 +228,7 @@ impl App {
             In::Front(()) => { let i = self.slot(tab); self.split.shape = None; self.caret = None; self.select(i); } In::Painted(()) => self.split.seen = true,
             In::Base(c) => { self.split.base = c; if let Some(p) = &mut self.t().page { p.back = c; } self.cmd(Cmd::View); }
             In::Mail((from, n, origin, s)) => { l.send(0, 0, Out::Mailed(s.len() + 1000)); if let Some(i) = at { self.js_do(i, |v| web::tell(v, "mail", Some(n), &[&origin, &s], &[from as f64])); } }
-            In::Loaded(n) => if let Some(i) = at.filter(|&i| self.tabs[i].page.as_ref().is_some_and(|p| p.nest.contains_key(&n))) { self.js_do(i, |v| v.fire_at(n, "load")); }
+            In::Loaded(n) => if let Some(i) = at { self.at_last(i, n); } In::Guest((n, t)) => if let Some(i) = at { self.guest_in(i, n, t); }
             In::Spill((d, m)) => if front { let was = std::mem::replace(&mut self.held, true); self.wheel(d, m); self.held = was; }   // con el botón apretado nada es de un marco: así no vuelve al que lo ha mandado
             In::Keep((k, v)) => for s in self.stores.values() { let m = &mut s.borrow_mut()[0]; match (&k, &v) { (Some(k), Some(v)) => { m.insert(k.clone(), v.clone()); } (Some(k), None) => { m.remove(k); } _ => m.clear() } }
             In::Fit(l) => { self.split.fit = Some(l); if let Some(p) = &mut self.t().page { p.style_dirty = true; } self.cmd(Cmd::View); }

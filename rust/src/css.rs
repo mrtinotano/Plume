@@ -1178,7 +1178,7 @@ impl Parsed {
     }
     /// Las declaraciones de los atributos `style`; quien las pide las quita después.
     fn inline(&mut self, d: &Dom, l: impl Iterator<Item = Id>, env: &Env, base: &str) -> Map<u32, Span> {
-        let Parsed { rs, names, lost, .. } = self; let mut o = Map::default(); for n in l { let t = d.attr(n, a!("style")); if t.is_empty() { continue; } let mut sp = SheetParser { rs, c: env, names, lost, origin: 2, doc: 0, base, depth: 0 }; let (mut ds, mut p) = (vec![], 0); while p < t.len() { let e = scan_to(t, p, b";"); sp.decl(t.cut(p, e), &mut ds); p = e + 1; } o.insert(n, Span { o: rs.decls.len() as u32, l: ds.len() as u32 }); rs.decls.extend(ds); } o
+        let Parsed { rs, names, lost, .. } = self; let mut o = Map::default(); for n in l { let t = d.attr(n, a!("style")); if t.is_empty() { continue; } let mut sp = SheetParser { rs, c: env, names, lost, origin: 2, doc: 0, base: home(d, n, base), depth: 0 }; let (mut ds, mut p) = (vec![], 0); while p < t.len() { let e = scan_to(t, p, b";"); sp.decl(t.cut(p, e), &mut ds); p = e + 1; } o.insert(n, Span { o: rs.decls.len() as u32, l: ds.len() as u32 }); rs.decls.extend(ds); } o
     }
     pub fn bytes(&self) -> usize { let r = &self.rs; r.strs.buf.capacity() * 2 + r.simples.capacity() * size_of::<Simple>() + r.comps.capacity() * size_of::<Comp>() + r.decls.capacity() * size_of::<Decl>() + r.rules.capacity() * size_of::<Rule>() + (self.names.capacity() + self.lost.capacity()) * 10 }
 }
@@ -1189,17 +1189,19 @@ fn plan(d: &Dom, sheets: &[Sheet], injected: &[u8], env: &Env) -> (Vec<usize>, M
     let mut key = 0; for v in [env.s, env.vw, env.vh] { mix(&mut key, v.to_bits() as u64); } mix(&mut key, env.paper as u64 | (DARK.load(Relaxed) as u64) << 1); hash(&mut key, injected);
     let (mut l, mut ids, mut seen, mut has): (Vec<usize>, Map<(u64, u32), usize>, Map<(Id, u64), u32>, Map<Id, Vec<u64>>) = Default::default(); let mut put = |t: Id, k: usize| { let v = has.entry(t).or_default(); if v.len() <= k / 64 { v.resize(k / 64 + 1, 0); } v[k / 64] |= 1 << (k % 64); };
     for (i, s) in sheets.iter().enumerate().filter(|s| s.1.ready && media_matches(env, &s.1.media)) {
-        let mut h = 0; for t in [&s.media[..], s.url.as_bytes(), &s.text] { hash(&mut h, t); } let own = [if (s.node as usize) < d.n.0.len() { d.tree(s.node) } else { DOC }];
+        let mut h = 0; for t in [&s.media[..], if s.url.is_empty() { home(d, s.node, "") } else { &s.url }.as_bytes(), &s.text] { hash(&mut h, t); } let own = [if (s.node as usize) < d.n.0.len() { d.tree(s.node) } else { DOC }];
         for &t in if s.of.is_empty() { &own[..] } else { &s.of } { let n = seen.entry((t, h)).or_insert(0); *n += 1; if l.len() > 60000 { break; } let k = *ids.entry((h, *n)).or_insert_with(|| { mix(&mut key, h); l.push(i); l.len() }); put(t, k); }
     } put(DOC, l.len() + 1); (l, has, key)
 }
+/// Desde dónde cuentan las direcciones de lo escrito en el elemento `n`.
+fn home<'a>(d: &'a Dom, n: Id, base: &'a str) -> &'a str { if (n as usize) < d.n.0.len() { d.site_of(n).map_or(base, |s| &s.base) } else { base } }
 /// `hide`: clases e identificadores que oculta el bloqueador, ordenados.
 pub fn compute(d: &Dom, sheets: &[Sheet], injected: &[u8], hide: &[Atom], base: &str, env: Env, memo: &mut Parsed, webs: &mut Webs, mv: &mut Moves) -> Styles {
     let env = Env { rem: 16. * env.s, ..env }; let (l, has, key) = plan(d, sheets, injected, &env); let mut fresh = memo.key != key || memo.size == 0 || memo.rs.strs.buf.len() > memo.size * 2 + 65536; if fresh { *memo = Parsed { key, wide: std::mem::take(&mut memo.wide), ..Default::default() }; }
     for n in d.page() { for &a in [d.n[n].tag, d.n[n].id].iter().chain(d.classes(n)) { if memo.names.insert(a, ()).is_none() && !fresh && memo.lost.contains_key(&a) { fresh = true; memo.rs = Rules::default(); } } }
     if fresh {
         let Parsed { rs, names, lost, size, .. } = memo; lost.clear(); SheetParser { rs, c: &env, names, lost, origin: 0, doc: 0, base: "", depth: 0 }.sheet(include_bytes!("datos/navegador.css"));
-        for (k, &i) in l.iter().enumerate() { let sh = &sheets[i]; SheetParser { rs, c: &env, names, lost, origin: 1, doc: k as u16 + 1, base: if sh.url.is_empty() { base } else { &sh.url }, depth: 0 }.sheet(&sh.text); }
+        for (k, &i) in l.iter().enumerate() { let sh = &sheets[i]; SheetParser { rs, c: &env, names, lost, origin: 1, doc: k as u16 + 1, base: if sh.url.is_empty() { home(d, sh.node, base) } else { &sh.url }, depth: 0 }.sheet(&sh.text); }
         if !injected.is_empty() { SheetParser { rs, c: &env, names, lost, origin: 1, doc: l.len() as u16 + 1, base, depth: 0 }.sheet(injected); } *size = rs.strs.buf.len().max(1); memo.styled = memo.rs.simples.iter().any(|s| s.k == K::Attr && is!(s.a, "style"));
     }
     memo.rs.scopes = has; if fresh { webs.declare(&memo.rs.faces); } webs.enter(true); memo.rs.seen.set(0); let ndecls = memo.rs.decls.len(); let inline = memo.inline(d, d.page(), &env, base); let rs = &memo.rs;

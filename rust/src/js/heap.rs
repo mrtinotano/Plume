@@ -285,6 +285,8 @@ impl Heap {
         else { let mut keys = Vec::with_capacity(s.keys.len() + 1); keys.extend_from_slice(&s.keys); keys.push((k, fl)); let proto = s.proto; let n = self.new_shape(Shape { proto, keys, ..Default::default() }); self.shapes[id as usize].trans.push((k, fl, n)); self.m(o).shape = n; }
         self.m(o).slots.push(v);
     }
+    /// Deja un objeto sin nada.
+    pub fn renew(&mut self, o: O) { self.make_unique(o); let x = &mut self.objs[o.0 as usize]; x.slots = Vals::default(); let s = &mut self.shapes[x.shape as usize]; self.epoch += s.watched as u32; s.keys.clear(); s.dead = 0; s.reindex(); }
     pub fn set_flags(&mut self, o: O, i: usize, fl: u8) { let s = self.o(o).shape as usize; if self.shapes[s].keys[i].1 == fl { return; } self.make_unique(o); let s = self.o(o).shape as usize; self.shapes[s].keys[i].1 = fl; self.epoch += self.shapes[s].watched as u32; }
     pub fn remove(&mut self, o: O, i: usize) {
         self.make_unique(o); let x = &mut self.objs[o.0 as usize]; let s = &mut self.shapes[x.shape as usize]; self.epoch += s.watched as u32; let k = s.keys[i].0; s.ix.remove(&k.0);

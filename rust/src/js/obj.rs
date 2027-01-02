@@ -124,7 +124,7 @@ impl Vm {
                 }
                 return if f & ACC != 0 { self.getter(v, recv) } else { Ok(v) };
             }
-            match self.h.proto(o) { Some(p) => o = p, None => return Ok(V::Undef) }
+            match self.h.proto(o) { Some(p) => o = p, None => return if self.d.framed { super::web::pane(self, start, k) } else { Ok(V::Undef) } }
         }
     }
     /// Lectura rápida con la memoria de la instrucción.

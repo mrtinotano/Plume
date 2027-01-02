@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 /// Tipo de llamada: normal, con `new`, asíncrona (su promesa y, si ya esperó algo, dónde se guardó) o generador.
 #[derive(Clone, Copy)] pub enum Fk { Plain, New, Async(O, u32), Gen(O) }
-pub struct Frame { pub code: Rc<Code>, pub pc: u32, pub fp: u32, pub func: O, pub nt: V, pub k: Fk }
+pub struct Frame { pub code: Rc<Code>, pub pc: u32, pub fp: u32, pub func: O, pub nt: V, pub k: Fk, /** en qué habitación se ejecuta */ pub room: u32 }
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Cs { Start, Paused, Waiting, Running, Done, /** asíncrono terminado que espera el valor de un `return` */ Drain }
 /// Función parada a medias: su llamada y su trozo de pila.
 pub struct Co { pub fr: Option<Frame>, pub stack: Vals, pub state: Cs, /** es de un generador asíncrono */ pub asy: bool, /** peticiones pendientes de un generador asíncrono */ pub q: VecDeque<(u8, V, O)> }
@@ -28,11 +28,11 @@ impl Vm {
     pub fn construct(&mut self, f: V, args: &[V], nt: V) -> R { if !self.is_ctor(f) { let s = self.show(f); return self.te(format!("{s} is not a constructor")); } self.st.push(f); self.st.push(V::Empty); self.st.extend(args.iter().copied()); self.invoke(args.len(), nt) }
     /// Llama desde Rust a lo que hay en la pila (función, `this`, argumentos).
     pub fn invoke(&mut self, n: usize, nt: V) -> R {
-        let bottom = self.st.len() - n - 2; let nat = self.h.native;
+        let bottom = self.st.len() - n - 2; let (nat, room) = (self.h.native, self.room);
         let r = if here() < self.lim { self.rg("Maximum call stack size exceeded") } else {
             let base = self.fr.len(); self.h.native = false; self.depth += 1; let r = match self.begin(n, nt) { Ok(true) => self.run(base).map(|v| v.unwrap_or(V::Undef)), Ok(false) => Ok(self.st.pop().unwrap_or(V::Undef)), Err(e) => Err(e) }; self.depth -= 1; r
         };
-        self.st.truncate(bottom); self.h.native = nat; if nat { let (Ok(v) | Err(v)) = r; self.h.temps.push(v); } r
+        self.st.truncate(bottom); self.go_room(room); self.h.native = nat; if nat { let (Ok(v) | Err(v)) = r; self.h.temps.push(v); } r
     }
     fn not_fn<T>(&mut self, i: usize) -> R<T> {
         // El nombre se saca del texto de la página: «a.b is not a function»
@@ -73,6 +73,7 @@ impl Vm {
         let at = super::tic().then(std::time::Instant::now); let r = nf(self, this, A { b: i as u32 + 2, n: n as u32 }); if let Some(t) = at.filter(|t| t.elapsed().as_millis() > 100) { let n = if let Kind::Native { name, .. } = self.h.k(f) { self.h.ktext(*name) } else { String::new() }; eprintln!("propia {n} {:?} {}", t.elapsed(), self.place().replace('\n', " ")); } (self.callee, self.magic, self.nt, self.h.native) = (save.0, save.1, save.2, save.3); self.h.temps.truncate(save.4); let v = r?; self.st.truncate(i); self.st.push(v); Ok(())
     }
     fn enter(&mut self, f: O, code: Rc<Code>, n: usize, nt: V) -> R<()> {
+        let mut room = self.room; if !self.rooms.is_empty() && let Kind::Func(fu) = self.h.k(f) && let r = fu.s.room.get() && r != super::rooms::ANY { room = r; self.go_room(r); }
         let fp = self.st.len() - n; if self.fr.len() > 9000 || self.st.len() > 1_500_000 { return self.rg("Maximum call stack size exceeded"); } let fl = code.fl; let mut k = Fk::Plain;
         if nt != V::Undef {
             if fl & (ARROW | ASYNC | GEN) != 0 { return self.te("not a constructor"); } k = Fk::New;
@@ -85,7 +86,7 @@ impl Vm {
             if code.rest != NIL { self.h.bytes += r.len() * 16; let r = self.array(r); self.st.set(fp + code.rest as usize, r); }
             if code.args != NIL { let o = self.h.alloc(Kind::Args(Box::default()), Some(self.p.object)); let n = a.len(); for (i, v) in a.into_iter().enumerate() { self.h.add(o, K::of(i), WEC, v); } self.h.add(o, k::length, WC, V::from(n)); let it = self.p.arr_values; self.h.add(o, k::s_iterator, WC, it); if fl & LINKED != 0 { self.h.add(o, k::callee, WC, V::Obj(f)); } else { let t = self.p.thrower; self.h.add(o, k::callee, ACC, t); } self.st.set(fp + code.args as usize, V::Obj(o)); }
         }
-        if fl & (ASYNC | GEN) == ASYNC { k = Fk::Async(self.new_promise(), NIL); } self.fr.push(Frame { code, pc: 0, fp: fp as u32, func: f, nt, k }); Ok(())
+        if fl & (ASYNC | GEN) == ASYNC { k = Fk::Async(self.new_promise(), NIL); } self.fr.push(Frame { code, pc: 0, fp: fp as u32, func: f, nt, k, room }); Ok(())
     }
 
     /// Enlaza `arguments` con las cajas de los parámetros que han llegado.
@@ -121,8 +122,8 @@ impl Vm {
     }
     /// Despierta `co` y ejecuta hasta la siguiente parada.
     pub fn resume(&mut self, co: O, mode: u8, v: V) -> R<(V, Out)> {
-        if here() < self.lim { return self.rg("Maximum call stack size exceeded"); } let (base, bottom, nat) = (self.fr.len(), self.st.len(), std::mem::replace(&mut self.h.native, false)); self.depth += 1; self.out = Out::Ret;
-        let r = match self.wake(co, mode, v) { Ok(()) => self.run(base), Err(e) => self.fail(base, e) }; self.depth -= 1; self.h.native = nat; self.st.truncate(bottom); let out = self.out; let r = r.map(|v| v.unwrap_or(V::Undef)); if nat { let (Ok(v) | Err(v)) = r; self.h.temps.push(v); } if out == Out::Ret { if let Kind::Co(c) = &mut self.h.m(co).k { c.state = Cs::Done; } } Ok((r?, out))
+        if here() < self.lim { return self.rg("Maximum call stack size exceeded"); } let (base, bottom, nat, room) = (self.fr.len(), self.st.len(), std::mem::replace(&mut self.h.native, false), self.room); self.depth += 1; self.out = Out::Ret;
+        let r = match self.wake(co, mode, v) { Ok(()) => self.run(base), Err(e) => self.fail(base, e) }; self.depth -= 1; self.go_room(room); self.h.native = nat; self.st.truncate(bottom); let out = self.out; let r = r.map(|v| v.unwrap_or(V::Undef)); if nat { let (Ok(v) | Err(v)) = r; self.h.temps.push(v); } if out == Out::Ret { if let Kind::Co(c) = &mut self.h.m(co).k { c.state = Cs::Done; } } Ok((r?, out))
     }
     /// Lanza `e` dentro de la llamada de arriba.
     pub fn fail(&mut self, base: usize, e: V) -> R<Option<V>> {
@@ -244,7 +245,7 @@ impl Vm {
     /// Bucle principal: solo lo frecuente, para que el compilador lo deje pequeño y rápido.
     fn exec(&mut self, base: usize) -> R<Option<V>> {
         'f: loop {
-            let fi = self.fr.len() - 1; let (code, mut pc, fp, func) = { let f = &self.fr[fi]; (f.code.clone(), f.pc as usize, f.fp as usize, f.func) }; let ops = &code.ops[..];
+            let fi = self.fr.len() - 1; if !self.rooms.is_empty() { self.go_room(self.fr[fi].room); } let (code, mut pc, fp, func) = { let f = &self.fr[fi]; (f.code.clone(), f.pc as usize, f.fp as usize, f.func) }; let ops = &code.ops[..];
             macro_rules! t { ($e:expr) => {{ self.fr[fi].pc = pc as u32; $e? }}; }
             macro_rules! safe { () => { if self.h.bytes > self.h.gc_at || { self.ticks -= 1; self.ticks == 0 } { if t!(self.pause()) { return Ok(None); } } }; }
             macro_rules! go { ($t:expr) => {{ let t = $t as usize; let back = t < pc; pc = t; if back { safe!(); } }}; }

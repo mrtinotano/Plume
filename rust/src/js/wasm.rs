@@ -68,7 +68,7 @@ pub fn enter(vm: &mut Vm, f: O, at: usize, n: usize) -> R<()> {
     if vm.w.st.is_empty() { vm.w.st = vec![0; LIM + WIN]; } let base = vm.w.acts.last().map_or(0, |a| a.top); let fr0 = vm.w.fr.len(); let out = fx < i.m.nimp; let mut top = base as usize + l.len().max(sig.r.len());
     if !out { let b = match i.m.body(fx) { Ok(b) => b, Err(e) => return Err(fail(vm, Pr::Compile, &e)) }; top = base as usize + b.nr as usize; if top <= LIM { vm.w.st[base as usize + b.np as usize..base as usize + b.nl as usize].fill(0); vm.w.fr.push(Fr { f: fx, pc: 0, base }); } } if top > LIM { return vm.rg("Maximum call stack size exceeded"); }
     vm.w.st[base as usize..base as usize + l.len()].copy_from_slice(&l); vm.w.tmp = l; vm.st.truncate(at + 2); let me = vm.fr.len(); vm.w.acts.push(Act { at: me, i, sig, fr0, base, top: top as u32, wait: None, out: out.then_some(fx) });
-    vm.fr.push(Frame { code: stub, pc: 0, fp: at as u32 + 2, func: f, nt: V::Undef, k: Fk::Plain }); Ok(())
+    vm.fr.push(Frame { code: stub, pc: 0, fp: at as u32 + 2, func: f, nt: V::Undef, k: Fk::Plain, room: vm.room }); Ok(())
 }
 /// Guarda en los registros lo que ha devuelto una función de fuera.
 fn land(vm: &mut Vm, at: u32, sig: &Sig, v: V) -> R<()> {

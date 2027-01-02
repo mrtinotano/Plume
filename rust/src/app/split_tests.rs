@@ -200,6 +200,25 @@ fn tap(a: &mut App, x: i32, y: i32) { a.mouse_move(x, y); a.press(x, y, 0, Mods:
     land(&mut a, "https://uno.example/b", false, "<title>B</title>nada"); titled(&mut a, "B"); step(&mut a); assert!(a.split.kids.l.is_empty()); assert!(a.split.farm.as_ref().unwrap().procs.iter().all(|p| p.id != k));
 }
 
+/// Un marco del mismo sitio vive en la página: no gasta proceso, se dibuja en su hueco, y los dos se ven por dentro.
+#[test] fn marco_de_casa() {
+    let mut a = app("marco_casa", Some(Box::new(Good::default()))); let url = "https://uno.example/x?1"; let alone = |a: &App, id: u32| { let k = a.split.kids.l.iter().find(|k| k.id == id).unwrap(); k.home && k.away.is_none() };
+    land(&mut a, "https://uno.example/a", false, "<!doctype html><title>U</title><style>body{margin:0;background:#fff}iframe{position:absolute;left:50px;top:40px;border:0}</style><iframe id=f name=hijo src='/x?1' width=200 height=100></iframe><script>let l=[document.readyState,frames.length,f.contentWindow.location.href];f.onload=()=>l.push('marco');onload=()=>{const w=f.contentWindow,d=f.contentDocument;l.push(d.title,w.location.search,w===frames[0],w===window.hijo,w.parent===self,d.defaultView===w,w.Array===Array,w.hola,d.querySelector('p').getBoundingClientRect().top,w.innerWidth);document.title=l.join('|')}</script>");
+    let id = frame(&mut a, 0, url, &[], "<!doctype html><title>dentro</title><style>body{margin:0;background:#0f0}</style><p style='margin:7px 0 0'>x</p><script>var hola=[frameElement.id,parent.document.title,top===parent,document.baseURI].join();onclick=e=>parent.document.title='clic '+e.clientX+','+e.clientY+e.view.hola.length</script>");
+    titled(&mut a, "loading|1|about:blank|marco|dentro|?1|true|true|true|true|true|f,U,true,https://uno.example/x?1|7|200"); assert!(alone(&a, id)); color(&mut a, 70, 60, 0x00FF00); color(&mut a, 20, 60, 0xFFFFFF); color(&mut a, 270, 60, 0xFFFFFF);
+    tap(&mut a, 62, 55); titled(&mut a, "clic 12,1532"); assert_eq!(a.split.kids.l.len(), 1);
+    // un formulario y un enlace lo llevan a otra página, y uno vacío también vale; lo de detrás de la almohadilla no lo recarga
+    land(&mut a, "https://uno.example/b", false, "<!doctype html><title>B</title><iframe name=w id=f></iframe><form id=q target=w action=/r><input name=p value='a b'></form><a id=k target=w href='/r?p=a+b#z'>k</a><script>let n=0;f.onload=()=>{document.title=++n+f.contentWindow.location.href};const go=()=>{f.contentWindow.onhashchange=e=>document.title=[n,f.contentWindow.location.hash,e.oldURL,e.newURL].join('|');k.click()};q.submit()</script><p onclick=go()>pulsa</p>");
+    until(&mut a, "el marco llevado", |a| a.split.kids.l.iter().any(|k| k.what.url.is_empty())); let id = frame(&mut a, 0, "https://uno.example/r?p=a+b", &[], "<p>r"); titled(&mut a, "1https://uno.example/r?p=a+b"); assert!(alone(&a, id));
+}
+/// Lo que no puede quedarse en la página aunque su dirección sea de la casa: con `sandbox`, si no quiere que lo metan en ninguna, y si acaba en otro sitio.
+#[test] fn marco_que_no_es_de_casa() {
+    let mut a = app("marco_ajeno", Some(Box::new(Good::default()))); let url = "https://uno.example/x"; let page = |t: &str, s: &str| format!("<!doctype html><title>{t}</title><iframe id=f {s} src=/x></iframe><script>f.onload=()=>{{let r;try{{r=f.contentWindow.document.title}}catch(e){{r=e.name}}document.title='{t} '+r+f.contentDocument}}</script>"); let body = "<!doctype html><title>dentro</title>";
+    for (n, (t, attr, to, heads, want)) in [("caja", "sandbox=allow-scripts", url, vec![], "SecurityErrornull"), ("no", "", url, vec![("x-frame-options", "DENY")], "SecurityErrornull"), ("fuera", "", "https://dos.example/x", vec![], "SecurityErrornull"), ("si", "", url, vec![("x-frame-options", "SAMEORIGIN")], "dentro[object HTMLDocument]")].into_iter().enumerate() {
+        land(&mut a, &format!("https://uno.example/{n}"), false, &page(t, attr)); titled(&mut a, t); let id = frame(&mut a, 0, to, &heads, body); titled(&mut a, &format!("{t} {want}")); assert_eq!(a.split.kids.l.iter().find(|k| k.id == id).unwrap().home, t == "si", "{t}");
+    }
+}
+
 /// Dos webs, una dentro de otra, se hablan: cada una sabe de quién es lo que le llega, y ninguna puede mirar en la otra.
 #[test] fn marco_que_habla() {
     let mut a = app("marco_habla", Some(Box::new(Good::default())));

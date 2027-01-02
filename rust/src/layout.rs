@@ -2,7 +2,7 @@
 use crate::css::{self, AUTO, Al, Display, Env, Len, Pos, Style, Styles, Va, Wsp};
 use crate::html::Dom;
 use crate::moves::{FULL, Fx};
-use crate::page::{Ctl, Images, Set, img_src};
+use crate::page::{Ctl, Images, Set};
 use crate::paint::{Rect, font, inter};
 use crate::shade;
 use crate::svg;
@@ -245,7 +245,7 @@ impl<'a> L<'a> {
         if self.b[b].ty == Ty::Img {
             return sw!(d.n[n].tag;
                 "img" => {
-                    let Some(im) = self.im.get(img_src(d, n)) else { return (0., 0.) }; if im.w > 0 { return (im.w as f32 * s, im.h as f32 * s); }
+                    let Some(im) = self.im.get_of(d, n) else { return (0., 0.) }; if im.w > 0 { return (im.w as f32 * s, im.h as f32 * s); }
                     let alt = d.attr(n, a!("alt")); if !alt.is_empty() && im.failed() { (f.width(&alt.cut(0, 80).text()), lh) } else { (0., 0.) }
                 },
                 "svg" => {   // lo que digan sus atributos y, si falta alguno, las proporciones de su recuadro

@@ -62,7 +62,9 @@ pub fn mine(page: &str, u: &str) -> bool { u.starts_with("data:") || u.starts_wi
 impl Images {
     /// La foto de un `<img>`. Con `crossorigin` se pide con permiso para leerla; si ya estaba sin él, se vuelve a pedir.
     // límite: la comparten todos los que ponen esa dirección; si el sitio no da permiso, se queda sin ella también quien no lo necesitaba
-    pub fn ask(&mut self, d: &Dom, n: Id) -> Option<usize> { let i = self.id(img_src(d, n))?; let im = &mut self.v[i]; if !im.cors && d.has(n, a!("crossorigin")) { im.cors = true; if im.state == Load::Ready && !im.clean { im.state = Load::Idle; } } Some(i) }
+    pub fn ask(&mut self, d: &Dom, n: Id) -> Option<usize> { let i = self.of(d, n)?; let im = &mut self.v[i]; if !im.cors && d.has(n, a!("crossorigin")) { im.cors = true; if im.state == Load::Ready && !im.clean { im.state = Load::Idle; } } Some(i) }
+    /// La de un elemento, contando desde su documento.
+    pub fn of(&mut self, d: &Dom, n: Id) -> Option<usize> { let r = img_src(d, n); match d.site_of(n) { Some(s) if !r.is_empty() && !r.starts_with(b"blob:") => { let u = net::link(&s.base, r, s.cs, false); self.id(u.as_bytes()) } _ => self.id(r) } }
     pub fn id(&mut self, r: &[u8]) -> Option<usize> {
         if r.is_empty() { return None; } let h = exact(r);
         let i = match self.ix.get(&h) {
@@ -74,6 +76,7 @@ impl Images {
     pub fn bytes(&self) -> usize { self.v.iter().map(|i| i.url.len() + i.bytes.len() + i.cache.iter().map(|b| b.px.len() * 4).sum::<usize>()).sum() }
     /// Suelta lo ya dibujable; se vuelve a sacar al pintar.
     pub fn shed(&mut self) { for i in &mut self.v { i.cache = vec![]; } }
+    pub fn get_of(&mut self, d: &Dom, n: Id) -> Option<&mut Image> { let i = self.of(d, n)?; Some(&mut self.v[i]) }
     pub fn get(&mut self, r: &[u8]) -> Option<&mut Image> { let i = self.id(r)?; Some(&mut self.v[i]) }
 }
 pub fn img_src(d: &Dom, n: Id) -> &[u8] {
@@ -122,7 +125,7 @@ pub struct Page {
     /// Hay que volver a mirar los `<style>` y `<link>`; reglas añadidas a mano a cada uno; atributos que miran las hojas; versión del árbol con los controles al día.
     pub sheets_dirty: bool, pub cs: Charset, running: bool, /** la persona ha hecho algo en ella: ya puede sonar sola */ pub acted: bool, /** hojas cambiadas regla a regla desde un script, enteras */ pub extra: Map<Id, Own>, /** cuándo cambió cada hoja por última vez */ pub stamps: Map<Id, u32>, stamp: u32, /** hojas sin etiqueta puestas desde un script, y en qué árbol */ pub adopted: Vec<(Id, Id)>, /** hojas apagadas con `disabled` */ pub off: Set, seen: Map<Atom, bool>, seen_len: usize, ver: u32,
     /// Lo que quiere en sus marcos, según se lo ha dicho a la ventana, y versión del árbol con la que se miró; dónde están, cuáles se ven, y de qué color se pinta el hueco. Quién la contiene a ella, si va dentro de otra, y el color que tiene detrás.
-    pub nest: Map<Id, crate::wire::Inner>, pub nest_ver: u32, pub spots: Vec<crate::wire::Spot>, pub holes: Set, pub hole: u32, pub kin: Option<crate::wire::Kin>, pub back: u32,
+    pub nest: Map<Id, crate::wire::Inner>, /** marcos de este mismo sitio que aún no han cargado: la página no está cargada hasta que lo estén */ pub due: Set, /** marcos a los que se ha llevado a un sitio que no es el que pone en su `src` */ pub led: Set, /** marcos que llevan algo que esta página no puede ver, aunque su dirección sea de la casa */ pub far: Set, pub nest_ver: u32, pub spots: Vec<crate::wire::Spot>, pub holes: Set, pub hole: u32, pub kin: Option<crate::wire::Kin>, pub back: u32,
     /// Lo que ha seleccionado la persona, y lo que está buscando.
     pub sel: Option<crate::marks::Sel>, /** dónde va el cursor de escribir, si se escribe en la propia página: x, y y alto */ pub caret: Option<[f32; 3]>, /** cuántas veces ha cambiado lo seleccionado */ pub stir: u32, pub seek: crate::marks::Seek, /** si lo que enseña es un PDF */ pub pdf: Option<Box<crate::pdf::view::View>>,
 }
@@ -137,10 +140,17 @@ impl Drop for Page { fn drop(&mut self) { self.alive.store(false, Ordering::Rela
 impl Page {
     pub fn new(url: &str, src: Vec<u8>, env: Env) -> Page {
         let r = html::parse(src, url); let ver = r.dom.ver; let mut p = Page { url: url.into(), scold: Map::default(), judged: (0, 0), owed: 0, im: Images { base: r.base.clone(), ..Default::default() }, base: r.base, title: r.title, dom: r.dom, sheets: r.sheets, ctls: Map::default(), typed: Map::default(), login: None, icon: (NONE, None), injected: vec![], hide: vec![], rules: Veil::default(), own_css: 0, hide_ver: 0, gone: Set::default(), blocked: 0, filter: false, sty: Styles::default(), memo: Default::default(), webs: Webs::default(), nsty: 0, moves: Moves::default(), born: Instant::now(), clock: None, soft: vec![], went: vec![], tail: None, lay: Lay::default(), env, style_dirty: true, layout_dirty: true, fresh: true, tag: (0, 0), alive: Arc::new(AtomicBool::new(true)),
-            sel: None, caret: None, stir: 0, seek: Default::default(), pdf: None, ext: None, worlds: vec![], crew: vec![], lent: vec![], active: NONE, js: None, log: vec![], public: false, csp: Default::default(), scroll: (0., 0.), rolled: Map::default(), store: Rc::default(), jar: Default::default(), sheets_dirty: false, cs: UTF8, running: false, acted: false, extra: Map::default(), stamps: Map::default(), stamp: 0, adopted: vec![], off: Set::default(), seen: Map::default(), seen_len: 0, ver, nest: Map::default(), nest_ver: !ver, spots: vec![], holes: Set::default(), hole: 0xFF00_0000, kin: None, back: 0xFFFF_FFFF }; p.controls(); p.aim(); p
+            sel: None, caret: None, stir: 0, seek: Default::default(), pdf: None, ext: None, worlds: vec![], crew: vec![], lent: vec![], active: NONE, js: None, log: vec![], public: false, csp: Default::default(), scroll: (0., 0.), rolled: Map::default(), store: Rc::default(), jar: Default::default(), sheets_dirty: false, cs: UTF8, running: false, acted: false, extra: Map::default(), stamps: Map::default(), stamp: 0, adopted: vec![], off: Set::default(), seen: Map::default(), seen_len: 0, ver, nest: Map::default(), due: Set::default(), led: Set::default(), far: Set::default(), nest_ver: !ver, spots: vec![], holes: Set::default(), hole: 0xFF00_0000, kin: None, back: 0xFFFF_FFFF }; p.controls(); p.aim(); p
     }
     /// En qué estaba escrita: cambia lo que preguntan sus enlaces y cómo se leen sus guiones, sus hojas y lo que manda.
     pub fn written(&mut self, cs: Charset) { if cs == UTF8 { return; } self.cs = cs; self.im.cs = cs; for s in &mut self.sheets { if !s.url.is_empty() && !s.asked { s.url = net::link(&self.base, self.dom.attr(s.node, a!("href")), cs, false); } } }
+    /// Dirección, base, codificación y normas del documento `d`.
+    pub fn url_of(&self, d: Id) -> &str { self.dom.site(d).map_or(&self.url, |s| &s.url) }
+    pub fn base_of(&self, d: Id) -> &str { self.dom.site(d).map_or(&self.base, |s| &s.base) }
+    pub fn cs_of(&self, d: Id) -> Charset { self.dom.site(d).map_or(self.cs, |s| s.cs) }
+    pub fn csp_of(&self, d: Id) -> &Arc<Csp> { self.dom.site(d).map_or(&self.csp, |s| &s.csp) }
+    /// Lo mismo que `link`, contando desde el documento del nodo `n`.
+    pub fn link_of(&self, n: Id, r: &[u8]) -> String { match self.dom.site_of(n) { Some(s) => net::link(&s.base, r, s.cs, false), None => self.link(r) } }
     /// A dónde lleva lo que pone en un `href` o un `src`.
     pub fn link(&self, r: &[u8]) -> String { net::link(&self.base, r, self.cs, false) }
     /// Aplica lo que la web se prohíbe a sí misma, por la cabecera y por los `<meta>`.
@@ -290,7 +300,7 @@ impl Page {
         for k in l { if self.ctl(k).checked { was = k; self.check(k, false); } } self.check(n, true); was
     }
     /// Con qué letras se manda: las que pida el formulario o, si no, las de la página.
-    pub fn form_set(&self, form: Id) -> Charset { self.dom.attr(form, a!("accept-charset")).text().split_ascii_whitespace().find_map(Charset::of).unwrap_or(self.cs).out() }
+    pub fn form_set(&self, form: Id) -> Charset { self.dom.attr(form, a!("accept-charset")).text().split_ascii_whitespace().find_map(Charset::of).unwrap_or(self.cs_of(self.dom.doc_of(form))).out() }
     /// Lo que envía un formulario, en orden; `by` es el botón pulsado. Si es de archivos, también el campo: lo que hay en ellos lo sabe el JavaScript.
     pub fn form_data(&mut self, form: Id, by: Id) -> Vec<(String, String, Id)> {
         let l: Vec<Id> = self.dom.all(self.dom.tree(form)).filter(|&c| (is!(self.dom.n[c].tag, "input" | "textarea" | "select" | "button") || self.given(c)) && js::dom::form(&self.dom, c) == form).collect(); let mut o = vec![];
@@ -318,9 +328,9 @@ impl Page {
         for n in l {
             let d = &self.dom; if (d.has(n, a!("disabled")) && is!(d.n[n].tag, "link")) || self.off.contains(&n) { continue; } let media = d.attr(n, a!("media")).to_vec(); let was = old.remove(&n).unwrap_or_default(); let own = self.extra.get(&n).map(Own::text);
             if is!(d.n[n].tag, "style") {
-                let mut text = own.unwrap_or_else(|| d.text_of(n)); if !self.csp.none() && d.n[n].fl & html::MINE == 0 && !self.extra.contains_key(&n) && !self.csp.inline("style", &d.attr(n, a!("nonce")).text(), &text) { text.clear(); } if let Some(s) = was.last().filter(|s| s.text == text) { if s.media == media { self.sheets.extend(was); continue; } } self.sheets.push(Sheet { node: n, text, media, ready: true, ..Default::default() }); let i = self.sheets.len() - 1; self.imports(i);
+                let mut text = own.unwrap_or_else(|| d.text_of(n)); let csp = d.site_of(n).map_or(&self.csp, |s| &s.csp); if !csp.none() && d.n[n].fl & html::MINE == 0 && !self.extra.contains_key(&n) && !csp.inline("style", &d.attr(n, a!("nonce")).text(), &text) { text.clear(); } if let Some(s) = was.last().filter(|s| s.text == text) { if s.media == media { self.sheets.extend(was); continue; } } self.sheets.push(Sheet { node: n, text, media, ready: true, ..Default::default() }); let i = self.sheets.len() - 1; self.imports(i);
             } else {
-                let url = net::link(&self.base, d.attr(n, a!("href")), self.cs, false); let same = |u: &str| u == url || u.strip_prefix("https:") == url.strip_prefix("http:"); let mut was = was;
+                let url = self.link_of(n, d.attr(n, a!("href"))); let same = |u: &str| u == url || u.strip_prefix("https:") == url.strip_prefix("http:"); let mut was = was;
                 match was.last_mut().filter(|s| same(&s.url) && (s.media == media || !s.text.is_empty())) { Some(s) => { s.media = media; if let Some(t) = own { s.text = t; } self.sheets.extend(was); } None => self.sheets.push(Sheet { node: n, url, media, ..Default::default() }) }
             }
         }
@@ -328,6 +338,20 @@ impl Page {
         for (node, of) in l { if let Some(e) = self.extra.get(&node) { self.sheets.push(Sheet { node, of, text: e.text(), ready: true, ..Default::default() }); } }
     }
     /// El documento de un marco vacío, que se hace la primera vez que un script lo pide.
+    /// ¿Va a estar lo de ese marco en esta misma página, a la vista de sus guiones? Solo lo del mismo sitio, y si no se le prohíbe nada.
+    pub fn homely(&self, n: Id) -> bool { let d = &self.dom; self.houses(n) && (d.has(n, a!("srcdoc")) || { let o = net::origin(&self.url); o != "null" && o == net::origin(&crate::app::upgrade(&self.url, self.link_of(n, d.attr(n, a!("src"))))) }) }
+    /// ¿Lo estaría, si lo que lleva es del mismo sitio?
+    pub fn houses(&self, n: Id) -> bool { let d = &self.dom; is!(d.n[n].tag, "iframe") && !d.has(n, a!("sandbox")) && !self.gone.contains(&n) && !self.kin.as_ref().is_some_and(|k| k.opaque) }
+    /// ¿Tiene que esperar la página por él para decir que ha cargado? Sin ventana que lo traiga no llegaría nunca.
+    pub fn awaits(&self, n: Id) -> bool { crate::wire::link().is_some() && !self.dom.blank(n) && self.homely(n) }
+    /// Pone un documento en un marco, con sus guiones y sus estilos. Nada: quita el que hubiera.
+    pub fn lodge(slot: &mut Option<Box<Page>>, n: Id, got: Option<(html::Site, Vec<u8>)>) {
+        let Some(p) = slot else { return }; p.dom.evict(n); (p.style_dirty, p.layout_dirty, p.sheets_dirty) = (true, true, true);
+        let Some((mut s, src)) = got else { p.far.insert(n); Page::js(slot, |v| v.leave_rooms()); return }; p.far.remove(&n); p.due.remove(&n); let g = html::document(&mut p.dom, &src); p.dom.adopt(n, g); let d = &p.dom;
+        let mut c = (*s.csp).clone(); for n in d.all(g).filter(|&n| is!(d.n[n].tag, "meta") && ieq(d.attr(n, a!("http-equiv")), b"content-security-policy")) { c.add(&d.attr(n, a!("content")).text(), true); } if !c.runs() { c.add("script-src 'none'", false); } s.csp = Arc::new(c);
+        if let Some(b) = d.all(g).find(|&n| is!(d.n[n].tag, "base") && d.has(n, a!("href"))) { let u = net::link(&s.base, d.attr(b, a!("href")), s.cs, false); if !u.is_empty() && s.csp.url("base-uri", &u, false) { s.base = u; } } p.dom.sites.insert(g, s);
+        if p.js.is_none() && !p.url.starts_with("about:") && p.dom.all(g).any(|n| is!(p.dom.n[n].tag, "script")) { Page::boot(slot, vec![]); } Page::js(slot, |v| js::web::house(v, g));
+    }
     pub fn guest(&mut self, n: Id) -> Id { if let Some(g) = self.dom.guest(n) { return g; } let g = html::document(&mut self.dom, b""); self.dom.adopt(n, g); self.style_dirty = true; self.layout_dirty = true; g }
     /// Una hoja ha cambiado: quien la tuviera leída debe volver a leerla.
     pub fn stamp(&mut self, n: Id) -> u32 { self.stamp += 1; self.stamps.insert(n, self.stamp); self.sheets_dirty = true; self.style_dirty = true; self.stamp }

@@ -1,7 +1,7 @@
 //! Los campos de fecha y hora: por dentro llevan `2027-03-05`, y la persona ve y escribe `05/03/2027`.
 use crate::js::date::{civil, days};
 use crate::util::*;
-use crate::{a, is, sw};
+use crate::sw;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)] pub enum Kind { Date, Both, Month, Week, Time }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)] pub struct When { pub y: i64, /** 1-12 */ pub m: u32, pub d: u32, pub h: u32, pub n: u32, pub s: u32 }

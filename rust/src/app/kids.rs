@@ -6,11 +6,12 @@ use crate::csp::Csp;
 use crate::layout::{Bx, Eye, Frag, Go, Lay, Walk};
 use crate::moves::Fx;
 use crate::paint::{Rect, inter};
+use crate::html::Site;
 use crate::wire::{Inner, Kin, Spot};
 use std::sync::{Arc, atomic::AtomicBool};
 
 /// Los números de los marcos empiezan aquí, para no confundirlos con los de las pestañas. Cuántos puede haber unos dentro de otros, y en una pestaña.
-pub(super) const KID: u32 = 1 << 30; const DEEP: u8 = 4; const MANY: usize = 24;
+pub(super) const KID: u32 = 1 << 30; const DEEP: u8 = 4; const MANY: usize = 24; /** y los que no gastan proceso */ const CROWD: usize = 2000;
 /// Lo que deja hacer `sandbox`; sin él, todo.
 const RUN: u8 = 1; const SELF: u8 = 2; const FORMS: u8 = 4; const POPUPS: u8 = 8; const TOP: u8 = 16; const PRESSED: u8 = 32; const SAVES: u8 = 64;
 fn allowed(s: &Option<String>) -> u8 { s.as_ref().map_or(255, |s| s.to_ascii_lowercase().split_ascii_whitespace().map(|w| match w { "allow-scripts" => RUN, "allow-same-origin" => SELF, "allow-forms" => FORMS, "allow-popups" => POPUPS, "allow-downloads" => SAVES, "allow-top-navigation" => TOP, "allow-top-navigation-by-user-activation" => PRESSED, _ => 0 }).fold(0, |a, b| a | b)) }
@@ -18,7 +19,7 @@ fn allowed(s: &Option<String>) -> u8 { s.as_ref().map_or(255, |s| s.to_ascii_low
 pub(super) const NOWHERE: &str = "about:de-nadie";
 
 pub(super) struct Kid {
-    pub id: u32, /** la página que lo contiene: de qué pestaña o marco, y cuál de las suyas */ pub up: (u32, u32), pub tab: u32, pub node: Id, deep: u8, what: Inner, allow: u8, gen_: u32, /** se ha pedido */ asked: bool, /** ya se ha avisado de que ha cargado */ told: bool, pub away: Option<Away>, alive: Arc<AtomicBool>,
+    pub id: u32, /** la página que lo contiene: de qué pestaña o marco, y cuál de las suyas */ pub up: (u32, u32), pub tab: u32, pub node: Id, deep: u8, pub(super) what: Inner, allow: u8, gen_: u32, /** se ha pedido */ asked: bool, /** se pide aunque no se vea: la página espera por él */ eager: bool, /** lo que lleva está en la página que lo contiene, no en un proceso suyo */ pub(super) home: bool, /** ya se ha avisado de que ha cargado */ told: bool, pub away: Option<Away>, alive: Arc<AtomicBool>,
     /** desde qué web se le ve: la de la pestaña, y con «^» si por el medio hay otra */ pub top: String, pub spot: Spot, /** cuántos se pintan antes */ rank: usize, /** está cerca de lo que se ve */ pub near: bool, pub pic: Option<Rc<Pane>>, shape: Cursor,
 }
 impl Kid {
@@ -59,14 +60,14 @@ impl App {
         Some(Up { url: a.url.clone(), public: a.public, filter: a.filter, allow: k.allow, deep: k.deep, tab: k.tab, top })
     }
     /// Direcciones de las páginas que contienen a un marco, de dentro afuera; vacía, la de una que no es de ningún sitio.
-    fn chain(&self, mut up: (u32, u32)) -> Vec<String> { let mut l = vec![]; while let Some(u) = self.up_of(up) { l.push(if u.allow & SELF == 0 { String::new() } else { u.url }); match self.split.kids.l.iter().find(|k| k.id == up.0) { Some(k) => up = k.up, None => break } } l }
+    fn chain(&self, id: u32) -> Vec<String> { let at = |id: u32| self.split.kids.l.iter().find(|k| k.id == id); let (mut l, mut k) = (vec![], at(id)); while let Some((x, u)) = k.and_then(|k| Some((k, self.up_of(k.up)?))) { l.extend(x.what.under.iter().cloned()); l.push(if u.allow & SELF == 0 { String::new() } else { u.url }); k = at(x.up.0); } l }
     /// ¿Es de ese proceso la página que se ve en esa pestaña o marco?
     pub(super) fn has_page(&self, id: u32, tab: u32, g: u32) -> bool { let is = |a: &Option<Away>| a.as_ref().is_some_and(|a| a.proc_ == id && a.gen_ == g); if tab < KID { self.tabs.iter().any(|t| t.id == tab && is(&t.away)) } else { self.split.kids.l.iter().any(|k| k.id == tab && is(&k.away)) } }
     /// Una página quiere algo en uno de sus marcos, o ya no.
     pub(super) fn inner(&mut self, up: (u32, u32), node: Id, what: Option<Box<Inner>>) {
-        let at = self.split.kids.l.iter().position(|k| k.up == up && k.node == node); let Some(what) = what else { if let Some(k) = at { self.split.kids.l.remove(k); self.cmd(Cmd::View); } return }; let Some(u) = self.up_of(up) else { return }; let allow = u.allow & allowed(&what.sand);
-        if let Some(k) = at { let k = &mut self.split.kids.l[k]; (k.what, k.allow, k.asked, k.told) = (*what, allow, false, false); return; } if u.deep >= DEEP || self.split.kids.l.iter().filter(|k| k.tab == u.tab).count() >= MANY { return; } let ks = &mut self.split.kids; ks.last += 1;
-        ks.l.push(Kid { id: KID + ks.last, up, tab: u.tab, node, deep: u.deep + 1, what: *what, allow, gen_: 0, asked: false, told: false, away: None, alive: Arc::default(), top: u.top, spot: Spot::default(), rank: 0, near: false, pic: None, shape: Cursor::Arrow });
+        let at = self.split.kids.l.iter().position(|k| k.up == up && k.node == node); let Some(what) = what else { if let Some(k) = at { self.split.kids.l.remove(k); self.cmd(Cmd::View); } return }; let Some(u) = self.up_of(up) else { return }; let allow = u.allow & allowed(&what.sand); let eager = what.home && allow == 255 && net::origin(&upgrade(&u.url, what.url.clone())) == net::origin(&u.url);
+        if let Some(k) = at { let k = &mut self.split.kids.l[k]; (k.what, k.allow, k.asked, k.told, k.eager) = (*what, allow, false, false, eager); return; } let full = |home: bool, most: usize| self.split.kids.l.iter().filter(|k| k.tab == u.tab && (k.eager || k.home) == home).count() >= most; if u.deep as usize + what.under.len() >= DEEP as usize + 4 || u.deep >= DEEP || full(eager, if eager { CROWD } else { MANY }) { return self.tell_page(up, In::Loaded(node)); } let ks = &mut self.split.kids; ks.last += 1;
+        ks.l.push(Kid { id: KID + ks.last, up, tab: u.tab, node, deep: u.deep + 1, what: *what, allow, gen_: 0, asked: false, eager, home: false, told: false, away: None, alive: Arc::default(), top: u.top, spot: Spot::default(), rank: 0, near: false, pic: None, shape: Cursor::Arrow });
     }
     /// Dónde están ahora los marcos de una página.
     pub(super) fn spots(&mut self, up: (u32, u32), l: Vec<Spot>) { let on = self.split.edit.map(|e| e.1).filter(|&t| t >= KID); let at = |a: &App| on.and_then(|t| a.split.kids.l.iter().find(|k| k.id == t)).map(|k| a.place(k).0); let was = at(self); for k in self.split.kids.l.iter_mut().filter(|k| k.up == up) { match l.iter().position(|s| s.node == k.node) { Some(i) => (k.spot, k.rank) = (l[i].clone(), i), None => k.spot = Spot::default() } } if on.is_some() && (was.is_none() || at(self) != was) { self.end_edit(); } }   // si el marco no se mueve, se sigue escribiendo
@@ -80,29 +81,33 @@ impl App {
     pub(super) fn tend(&mut self) {
         if self.split.kids.l.is_empty() { return; } let mut on: Vec<(u32, u32)> = self.tabs.iter().filter_map(|t| Some((t.id, t.away.as_ref()?.gen_))).collect(); self.split.kids.l.retain(|k| { let ok = on.contains(&k.up); if let Some(a) = k.away.as_ref().filter(|_| ok) { on.push((k.id, a.gen_)); } ok });
         let ks = &mut self.split.kids; for q in [&mut ks.over, &mut ks.grab, &mut ks.focus] { if *q != 0 && !ks.l.iter().any(|k| k.id == *q) { *q = 0; } } let (cur, vh) = (self.tabs.get(self.cur).map_or(0, |t| t.id), self.vh); let mut go = vec![];
-        for i in 0..self.split.kids.l.len() { let k = &self.split.kids.l[i]; let s = &k.spot; let y = self.place(k).0.1; let seen = |by: i32| k.tab == cur && s.w > 0 && s.h > 0 && y < vh + by && y.saturating_add(s.h) > -by; let (near, ask) = (seen(vh / 2), seen(vh) || (k.tab == cur && s.node == k.node && (s.w <= 0 || s.h <= 0))); let k = &mut self.split.kids.l[i]; if k.near && !near { k.pic = None; } k.near = near; if ask && !k.asked { k.asked = true; go.push(k.id); } }
-        for id in go { let k = self.split.kids.get(id).unwrap(); let (up, what) = (k.up, k.what.clone()); let Some(u) = self.up_of(up) else { continue }; match what.doc { Some(b) => { self.renew(id); self.dress(id, u.url, b.into_bytes(), "text/html; charset=utf-8", what.csp, u.public, false); } None => self.steer(id, &what.url, vec![], up) } }
+        for i in 0..self.split.kids.l.len() { let k = &self.split.kids.l[i]; let s = &k.spot; let y = self.place(k).0.1; let seen = |by: i32| k.tab == cur && s.w > 0 && s.h > 0 && y < vh + by && y.saturating_add(s.h) > -by; let (near, ask) = (seen(vh / 2) && !k.home, k.eager || seen(vh) || (k.tab == cur && s.node == k.node && (s.w <= 0 || s.h <= 0))); let k = &mut self.split.kids.l[i]; if k.near && !near { k.pic = None; } k.near = near; if ask && !k.asked { k.asked = true; go.push(k.id); } }
+        for id in go { let k = self.split.kids.get(id).unwrap(); let (up, what) = (k.up, k.what.clone()); let Some(u) = self.up_of(up) else { continue }; match what.doc { Some(b) => { self.renew(id); self.dress(id, u.url, b.into_bytes(), "text/html; charset=utf-8", what.csp, u.public, false); } None if what.url.is_empty() => {} None => self.steer(id, &what.url, vec![], up) } }
     }
     /// Lo que estuviera pidiendo ya no vale.
     fn renew(&mut self, id: u32) -> Option<(u32, Arc<AtomicBool>)> { let k = self.split.kids.get(id)?; k.alive.store(false, std::sync::atomic::Ordering::Relaxed); k.alive = Arc::new(AtomicBool::new(true)); k.gen_ += 1; k.told = false; Some((k.gen_, k.alive.clone())) }
     /// Lleva un marco a una dirección. `by`: la página que lo pide.
     fn steer(&mut self, id: u32, url: &str, post: Vec<u8>, by: (u32, u32)) {
-        let Some(k) = self.split.kids.get(id) else { return }; let (up, top, own) = (k.up, k.top.clone(), k.away.as_ref().map(|a| (a.proc_, a.gen_, a.url.clone()))); let (Some(u), Some(from)) = (self.up_of(up), self.up_of(by)) else { return }; let url = upgrade(&u.url, url.into()); if !web(&url) { return; }
+        let Some(k) = self.split.kids.get(id) else { return }; k.asked = true; let inner = k.what.under.iter().find(|u| web(u)).cloned(); let (up, top, own) = (k.up, k.top.clone(), k.away.as_ref().map(|a| (a.proc_, a.gen_, a.url.clone()))); let (Some(u), Some(from)) = (self.up_of(up), self.up_of(by)) else { return }; let url = upgrade(&u.url, url.into()); if !web(&url) { return self.loaded(id); }
         if let Some((p, g, _)) = own.filter(|o| url.contains('#') && bare(&o.2) == bare(&url) && post.is_empty()) { return self.split.send(p, id, g, In::Hop((url, true))); }   // solo cambia lo de detrás de la almohadilla
-        if self.chain(up).iter().any(|a| bare(a) == bare(&url)) { return; } self.guard.ready(); if self.guard.blocked(&url, &net::host(&u.url), u.filter, Kind::Frame) { self.blocked += 1; return self.loaded(id); }   // una página dentro de sí misma no acabaría nunca
-        let page = if from.allow & SELF == 0 { NOWHERE.into() } else { from.url }; let Some((g, alive)) = self.renew(id) else { return }; self.warm_for(&url); self.net.fetch(Request { url, post, page, public: u.public, top, kind: Kind::Frame, tab: id, page_gen: g, alive: Some(alive), ..Default::default() });
+        if self.chain(id).iter().any(|a| bare(a) == bare(&url)) { return self.loaded(id); } self.guard.ready(); if self.guard.blocked(&url, &net::host(&u.url), u.filter, Kind::Frame) { self.blocked += 1; return self.loaded(id); }   // una página dentro de sí misma no acabaría nunca
+        let page = if from.allow & SELF == 0 { NOWHERE.into() } else { inner.filter(|_| by == up).unwrap_or(from.url) }; let Some((g, alive)) = self.renew(id) else { return }; self.warm_for(&url); self.net.fetch(Request { url, post, page, public: u.public, top, kind: Kind::Frame, tab: id, page_gen: g, alive: Some(alive), ..Default::default() });
     }
     /// Ha llegado lo que se pidió para un marco. Si es una página, puede haber dicho que no quiere estar dentro de otra.
     pub(super) fn kid_got(&mut self, mut r: Response) {
-        let Some(k) = self.split.kids.get(r.req.tab).filter(|k| k.gen_ == r.req.page_gen) else { return }; let (id, up, near, given) = (k.id, k.up, r.near, crate::csp::handed(&k.what.csp)); if r.status == 204 { return; } if r.error.is_empty() && (r.flow.is_some() || crate::save::keeps(&r)) { if k.allow & SAVES != 0 { let ok = self.lately(); if ok { self.acted = None; } self.keep_it(r, ok); } return; }
-        if r.ctype.is_empty() && r.head("x-content-type-options").trim().eq_ignore_ascii_case("nosniff") { r.ctype = "text/plain".into(); } let mut csp = crate::csp::heads(&r.heads); if r.error.is_empty() && !welcome(&r, &csp, &self.chain(up)) { r.error = "Esta web no deja que otras la enseñen dentro de sus páginas.".into(); }
+        let Some(k) = self.split.kids.get(r.req.tab).filter(|k| k.gen_ == r.req.page_gen) else { return }; let (id, near, given) = (k.id, r.near, crate::csp::handed(&k.what.csp)); if r.status == 204 { return self.loaded(id); } if r.error.is_empty() && (r.flow.is_some() || crate::save::keeps(&r)) { if k.allow & SAVES != 0 { let ok = self.lately(); if ok { self.acted = None; } self.keep_it(r, ok); } return self.loaded(id); }
+        if r.ctype.is_empty() && r.head("x-content-type-options").trim().eq_ignore_ascii_case("nosniff") { r.ctype = "text/plain".into(); } let mut csp = crate::csp::heads(&r.heads); if r.error.is_empty() && !welcome(&r, &csp, &self.chain(id)) { r.error = "Esta web no deja que otras la enseñen dentro de sus páginas.".into(); }
         let lent = |s: &str| s.split(',').any(|d| d == "solo-prestado"); if r.error.is_empty() && lent(&given) && !lent(&csp) { r.error = "La página de fuera solo admite dentro webs que se protejan igual que ella (COEP).".into(); } if !given.is_empty() { csp += ","; csp += &given; }
         crate::save::label(&mut r); if r.error.is_empty() { self.dress(id, r.url, r.body, &r.ctype, csp, !near, false); } else { let b = error_page(&r.url, &r.error); self.dress(id, r.url, b, "text/html; charset=utf-8", String::new(), true, true); }
     }
     /// Pone un documento en un marco, en el proceso de su web: uno para él solo.
     #[allow(clippy::too_many_arguments)]
     fn dress(&mut self, id: u32, url: String, body: Vec<u8>, ctype: &str, mut csp: String, public: bool, bad: bool) {
-        let Some(k) = self.split.kids.get(id) else { return }; let (up, tab, g, allow, top, name) = (k.up, k.tab, k.gen_, k.allow, k.top.clone(), k.what.name.clone()); let Some(u) = self.up_of(up) else { return }; let (mut pack, _) = self.extras(&url, bad); if !u.filter { (pack.filter, pack.hide) = Default::default(); }   // límite: los guiones de las extensiones no entran en los marcos
+        let Some(k) = self.split.kids.get(id) else { return }; let (up, tab, g, allow, top, name) = (k.up, k.tab, k.gen_, k.allow, k.top.clone(), k.what.name.clone()); let Some(u) = self.up_of(up) else { return };
+        let Some(k) = self.split.kids.get(id) else { return }; let n = k.node; if k.what.home {   // lo del mismo sitio que la página se queda en ella, si no se le prohíbe nada: ya podía leerlo
+            k.home = !bad && allow == 255 && public == u.public && legible(ctype) && net::origin(&url) == net::origin(&u.url); let old = k.away.take(); if k.home { k.told = true; k.pic = None; drop(old); self.sync(); return self.tell_page(up, In::Guest((n, Some(Box::new(Trip { url, body, ctype: ctype.into(), csp, public, posted: false, hist: 1, sy: 0., pack: Pack::default(), kin: None, own: None }))))); }
+            k.away = old; self.tell_page(up, In::Guest((n, None))); if self.split.kids.l.iter().filter(|k| k.tab == tab && k.away.is_some()).count() >= MANY { return self.loaded(id); }
+        } let (mut pack, _) = self.extras(&url, bad); if !u.filter { (pack.filter, pack.hide) = Default::default(); }   // límite: los guiones de las extensiones no entran en los marcos
         for (k, s) in [(RUN, "sandbox"), (FORMS, "form-action 'none'")] { if allow & k == 0 || bad { csp += ","; csp += s; } } if allow & RUN == 0 || bad { pack.main.clear(); } let opaque = allow & SELF == 0 || bad; let site = if opaque { format!("{NOWHERE} {id}") } else { net::origin(&url) };
         let old = self.split.kids.get(id).and_then(|k| k.away.take()); let kept = old.as_ref().map(|a| a.proc_).filter(|&p| self.split.farm.as_ref().is_some_and(|f| f.procs.iter().any(|q| q.id == p && q.site == site))); let Some(p) = kept.or_else(|| self.hire(id, site, &top)) else { return };
         let from = if u.allow & SELF == 0 { String::new() } else { net::origin(&u.url) + "/" }; let full = self.split.kids.get(id).is_some_and(|k| k.fills()); let kin = Kin { up: up.0, top: tab, name, from, opaque, full }; let Some(k) = self.split.kids.get(id) else { return }; let base = k.spot.bg; k.away = Some(Away::new(p, g, &url, public, pack.filter)); drop(old); self.sync();
@@ -168,19 +173,37 @@ impl App {
 
     // ---------- la web ----------
     /// Le cuenta a la ventana qué quiere la página en sus marcos, si ha cambiado.
-    pub(super) fn wishes(&mut self, l: &crate::wire::Link) {
-        let t = &mut self.tabs[self.cur]; let (id, g) = (t.id, t.page_gen); let Some(p) = t.page.as_mut().filter(|p| p.nest_ver != p.dom.ver) else { return }; p.nest_ver = p.dom.ver; let on: Vec<Id> = p.dom.page().filter(|&n| is!(p.dom.n[n].tag, "iframe") && !p.dom.blank(n) && !p.gone.contains(&n)).take(MANY).collect(); if on.is_empty() && p.nest.is_empty() { return; } let mut any = false;
+    pub(super) fn wishes(&mut self, l: &crate::wire::Link, i: usize) {
+        let t = &mut self.tabs[i]; let (id, g) = (t.id, t.page_gen); let Some(p) = t.page.as_mut().filter(|p| p.nest_ver != p.dom.ver) else { return }; p.nest_ver = p.dom.ver; let on: Vec<Id> = p.dom.page().filter(|&n| is!(p.dom.n[n].tag, "iframe") && (!p.dom.blank(n) || p.led.contains(&n)) && !p.gone.contains(&n)).take(CROWD).collect(); if on.is_empty() && p.nest.is_empty() { return; } let (mut any, mut here, mut lost) = (false, vec![], vec![]);
         p.nest.retain(|n, x| { let ok = on.contains(n); if !ok { any = true; if *x != Inner::default() { l.send(id, g, Out::Inner((*n, None))); } } ok });
         for n in on {
-            let d = &p.dom; let sand = d.attr_opt(n, a!("sandbox")).map(|s| s.text()); let doc = d.attr_opt(n, a!("srcdoc")).map(|s| s.text()); let mut x = Inner { url: if doc.is_some() { String::new() } else { p.link(d.attr(n, a!("src"))) }, csp: String::new(), name: d.attr(n, a!("name")).text(), doc, sand, full: d.has(n, a!("allowfullscreen")) || d.has(n, a!("webkitallowfullscreen")) || d.attr(n, a!("allow")).has(b"fullscreen") }; x.csp = if x.doc.is_some() { p.csp.text() } else { p.csp.hand(&p.url, &x.url, &d.attr(n, a!("allow")).text()) }; x.full &= p.csp.may("fullscreen", &p.url) && (x.doc.is_some() || p.csp.may("fullscreen", &x.url));
-            let bad = x.doc.is_none() && (!web(&x.url) || !p.csp.url("frame", &upgrade(&p.url, x.url.clone()), false)); let url = std::mem::take(&mut x.url); if bad { x = Inner::default(); } else { x.url = url.clone(); } if p.nest.get(&n) == Some(&x) { continue; } if bad { if web(&url) { p.note(format!("Marco bloqueado: la propia web lo prohíbe (CSP). {url}")); } } else { l.send(id, g, Out::Inner((n, Some(Box::new(x.clone()))))); } p.nest.insert(n, x); any = true;
+            let d = &p.dom; let at = d.doc_of(n); let (me, csp) = (p.url_of(at), p.csp_of(at)); let mut under = vec![]; let mut o = at; while o != DOC { under.push(p.url_of(o).to_string()); o = d.host(o).map_or(DOC, |f| d.doc_of(f)); } let sand = d.attr_opt(n, a!("sandbox")).map(|s| s.text()); let doc = d.attr_opt(n, a!("srcdoc")).map(|s| s.text()); let led = p.led.contains(&n) && (doc.is_some() || d.blank(n)); let doc = doc.filter(|_| !led); let mut x = Inner { home: p.houses(n), under, url: if doc.is_some() || led { String::new() } else { p.link_of(n, d.attr(n, a!("src"))) }, csp: String::new(), name: d.attr(n, a!("name")).text(), doc, sand, full: d.has(n, a!("allowfullscreen")) || d.has(n, a!("webkitallowfullscreen")) || d.attr(n, a!("allow")).has(b"fullscreen") }; x.csp = if x.doc.is_some() { csp.text() } else { csp.hand(me, &x.url, &d.attr(n, a!("allow")).text()) }; x.full &= csp.may("fullscreen", me) && (x.doc.is_some() || csp.may("fullscreen", &x.url));
+            let bad = !led && x.doc.is_none() && (!web(&x.url) || !csp.url("frame", &upgrade(&p.url, x.url.clone()), false)); let url = std::mem::take(&mut x.url); if bad { x = Inner::default(); } else { x.url = url.clone(); } let was = p.nest.get(&n); if was == Some(&x) { continue; } if x.home && let Some(s) = &x.doc { if was.is_some_and(|w| w.doc.is_none() && *w != Inner::default()) { l.send(id, g, Out::Inner((n, None))); } here.push((n, s.clone())); } else if bad { lost.push(n); if web(&url) { p.note(format!("Marco bloqueado: la propia web lo prohíbe (CSP). {url}")); } } else { l.send(id, g, Out::Inner((n, Some(Box::new(x.clone()))))); } p.nest.insert(n, x); any = true;
         }
-        if any { p.holes.clear(); p.spots.clear(); self.cmd(Cmd::View); }
+        if any { p.holes.clear(); p.spots.clear(); self.cmd(Cmd::View); } for n in lost { self.at_last(i, n); }
+        for (n, s) in here { let Some(p) = &self.tabs[i].page else { return }; let d = p.dom.doc_of(n); let c = Site { url: "about:srcdoc".into(), base: p.base_of(d).into(), cs: UTF8, csp: p.csp_of(d).clone() }; self.lodge(i, n, Some((c, s.into_bytes()))); }
+    }
+    /// Lo que iba a ir en un marco ya ha cargado, o no va a cargar: la página deja de esperarlo.
+    pub(super) fn at_last(&mut self, i: usize, n: Id) { if self.tabs[i].page.as_mut().is_some_and(|p| { p.due.remove(&n); p.nest.contains_key(&n) }) { self.js_do(i, |v| v.fire_at(n, "load")); } }
+    /// Ha llegado a un marco un documento que se queda en la página, o uno que no: entonces el que hubiera se quita.
+    pub(super) fn guest_in(&mut self, i: usize, n: Id, t: Option<Box<Trip>>) {
+        let Some(p) = &self.tabs[i].page else { return }; let got = t.map(|t| { let (b, cs) = plain(t.body, &t.ctype, Some(p.cs_of(p.dom.doc_of(n)))); let mut c = Csp::new(&t.url); c.add(&t.csp, false); (Site { base: t.url.clone(), url: t.url, cs, csp: c.into() }, b) }); self.lodge(i, n, got);
+    }
+    fn lodge(&mut self, i: usize, n: Id, got: Option<(Site, Vec<u8>)>) {
+        if self.tabs[i].page.as_ref().is_none_or(|p| !p.nest.contains_key(&n) || !p.dom.attached(n)) { return; } Page::lodge(&mut self.tabs[i].page, n, got); self.cmd(Cmd::View);
+        let Some(p) = &mut self.tabs[i].page else { return }; if p.has_js() { return self.js(i, 8); } p.sync_sheets(); let l = p.dom.guest(n).map_or(vec![], |g| p.dom.all(g).filter(|&n| is!(p.dom.n[n].tag, "img" | "iframe")).collect()); self.want_css(i, false); self.screen(i, l);
+    }
+    /// Lleva un marco de la página a otra dirección, aunque hasta ahora no hubiera nada en él.
+    pub(super) fn herd(&mut self, i: usize, n: Id, url: &str, post: &[u8]) {
+        let Some(p) = self.tabs.get_mut(i).and_then(|t| t.page.as_mut()) else { return }; if !is!(p.dom.n[n].tag, "iframe") || !p.dom.attached(n) { return; }
+        if let Some(g) = p.dom.guest(n).filter(|_| post.is_empty() && url.contains('#')) && let Some(s) = p.dom.sites.get_mut(&g).filter(|s| bare(&s.url) == bare(url)) { let from = std::mem::replace(&mut s.url, url.into()); if from != url { self.js_do(i, |v| web::hopped(v, g, &from)); } return; }   // solo cambia lo de detrás de la almohadilla
+        if !p.csp_of(p.dom.doc_of(n)).url("frame", &upgrade(&p.url, url.into()), false) { p.note(format!("Marco bloqueado: la propia web lo prohíbe (CSP). {url}")); return; } let Some(l) = link() else { return };
+        if p.nest.get(&n).is_none_or(|x| *x == Inner::default() || (x.home && x.doc.is_some())) { p.led.insert(n); p.nest_ver = !p.dom.ver; } if p.houses(n) { p.due.insert(n); } self.wishes(&l, i); self.tell_out(i, Out::Steer((0, n, url.into(), post.into())));
     }
     /// Y dónde está cada uno. Va siempre justo delante del dibujo en el que se han dejado los huecos.
     pub(super) fn point_out(&mut self, l: &crate::wire::Link) {
         if self.t().page.as_ref().is_none_or(|p| p.nest.is_empty()) || !self.ensure() { return; } let (vw, vh) = (self.vw, self.vh); let t = self.t(); let (id, g, sx, sy) = (t.id, t.page_gen, t.sx, t.sy); let Some(p) = &mut t.page else { return };
-        let mut f = Finder { l: &p.lay, st: &p.sty.v, dom: &p.dom, on: vec![], z: 1., o: (0., 0.) }; if !p.lay.b.0.is_empty() { Walk::new(&p.lay, &p.sty.v, [0, 0, vw, vh], [0.; 2], p.env.vh).go(&mut f, -sx, -sy); } let seen = f.on; p.holes = seen.iter().filter(|s| p.nest.get(&s.0).is_some_and(|x| *x != Inner::default())).map(|s| s.0).collect(); let mut o = vec![];
+        let mut f = Finder { l: &p.lay, st: &p.sty.v, dom: &p.dom, on: vec![], z: 1., o: (0., 0.) }; if !p.lay.b.0.is_empty() { Walk::new(&p.lay, &p.sty.v, [0, 0, vw, vh], [0.; 2], p.env.vh).go(&mut f, -sx, -sy); } let seen = f.on; p.holes = seen.iter().filter(|s| p.dom.guest(s.0).is_none() && p.nest.get(&s.0).is_some_and(|x| *x != Inner::default())).map(|s| s.0).collect(); let mut o = vec![];
         for &n in p.nest.keys().filter(|n| !p.holes.contains(n)) { let [x, y, w, h] = p.lay.pos(n).unwrap_or([sx, sy, 0., 0.]); o.push(Spot { node: n, x: (x - sx) as i32, y: (y - sy) as i32, w: w as i32, h: h as i32, ..Default::default() }); } o.sort_by_key(|s| s.node);
         for (n, [x, y, w, h], c, zoom) in seen { if !p.holes.contains(&n) { continue; } let bg = p.dom.way(n).skip(1).find_map(|k| { let s = p.sty.of.get(k as usize)?[0]; let c = p.sty.v.get(s as usize)?.bg; (c >> 24 == 255).then_some(c) }).unwrap_or(p.back); o.push(Spot { node: n, x: round(x), y: round(y), w: round(x + w) - round(x), h: round(y + h) - round(y), clip: (c[0], c[1], c[2], c[3]), bg, zoom }); }
         if o != p.spots { l.send(id, g, Out::Spots(o.clone())); p.spots = o; }
@@ -196,11 +219,11 @@ impl App {
         let Some(l) = link() else { return false }; let t = &self.tabs[self.cur]; let Some(p) = &t.page else { return false }; let hit = !self.held && n != NONE && p.holes.contains(&n); if hit { l.send(t.id, t.page_gen, Out::Into((n, kind, x, y))); } else if kind == 0 && self.split.within { l.send(t.id, t.page_gen, Out::Into((NONE, 0, x, y))); } if kind == 0 { self.split.within = hit; } hit
     }
     pub(super) fn tell_out(&self, i: usize, m: Out) { if let (Some(l), Some(t)) = (link(), self.tabs.get(i)) { l.send(t.id, t.page_gen, m); } }
-    /// Un enlace o un formulario para otra página: la que contiene a esta, la primera de todas, o uno de sus marcos. Dice si lo ha llevado.
-    // límite: un formulario con `post` para un marco vacío se queda en esta
-    pub(super) fn aimed(&mut self, i: usize, name: &str, url: &str, post: &[u8]) -> bool {
-        if link().is_none() { return false; } let Some(p) = self.tabs.get_mut(i).and_then(|t| t.page.as_mut()) else { return false }; let kin = |f: fn(&Kin) -> u32| p.kin.as_ref().map(f); let (to, n) = match &name.to_ascii_lowercase()[..] { "" | "_self" | "_blank" => return false, "_top" => (kin(|k| k.top), NONE), "_parent" => (kin(|k| k.up), NONE), _ => { let n = p.dom.page().find(|&n| is!(p.dom.n[n].tag, "iframe") && p.dom.attr(n, a!("name")) == name.as_bytes()); (n.map(|_| 0), n.unwrap_or(NONE)) } }; let Some(to) = to else { return false };
-        if n != NONE && !p.nest.contains_key(&n) { if post.is_empty() { p.dom.set_attr(n, a!("src"), url.as_bytes()); p.dom.evict(n); p.style_dirty = true; p.layout_dirty = true; self.cmd(Cmd::View); } return post.is_empty(); } self.tell_out(i, Out::Steer((to, n, url.into(), post.into()))); true
+    /// Un enlace o un formulario de donde está el nodo `from` para otra página: el marco en el que está, la que contiene a esta, la primera de todas, o uno de sus marcos. Dice si lo ha llevado.
+    pub(super) fn aimed(&mut self, i: usize, from: Id, name: &str, url: &str, post: &[u8]) -> bool {
+        if link().is_none() { return false; } let Some(p) = self.tabs.get(i).and_then(|t| t.page.as_ref()) else { return false }; let (kin, mine) = (p.kin.as_ref(), p.dom.frame_of(from)); let mut out = |to: Option<u32>| to.map(|to| self.tell_out(i, Out::Steer((to, NONE, url.into(), post.into())))).is_some();
+        let n = match &name.to_ascii_lowercase()[..] { "_blank" => return false, "" | "_self" => mine, "_top" => return out(kin.map(|k| k.top)), "_parent" => match mine { Some(f) => p.dom.frame_of(f), None => return out(kin.map(|k| k.up)) }, _ => p.dom.page().find(|&n| is!(p.dom.n[n].tag, "iframe") && p.dom.attr(n, a!("name")) == name.as_bytes()) };
+        n.map(|n| self.herd(i, n, url, post)).is_some()
     }
     /// El tamaño de las páginas es cosa de la ventana: se le pide, si no es este su proceso.
     pub(super) fn tell_zoom(&self, d: f32) -> bool { let (Some(l), Some(t)) = (link(), self.tabs.get(self.cur)) else { return false }; l.send(t.id, t.page_gen, Out::Spare((d, Mods { ctrl: true, ..Default::default() }))); true }

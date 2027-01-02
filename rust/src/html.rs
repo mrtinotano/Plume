@@ -19,11 +19,13 @@ struct Attr { name: Atom, val: Span, next: u32 }
 
 /// A qué `<slot>` va cada hijo de un elemento con sombra, y qué enseña cada uno.
 #[derive(Default)] struct Slots { of: Map<Id, Id>, by: Map<Id, Vec<Id>> }
+/// Dirección de un documento de los que van en un marco, desde dónde cuentan las suyas, en qué está escrito y lo que se prohíbe.
+#[derive(Clone)] pub struct Site { pub url: String, pub base: String, pub cs: crate::charset::Charset, pub csp: std::sync::Arc<crate::csp::Csp> }
 #[derive(Default)]
 pub struct Dom {
     pub n: Tree<Node>, attrs: Vec<Attr>, cls: Vec<Atom>, src: Vec<u8>, extra: Vec<u8>, pub html: Id, pub head: Id, pub body: Id,
     /// Texto de las etiquetas y atributos usados, contenido de cada `<template>`, padres con los hijos sin renumerar y huecos libres.
-    names: Map<Atom, Box<str>>, tpl: Map<Id, Id>, /** el documento que lleva dentro cada `<iframe>` vacío */ guests: Map<Id, Id>, /** la sombra de cada elemento que la tiene, y cómo se reparten sus hijos (se calcula al pedirlo) */ pub shadows: Map<Id, Id>, slots: RefCell<Map<Id, Slots>>, /** se ha cerrado alguno, y sus hojas de estilo ya no cuentan */ pub shut: bool, stale: Vec<Id>, free: Vec<Id>, free_a: Vec<u32>, /** números que han pasado de un nodo a otro desde la última vez que se calcularon los estilos */ pub reborn: Vec<Id>, /** los `<video>` y `<audio>` nuevos */ pub av: Vec<Id>,
+    names: Map<Atom, Box<str>>, tpl: Map<Id, Id>, /** el documento que lleva dentro cada `<iframe>` vacío */ guests: Map<Id, Id>, /** lo que es de cada documento que ha venido de la red a un marco */ pub sites: Map<Id, Site>, /** de qué documento son los nodos sueltos que no son del principal */ docs: Map<Id, Id>, /** la sombra de cada elemento que la tiene, y cómo se reparten sus hijos (se calcula al pedirlo) */ pub shadows: Map<Id, Id>, slots: RefCell<Map<Id, Slots>>, /** se ha cerrado alguno, y sus hojas de estilo ya no cuentan */ pub shut: bool, stale: Vec<Id>, free: Vec<Id>, free_a: Vec<u32>, /** números que han pasado de un nodo a otro desde la última vez que se calcularon los estilos */ pub reborn: Vec<Id>, /** los `<video>` y `<audio>` nuevos */ pub av: Vec<Id>,
     /// Sube con cada cambio del árbol, y cuándo toca limpiar `extra`.
     pub ver: u32, limit: usize,
     /// Elementos propios que ya se sabe cómo son, el que nombra la dirección (`#…`), los controles mal rellenados y lo que está a pantalla completa.
@@ -213,6 +215,15 @@ impl Dom {
     pub fn blank(&self, n: Id) -> bool { let s = self.attr(n, a!("src")).trim_ascii().to_ascii_lowercase(); is!(self.n[n].tag, "iframe") && (s.is_empty() || s.starts_with(b"about:blank") || s.starts_with(b"javascript:")) && !self.has(n, a!("srcdoc")) && self.attr_opt(n, a!("sandbox")).is_none_or(|s| s.to_ascii_lowercase().has(b"allow-same-origin")) }
     /// El documento que lleva dentro un marco, y el marco en el que está un documento.
     pub fn guest(&self, n: Id) -> Option<Id> { self.guests.get(&n).copied() }
+    /// El documento de un nodo, aunque esté suelto.
+    pub fn doc_of(&self, n: Id) -> Id { let t = self.top(n); if t == DOC || is!(self.n[t].tag, "#document") { t } else if self.docs.is_empty() { DOC } else { self.docs.get(&t).copied().filter(|&d| is!(self.n[d].tag, "#document")).unwrap_or(DOC) } }
+    /// Apunta de qué documento es un nodo suelto.
+    pub fn of_doc(&mut self, n: Id, doc: Id) { if doc != DOC { self.docs.insert(n, doc); } else if !self.docs.is_empty() { self.docs.remove(&n); } }
+    /// Lo del documento `d`. Uno vacío, de los que llena la propia página, lo tiene del que lo contiene. Nada: es como la página.
+    pub fn site(&self, mut d: Id) -> Option<&Site> { if self.sites.is_empty() { return None; } while d != NONE && d != DOC { if let Some(s) = self.sites.get(&d) { return Some(s); } d = self.doc_of(self.host(d)?); } None }
+    pub fn site_of(&self, n: Id) -> Option<&Site> { if self.sites.is_empty() { None } else { self.site(self.doc_of(n)) } }
+    /// El marco en el que está el documento de un nodo; ninguno, si es el de la página.
+    pub fn frame_of(&self, n: Id) -> Option<Id> { if self.guests.is_empty() { None } else { self.host(self.doc_of(n)) } }
     pub fn host(&self, t: Id) -> Option<Id> { let h = self.n[t].form; (h != NONE && self.guest(h) == Some(t)).then_some(h) }
     /// ¿Está en un marco al que la web no deja ejecutar nada (`sandbox` sin `allow-scripts`)?
     pub fn mute(&self, n: Id) -> bool { let mut t = self.top(n); while let Some(h) = self.host(t) { if self.attr_opt(h, a!("sandbox")).is_some_and(|s| !s.to_ascii_lowercase().has(b"allow-scripts")) { return true; } t = self.top(h); } false }
@@ -224,7 +235,7 @@ impl Dom {
     pub fn page(&self) -> impl Iterator<Item = Id> + '_ { let mut s: Vec<Id> = self.shadows.values().copied().filter(|&s| self.attached(s)).collect(); s.sort_unstable(); self.all(DOC).chain(self.guests.values().copied().filter(|&g| self.attached(g)).flat_map(|g| self.all(g))).chain(s.into_iter().flat_map(|s| self.all(s))) }
     pub fn contains(&self, a: Id, b: Id) -> bool { self.up(b).any(|x| x == a) }
     /// Suelta un nodo que ya nadie puede alcanzar.
-    pub fn release(&mut self, n: Id) { let mut i = self.n[n].attrs; while i != NONE { self.free_a.push(i); i = self.attrs[i as usize].next; } self.tpl.remove(&n); self.guests.remove(&n); if self.shadows.remove(&n).is_some() { self.slots.get_mut().remove(&n); } self.n[n] = Node { fl: FREE, ..BLANK }; self.free.push(n); }
+    pub fn release(&mut self, n: Id) { let mut i = self.n[n].attrs; while i != NONE { self.free_a.push(i); i = self.attrs[i as usize].next; } self.tpl.remove(&n); self.guests.remove(&n); self.docs.remove(&n); self.sites.remove(&n); if self.shadows.remove(&n).is_some() { self.slots.get_mut().remove(&n); } self.n[n] = Node { fl: FREE, ..BLANK }; self.free.push(n); }
     /// Rehace `extra` sin los textos que se han ido cambiando por otros.
     pub fn tidy(&mut self) {
         if self.extra.len() < self.limit.max(512 << 10) { return; } let old = std::mem::take(&mut self.extra); let (mut o, mut cls) = (Vec::with_capacity(old.len() / 2), Vec::with_capacity(self.cls.len() / 2));

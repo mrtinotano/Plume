@@ -176,6 +176,7 @@ pub fn pev(p: &mut Slot, s: &str) -> String { Page::js(p, |v: &mut Vm| ev(v, s))
 fn log(p: &mut Slot) -> String { if let Some(l) = Page::js(p, |v| std::mem::take(&mut v.log)) { return l.join("|"); } p.as_mut().map_or(String::new(), |p| std::mem::take(&mut p.log).join("|")) }
 /// Página ya cargada y una lista de `expresión ==> resultado`; `espera`: deja acabar lo que esté a medias.
 /// Lo que dice una página al preguntarle varias cosas, y lo que haya dejado en la consola.
+#[test] #[ignore] fn pagina_suelta() { let s = std::fs::read_to_string(std::env::var("PAG").expect("falta el archivo en PAG")).unwrap(); for s in s.split("\n###\n") { let (html, l) = s.split_once("\n===\n").unwrap_or((s, "")); let l: Vec<String> = l.lines().filter(|l| !l.trim().is_empty()).map(String::from).collect(); let mut p = load(html); drive(&mut p, &[], 1500); for q in l { let r = pev(&mut p, &q); drive(&mut p, &[], 60); println!("{q}\n   ==> {r}   {}", log(&mut p)); } } }
 pub fn asks(html: &str, l: &[String]) -> Vec<String> { let mut p = load(html); drive(&mut p, &[], 1500); l.iter().map(|q| { let r = pev(&mut p, q); let c = log(&mut p); if c.is_empty() { r } else { format!("!{c}") } }).collect() }
 fn all(html: &str, cases: &str) { all_with(html, cases, 0); all_with(html, cases, 60); }
 fn all_with(html: &str, cases: &str, stress: u32) {
@@ -630,7 +631,7 @@ fn all_with(html: &str, cases: &str, stress: u32) {
 /// Un marco sin dirección tiene su documento y su ventana, sin mezclarse con la página; los que cargan otra cosa, o no dejan mirar dentro, no dan nada.
 #[test] fn pagina_marcos() { all(r#"<!doctype html><style>*{margin:0}p{color:red}iframe{border:0;display:block}body{color:blue;font-size:30px}</style><script>var l = [], r = []</script><iframe id=a onload="l.push('a')"></iframe><iframe id=b src="https://otro.test/"></iframe><iframe id=s sandbox></iframe><iframe id=t srcdoc="x"></iframe><iframe id=m sandbox="allow-same-origin"></iframe><p id=p>x</p>"#, r#"
     l.join() ==> a
-    [b, s, t].map(f => { const w = f.contentWindow; try { w.document } catch (e) { return f.contentDocument + e.name + (w.parent === window) + (w === f.contentWindow) } }).join() ==> nullSecurityErrortruetrue,nullSecurityErrortruetrue,nullSecurityErrortruetrue
+    [b, s].map(f => { const w = f.contentWindow; try { w.document } catch (e) { return f.contentDocument + e.name + (w.parent === window) + (w === f.contentWindow) } }).join() ==> nullSecurityErrortruetrue,nullSecurityErrortruetrue
     var d = a.contentDocument, w = a.contentWindow; [d === a.contentDocument, w.document === d, w.parent === window, w.top === window, w.window === w, w.frameElement === a, d.defaultView === w, d !== document, d.body.isConnected].every(x => x) ==> true
     d.body.innerHTML = '<style>p{width:50px;height:20px}#p{height:99px}</style><p id=q>hola</p>'; var q = d.getElementById('q'), c = getComputedStyle(q); [c.color, c.width, c.height, c.fontSize].join() ==> rgb(0, 0, 0),50px,20px,16px
     [getComputedStyle(p).color, p.offsetWidth, p.offsetHeight < 99, document.getElementById('q'), d.getElementById('p')].join() ==> rgb(255, 0, 0),800,true,,
