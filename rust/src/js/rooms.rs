@@ -42,7 +42,9 @@ impl Vm {
     /// Las propiedades de un objeto, tal como están.
     pub(super) fn props_of(&self, o: O) -> Vec<(K, u8, V)> { let x = self.h.o(o); self.h.shapes[x.shape as usize].keys.iter().zip(x.slots.iter()).filter(|k| k.0.0 != NOK).map(|(k, v)| (k.0, k.1, v)).collect() }
     /// Deja un objeto global como si acabara de hacerse.
-    pub(super) fn fresh_globe(&mut self, o: O) { let l = self.d.globe.clone(); self.h.bytes += l.len() * 40; self.h.renew(o); for (k, fl, v) in l { self.h.add(o, k, fl, v); } }
+    pub(super) fn fresh_globe(&mut self, o: O) { let l = self.d.globe.clone(); self.h.bytes += l.len() * 40; self.h.renew(o); for (k, fl, v) in l { let v = if k == k::eval && let V::Obj(e) = v && let Kind::Native { f, magic, .. } = *self.h.k(e) { V::Obj(self.func("eval", 1, f, false, magic)) } else { v }; self.h.add(o, k, fl, v); } }
+    /// La habitación de ese `eval`: cada ventana tiene el suyo, y lo que ejecuta es siempre de ella.
+    pub fn room_of_eval(&self, e: O) -> u32 { if self.rooms.is_empty() { return self.room; } let has = |g: O| g != O(0) && self.h.own(g, k::eval).is_some_and(|(i, _)| self.h.o(g).slots.at(i) == V::Obj(e)); if has(self.gl) { return self.room; } self.yards().find(|r| has(r.1.gl)).map_or(self.room, |r| r.0) }
     pub(super) fn mark_rooms(&mut self) {
         if self.rooms.is_empty() { return; } let mut used = vec![false; self.rooms.len()]; for s in &self.scripts { if let Some(u) = used.get_mut(s.room.get() as usize) { *u = true; } } for f in &self.fr { if let Some(u) = used.get_mut(f.room as usize) { *u = true; } } used[self.room as usize] = true;
         for (i, r) in self.rooms.iter_mut().enumerate() { if !r.open && !used[i] { r.gl = O(0); r.glex = Map::default(); } let h = &mut self.h; r.each(&mut |v| h.mark(v)); }

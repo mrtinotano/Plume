@@ -1,4 +1,5 @@
 //! Motor de JavaScript propio: intérprete sin generar código máquina, con límites de tiempo y memoria por página.
+pub mod attrs;
 pub mod base;
 pub mod big;
 pub mod bytes;
@@ -78,7 +79,7 @@ impl Vm {
     pub fn alias(&mut self, o: O, from: &str, to: &[K]) { let k = self.h.atom(from); let Some((i, _)) = self.h.own(o, k) else { return }; let v = self.h.o(o).slots.at(i); for &k in to { self.h.put(o, k, v, WC); } }
     fn sym(&self, s: &str) -> K { match s { "iterator" => k::s_iterator, "asyncIterator" => k::s_asyncIterator, "hasInstance" => k::s_hasInstance, "toPrimitive" => k::s_toPrimitive, "match" => k::s_match, "matchAll" => k::s_matchAll, "replace" => k::s_replace, "search" => k::s_search, "split" => k::s_split, "species" => k::s_species, "dispose" => k::s_dispose, "asyncDispose" => k::s_asyncDispose, _ => k::s_toStringTag } }
     /// Constructor global con su prototipo.
-    pub fn class(&mut self, name: &str, len: u8, f: Nf, parent: Option<O>) -> (O, O) { let base = parent.unwrap_or(self.p.object); let p = self.h.alloc(Kind::Plain, Some(base)); (self.class_with(name, len, f, p), p) }
+    pub fn class(&mut self, name: &str, len: u8, f: Nf, parent: Option<O>) -> (O, O) { let base = parent.unwrap_or(self.p.object); let p = self.h.alloc(Kind::Plain, Some(base)); let c = self.class_with(name, len, f, p); if let Some(b) = parent && let Some((i, _)) = self.h.own(b, k::constructor) && let V::Obj(b) = self.h.o(b).slots.at(i) { self.h.set_proto(c, Some(b)); } (c, p) }
     pub fn class_with(&mut self, name: &str, len: u8, f: Nf, p: O) -> O { let c = self.func(name, len, f, true, NOK); self.h.add(c, k::prototype, 0, V::Obj(p)); self.h.put(p, k::constructor, V::Obj(c), WC); self.global(name, V::Obj(c)); c }
     pub fn global(&mut self, name: &str, v: V) { let (g, k) = (self.gl, self.h.atom(name)); self.h.put(g, k, v, WC); }
     pub fn tag(&mut self, o: O, s: &str) { let s = self.new_str(s); self.h.put(o, k::s_toStringTag, s, CF); }

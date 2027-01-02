@@ -196,7 +196,7 @@ fn all_with(html: &str, cases: &str, stress: u32) {
     run(&mut p, 1500.); ok(&mut p, "[l.join(), m.playState, getComputedStyle(a).opacity, getComputedStyle(a).transform, a.getAnimations().length].join('|')", "fin 1000,true|finished|1|none|0");
     ok(&mut p, "l = []; m = a.animate({ opacity: [0, 1] }, { duration: 100, fill: 'forwards', easing: 'ease-in' }); m.pause(); m.currentTime = 50; m.oncancel = () => l.push('no'); m.finished.catch(e => l.push(e.name)); m.playState + m.currentTime + (getComputedStyle(a).opacity < .5)", "paused50true"); run(&mut p, 3000.); ok(&mut p, "m.currentTime + ''; m.cancel(); m.playState + getComputedStyle(a).opacity", "idle1"); drive(&mut p, &[], 60); ok(&mut p, "l.join()", "no,AbortError");
     ok(&mut p, "l = []; m = a.animate({ width: ['10px', '20px'] }, { duration: 100, fill: 'both' }); m.finish(); m.playState + a.offsetWidth", "finished20"); run(&mut p, 3100.); run(&mut p, 3200.); ok(&mut p, "a.offsetWidth + ''; m.reverse(); m.playState", "running"); run(&mut p, 3250.); ok(&mut p, "a.offsetWidth + m.playState", "15running"); run(&mut p, 4000.); ok(&mut p, "m.cancel(); a.offsetWidth > 500", "true");
-    ok(&mut p, "l = []; for (const k of ['transitionrun', 'transitionstart', 'transitionend']) t.addEventListener(k, e => l.push(e.type + ':' + e.propertyName + ':' + e.elapsedTime + (e instanceof TransitionEvent) + e.isTrusted)); t.ontransitionend = e => l.push('on'); getComputedStyle(t).opacity; t.style.opacity = '0'; getComputedStyle(t).opacity", "1"); run(&mut p, 4500.); ok(&mut p, "getComputedStyle(t).opacity", "0.5"); run(&mut p, 5100.); ok(&mut p, "l.join() + getComputedStyle(t).opacity", "transitionrun:opacity:0truetrue,transitionstart:opacity:0truetrue,on,transitionend:opacity:1truetrue0");
+    ok(&mut p, "l = []; for (const k of ['transitionrun', 'transitionstart', 'transitionend']) t.addEventListener(k, e => l.push(e.type + ':' + e.propertyName + ':' + e.elapsedTime + (e instanceof TransitionEvent) + e.isTrusted)); t.ontransitionend = e => l.push('on'); getComputedStyle(t).opacity; t.style.opacity = '0'; getComputedStyle(t).opacity", "1"); run(&mut p, 4500.); ok(&mut p, "getComputedStyle(t).opacity", "0.5"); run(&mut p, 5100.); ok(&mut p, "l.join() + getComputedStyle(t).opacity", "transitionrun:opacity:0truetrue,transitionstart:opacity:0truetrue,transitionend:opacity:1truetrue,on0");
     ok(&mut p, "l = []; a.animate(null, 10).onfinish = () => l.push(1); new Animation(new KeyframeEffect(null, [], 5)).play(); a.animate([{ color: 'red;}body{display:none' }], 1e3); try { a.animate([{ left: 'x' }, {}, { left: '3px', offset: .5 }], { duration: 10, iterations: Infinity }).cancel() } catch (e) { l.push(e + '') } getComputedStyle(document.body).display", "block"); run(&mut p, 5300.); ok(&mut p, "l.join()", "1"); ok(&mut p, "a.remove(); document.getAnimations().length", "0"); run(&mut p, 5400.); assert_eq!(log(&mut p), "");
     let mut p = start("<style>@keyframes z{to{left:9px}}#a{animation:z 1s 2}</style><div id=a></div><script>var l = []; document.addEventListener('animationend', e => l.push(e.animationName + e.elapsedTime + e.target.id)); document.addEventListener('animationiteration', e => l.push('i' + e.elapsedTime))</script>"); run(&mut p, 1100.); run(&mut p, 2500.); ok(&mut p, "l.join() + getComputedStyle(a).animationName + getComputedStyle(a).animationDuration", "i1,z2az1s");
 }
@@ -286,7 +286,7 @@ fn all_with(html: &str, cases: &str, stress: u32) {
     var r = document.createElement('div'); r.append('a', 'b', '', 'c'); r.normalize(); r.childNodes.length + r.textContent ==> 1abc
 "#); }
 #[test] fn eventos() { all(r#"<body onclick="window.cu = (window.cu || 0) + 1"><div id=a><button id=b onclick="this.hecho = event.type; return false">x</button></div><script>var L = []; document.addEventListener('DOMContentLoaded', () => L.push('dcl ' + document.readyState)); window.addEventListener('load', () => L.push('load ' + document.readyState)); onload = () => L.push('onload'); L.push(document.readyState)</script>"#, r#"
-    L.join() ==> loading,dcl interactive,onload,load complete
+    L.join() ==> loading,dcl interactive,load complete,onload
     var a = document.getElementById('a'), b = document.getElementById('b'), O = []; const no = e => O.push(e.eventPhase + e.currentTarget.tagName); a.addEventListener('click', no); a.addEventListener('click', no, true); b.addEventListener('click', no); b.click(); O.join() ==> 1DIV,2BUTTON,3DIV
     b.hecho + cu ==> click1
     a.removeEventListener('click', no); a.removeEventListener('click', no, true); O = []; b.click(); O.join() ==> 2BUTTON
@@ -589,7 +589,7 @@ fn all_with(html: &str, cases: &str, stress: u32) {
 "#); }
 /// Lo que sale de cada pieza, muestra a muestra, calculado de un tirón y sin altavoz.
 #[test] fn pagina_sonido_mezclado() { all(r#"<!doctype html><script>var r, z, f = v => +v.toFixed(3), hz = 44100, go = (n, make, ch = 1) => { const x = new OfflineAudioContext(ch, n, hz); make(x, x.destination); r = z = null; x.startRendering().then(b => { z = b; r = b.getChannelData(0) }); return 0 },
-        top = (a, b) => f(r.subarray(a, b).reduce((m, v) => Math.max(m, Math.abs(v)), 0)), tono = (x, t, h, d, at = 0) => { const o = x.createOscillator(); o.type = t; o.frequency.value = h; o.connect(d); o.start(at); return o }, buf = (x, l, rate = hz) => { const b = x.createBuffer(1, l.length, rate); b.getChannelData(0).set(l); const s = x.createBufferSource(); s.buffer = b; return s }</script>"#, r#"
+        tope = (a, b) => f(r.subarray(a, b).reduce((m, v) => Math.max(m, Math.abs(v)), 0)), tono = (x, t, h, d, at = 0) => { const o = x.createOscillator(); o.type = t; o.frequency.value = h; o.connect(d); o.start(at); return o }, buf = (x, l, rate = hz) => { const b = x.createBuffer(1, l.length, rate); b.getChannelData(0).set(l); const s = x.createBufferSource(); s.buffer = b; return s }</script>"#, r#"
     go(1000, (x, d) => { const g = x.createGain(); g.gain.value = .5; tono(x, 'sine', 441, g); g.connect(d) }) ==> 0
     [r.length, z.sampleRate, z.numberOfChannels, f(r[0]), f(r[25]), f(r[50]), f(r[75]), f(r[525])].join() ==> 1000,44100,1,0,0.5,0,-0.5,0.5
     go(1000, (x, d) => { const g = x.createGain(); g.gain.setValueAtTime(0, 0).linearRampToValueAtTime(1, 500 / hz).setValueAtTime(.25, 600 / hz).exponentialRampToValueAtTime(1, 800 / hz); g.connect(d); const c = x.createConstantSource(); c.connect(g); c.start(); c.stop(900 / hz) }) ==> 0
@@ -601,17 +601,17 @@ fn all_with(html: &str, cases: &str, stress: u32) {
     go(2000, (x, d) => { const e = x.createDelay(), g = x.createGain(); e.delayTime.value = 500 / hz; g.gain.value = .5; const s = buf(x, [1]); s.connect(e); e.connect(d); e.connect(g); g.connect(e); s.start() }) ==> 0
     [...r].map((v, i) => [i, f(v)]).filter(v => v[1]).join(' ') ==> 500,1 1128,0.5 1756,0.25
     go(9000, (x, d) => { const b = x.createBiquadFilter(); b.frequency.value = 500; b.connect(d); tono(x, 'sine', 8000, b); const c = new BiquadFilterNode(x, { type: 'highpass', frequency: 5000 }); c.connect(d); tono(x, 'sine', 100, c) }) ==> 0
-    top(4000) < .01 ==> true
+    tope(4000) < .01 ==> true
     go(9000, (x, d) => { const b = x.createBiquadFilter(); b.connect(d); b.frequency.value = 8000; tono(x, 'sine', 300, b) }) + (() => { const x = new OfflineAudioContext(1, 1, hz), b = x.createBiquadFilter(), m = new Float32Array(3), p = new Float32Array(3); b.frequency.value = 1000; b.getFrequencyResponse(new Float32Array([10, 1000, 10000]), m, p); return ' ' + [f(m[0]), f(m[1]), m[2] < .02, f(p[1])] })() ==> 0 1,1.122,true,-1.571
-    top(4000) ==> 1.001
+    tope(4000) ==> 1.001
     go(3000, (x, d) => { const c = x.createConvolver(); c.normalize = false; c.buffer = buf(x, Array.from({ length: 1300 }, (_, i) => i === 0 ? 1 : i === 1200 ? .5 : 0)).buffer; c.connect(d); const s = buf(x, [1, .5]); s.connect(c); s.start() }) ==> 0
     [...r].map((v, i) => [i, f(v)]).filter(v => v[1]).join(' ') ==> 512,1 513,0.5 1712,0.5 1713,0.25
     go(1000, (x, d) => { const p = x.createStereoPanner(); p.pan.value = 1; p.connect(d); tono(x, 'square', 100, p) }, 2) ==> 0
-    top(0, 900) + ' ' + (z.getChannelData(1)[100] > .9) ==> 0 true
+    tope(0, 900) + ' ' + (z.getChannelData(1)[100] > .9) ==> 0 true
     go(1000, (x, d) => { const p = x.createPanner(); p.setPosition(-3, 0, 0); p.connect(d); const c = x.createConstantSource(); c.connect(p); c.start() }, 2) ==> 0
     [r[500], z.getChannelData(1)[500]].map(f).join() ==> 0.333,0
     go(20000, (x, d) => { const c = x.createDynamicsCompressor(); c.connect(d); tono(x, 'sine', 1000, c) }) ==> 0
-    top(15000) > .2 && top(15000) < .9 ==> true
+    tope(15000) > .2 && tope(15000) < .9 ==> true
     go(3000, (x, d) => { const w = x.createWaveShaper(); w.curve = new Float32Array([-1, 0, .5]); w.connect(d); const c = x.createConstantSource(); c.connect(w); c.start(); const m = x.createChannelMerger(2), s = x.createChannelSplitter(2), q = tono(x, 'sine', 441, m); m.connect(s); s.connect(d, 1) }) ==> 0
     [r[25], r[2000]].map(f).join() ==> 0.5,0.5
     go(3000, (x, d) => { const o = new OscillatorNode(x, { type: 'custom', frequency: 441, periodicWave: new PeriodicWave(x, { real: [0, 0, 0], imag: [0, 1, 0] }) }); o.connect(d); o.start(); window.a = x.createAnalyser(); a.fftSize = 1024; a.smoothingTimeConstant = 0; o.connect(a) }) ==> 0
@@ -723,7 +723,7 @@ fn all_with(html: &str, cases: &str, stress: u32) {
     var o = {}; o.f = x.doble; o.f(4) + [3, 1, 2].sort((a, b) => x.doble(a) - x.doble(b)).join('') ==> 8123
     var w3 = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.fromHex('0061736d01000000010a025f017f0160017f017f030403010101050502000104010' + '70d0301730000017400010' + '16d00020a3b030f002000fb0000fb020000fb1cfb1d0b12002000450' + '47f41070520004101' + '6b12010b0b16004208200036420100410828020042082842' + '01006a0b'))).exports; [w3.s(5), w3.s(0x40000000), w3.t(1e5), w3.m(9)].join() ==> 5,-1073741824,7,9
     var t64 = new WebAssembly.Table({ initial: 10n, maximum: 20n, element: 'anyref', address: 'i64' }, 7); t64.set(2n, 'a'); [t64.length, t64.grow(2n), t64.get(1n), t64.get(2n), t64.get(11n)].join() + typeof t64.length ==> 10,10,7,a,bigint
-    Object.keys(Object.getOwnPropertyDescriptor(window, 'visualViewport')).join() ==> value,writable,enumerable,configurable
+    Object.keys(Object.getOwnPropertyDescriptor(window, 'visualViewport')).join() ==> get,set,enumerable,configurable
     imp.e.di = () => x2.doble(4) + x2.fuera2; var x2 = new WebAssembly.Instance(m, imp).exports; x2.fuera() ==> 0
     imp.e.di = n => n < -20 ? 1 : x3.fuera(); var veces = 0; imp.e.di = () => ++veces < 50 ? x3.fuera() + 1 : 0; var x3 = new WebAssembly.Instance(m, imp).exports; x3.fuera() + ',' + veces ==> 49,50
     new WebAssembly.RuntimeError('a') + ',' + (new WebAssembly.LinkError instanceof Error) + ',' + Object.prototype.toString.call(WebAssembly) ==> RuntimeError: a,true,[object WebAssembly]
