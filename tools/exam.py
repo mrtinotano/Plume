@@ -6,10 +6,14 @@ TESTS: a copy of github.com/tc39/test262. PROGRAM: what `cargo test --no-run` bu
 """
 import collections, os, pathlib, re, subprocess, sys, threading, time
 
+def frugal():
+    """A test that eats memory must take down its own program, not the machine."""
+    import resource; resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
+
 def part(prog, root, only, k, n, lines):
     done = 0
     while True:
-        p = subprocess.Popen([prog, '--exact', 'js::tests_262::examen', '--ignored', '--nocapture', '--test-threads=1'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf8', errors='replace', env=os.environ | {'T262': str(root), 'T262_ONLY': only, 'T262_PART': f'{k}/{n}', 'T262_SKIP': str(done), 'NAV_MUDO': '1'})
+        p = subprocess.Popen([prog, '--exact', 'js::tests_262::examen', '--ignored', '--nocapture', '--test-threads=1'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf8', errors='replace', env=os.environ | {'T262': str(root), 'T262_ONLY': only, 'T262_PART': f'{k}/{n}', 'T262_SKIP': str(done), 'NAV_MUDO': '1'}, preexec_fn=frugal if sys.platform == 'linux' else None)
         last = [time.time()]; now = ''; ended = False
         def watch():
             while p.poll() is None:

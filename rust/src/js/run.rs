@@ -11,15 +11,15 @@ use std::rc::Rc;
 /// Tipo de llamada: normal, con `new`, asíncrona (su promesa y, si ya esperó algo, dónde se guardó) o generador.
 #[derive(Clone, Copy)] pub enum Fk { Plain, New, Async(O, u32), Gen(O) }
 pub struct Frame { pub code: Rc<Code>, pub pc: u32, pub fp: u32, pub func: O, pub nt: V, pub k: Fk }
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Cs { Start, Paused, Waiting, Running, Done }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Cs { Start, Paused, Waiting, Running, Done, /** asíncrono terminado que espera el valor de un `return` */ Drain }
 /// Función parada a medias: su llamada y su trozo de pila.
-pub struct Co { pub fr: Option<Frame>, pub stack: Vals, pub state: Cs, /** peticiones pendientes de un generador asíncrono */ pub q: VecDeque<(u8, V, O)> }
+pub struct Co { pub fr: Option<Frame>, pub stack: Vals, pub state: Cs, /** es de un generador asíncrono */ pub asy: bool, /** peticiones pendientes de un generador asíncrono */ pub q: VecDeque<(u8, V, O)> }
 /// Qué hacer tras una operación: seguir, entrar en otra función o volver.
 enum Go { Next(usize), Frame, Done(Option<V>) }
 impl Co { pub fn each(&self, f: &mut dyn FnMut(V)) { for v in self.stack.iter() { f(v); } if let Some(r) = &self.fr { r.each(f); } for q in &self.q { f(q.1); f(V::Obj(q.2)); } } }
 impl Frame { pub fn each(&self, f: &mut dyn FnMut(V)) { f(V::Obj(self.func)); f(self.nt); match self.k { Fk::Async(p, c) => { f(V::Obj(p)); if c != NIL { f(V::Obj(O(c))); } } Fk::Gen(g) => f(V::Obj(g)), _ => {} } } }
 /// Por qué se ha parado `run`.
-#[derive(Clone, Copy, PartialEq)] pub enum Out { Ret, Yield, Await }
+#[derive(Clone, Copy, PartialEq)] pub enum Out { Ret, Yield, Await, /** un `yield*`: lo que sale es el resultado entero del iterador de dentro */ Raw }
 const LEX: u32 = NIL - 1;
 
 impl Vm {
@@ -117,12 +117,12 @@ impl Vm {
     /// Vuelve a poner en marcha algo parado: 0 sigue con `v`, 1 `return v`, 2 lanza `v`. Hay que llamar después a `run`.
     pub fn wake(&mut self, co: O, mode: u8, v: V) -> R<()> {
         let Kind::Co(c) = &mut self.h.m(co).k else { return Ok(()) }; let (Some(mut f), stack, was) = (c.fr.take(), std::mem::take(&mut c.stack), c.state) else { return Ok(()) }; c.state = Cs::Running; f.fp = self.st.len() as u32 + 2; let at = f.pc as usize; let prev = f.code.ops[at.saturating_sub(1)]; let del = matches!(f.code.ops.get(at), Some(Op::YieldS(_))); self.st.append(&stack); self.fr.push(f);
-        if was == Cs::Start { return Ok(()); } if del { self.st.push(v); self.st.push(V::from(mode as i32)); return Ok(()); } if mode == 2 { return Err(v); } self.st.push(v); if matches!(prev, Op::Yield) { self.st.push(V::Bool(mode == 1)); } Ok(())
+        if was == Cs::Start { return Ok(()); } if del { self.st.push(v); self.st.push(V::from(mode as i32)); return Ok(()); } if matches!(prev, Op::YieldD | Op::AwaitD) { self.st.push(v); self.st.push(V::from(if mode == 0 && matches!(prev, Op::AwaitD) { 1 } else { mode as i32 })); return Ok(()); } if mode == 2 { return Err(v); } self.st.push(v); if matches!(prev, Op::Yield) { self.st.push(V::Bool(mode == 1)); } Ok(())
     }
     /// Despierta `co` y ejecuta hasta la siguiente parada.
     pub fn resume(&mut self, co: O, mode: u8, v: V) -> R<(V, Out)> {
         if here() < self.lim { return self.rg("Maximum call stack size exceeded"); } let (base, bottom, nat) = (self.fr.len(), self.st.len(), std::mem::replace(&mut self.h.native, false)); self.depth += 1; self.out = Out::Ret;
-        let r = match self.wake(co, mode, v) { Ok(()) => self.run(base), Err(e) => self.fail(base, e) }; self.depth -= 1; self.h.native = nat; self.st.truncate(bottom); let out = self.out; let r = r.map(|v| v.unwrap_or(V::Undef)); if nat { let (Ok(v) | Err(v)) = r; self.h.temps.push(v); } if out != Out::Yield && out != Out::Await { if let Kind::Co(c) = &mut self.h.m(co).k { c.state = Cs::Done; } } Ok((r?, out))
+        let r = match self.wake(co, mode, v) { Ok(()) => self.run(base), Err(e) => self.fail(base, e) }; self.depth -= 1; self.h.native = nat; self.st.truncate(bottom); let out = self.out; let r = r.map(|v| v.unwrap_or(V::Undef)); if nat { let (Ok(v) | Err(v)) = r; self.h.temps.push(v); } if out == Out::Ret { if let Kind::Co(c) = &mut self.h.m(co).k { c.state = Cs::Done; } } Ok((r?, out))
     }
     /// Lanza `e` dentro de la llamada de arriba.
     pub fn fail(&mut self, base: usize, e: V) -> R<Option<V>> {
@@ -134,16 +134,19 @@ impl Vm {
 
     // ---------- iteradores ----------
     /// ¿Array normal cuyo recorrido nadie ha cambiado?
-    pub fn plain_iter(&self, o: O) -> bool { matches!(self.h.k(o), Kind::Array(_)) && self.h.proto(o) == Some(self.p.array) && self.h.o(o).slots.is_empty() && self.h.own(self.p.array, k::s_iterator).is_some_and(|(i, _)| self.h.o(self.p.array).slots.at(i) == self.p.arr_values) && self.pristine() }
-    fn pristine(&self) -> bool { self.h.own(self.p.arr_iter, k::next).is_some_and(|(i, _)| self.h.o(self.p.arr_iter).slots.at(i) == self.p.arr_next) }
-    fn it(&mut self, i: Iter) -> V { V::Obj(self.h.alloc(Kind::Iter(Box::new(i)), None)) }
+    pub fn plain_iter(&self, o: O) -> bool { matches!(self.h.k(o), Kind::Array(_)) && self.h.proto(o) == Some(self.p.array) && self.h.o(o).slots.is_empty() && self.h.own(self.p.array, k::s_iterator).is_some_and(|(i, _)| self.h.o(self.p.array).slots.at(i) == self.p.arr_values) && self.h.own(self.p.its[0], k::next).is_some_and(|(i, _)| self.h.o(self.p.its[0]).slots.at(i) == self.p.nexts[0]) }
+    /// Qué iterador del sistema es: su sitio en `Protos::its`.
+    pub fn it_kind(&self, o: O) -> Option<usize> { let Kind::Iter(b) = self.h.k(o) else { return None }; Some(match &**b { Iter::Arr(..) => 0, Iter::Str(..) => 1, Iter::Tab(t, ..) => 2 + matches!(self.h.k(*t), Kind::Set(_)) as usize, Iter::Re(..) => 4, Iter::Help { .. } => 5, Iter::Gen(..) => 6, _ => return None }) }
+    pub fn it(&mut self, i: Iter) -> V { V::Obj(self.h.alloc(Kind::Iter(Box::new(i)), None)) }
     pub fn iter(&mut self, v: V) -> R {
-        if let V::Obj(o) = v { if self.plain_iter(o) { return Ok(self.it(Iter::Arr(o, 0, 1))); } if let (Kind::Iter(_), true) = (self.h.k(o), self.pristine()) { return Ok(v); } } let f = self.get(v, k::s_iterator)?; if !self.callable(f) { let s = self.show(v); return self.te(format!("{} is not iterable", if s.len() > 60 { "object" } else { &s })); }
+        if let V::Obj(o) = v { if self.plain_iter(o) { return Ok(self.it(Iter::Arr(o, 0, 1))); } } let f = self.get(v, k::s_iterator)?; if !self.callable(f) { let s = self.show(v); return self.te(format!("{} is not iterable", if s.len() > 60 { "object" } else { &s })); }
         self.iter_by(v, f)
     }
     /// Empieza a recorrer `v` con el método `f`, ya leído.
     pub fn iter_by(&mut self, v: V, f: V) -> R { let i = self.call(f, v, &[])?; self.root(i); self.wrap_iter(i) }
-    pub fn wrap_iter(&mut self, i: V) -> R { let V::Obj(o) = i else { return self.te("Result of the Symbol.iterator method is not an object") }; if let (Kind::Iter(_), true) = (self.h.k(o), self.pristine()) { return Ok(i); } let n = self.get(i, k::next)?; Ok(self.it(Iter::Gen(i, n, false))) }
+    pub fn wrap_iter(&mut self, i: V) -> R { let V::Obj(o) = i else { return self.te("Result of the Symbol.iterator method is not an object") }; self.record(i, o) }
+    /// Apunta el iterador y su `next`. Los del sistema que siguen como estaban se recorren sin pasar por él.
+    pub fn record(&mut self, i: V, o: O) -> R { let n = self.get(i, k::next)?; if self.it_kind(o).is_some_and(|x| x < 6 && self.p.nexts[x] == n) { return Ok(i); } Ok(self.it(Iter::Gen(i, n, false))) }
     /// Siguiente valor, o `None` si se ha acabado.
     pub fn step(&mut self, it: V) -> R<Option<V>> {
         let V::Obj(o) = it else { return Ok(None) }; let Kind::Iter(b) = &mut self.h.m(o).k else { return Ok(None) };
@@ -151,9 +154,9 @@ impl Vm {
             Iter::Arr(a, i, m) => { let (a, i, m) = (*a, *i, *m); if i == usize::MAX { return Ok(None); } let n = match self.h.k(a) { Kind::Array(v) => v.len(), Kind::Typed { .. } => { super::bytes::check(self, V::Obj(a))?; super::bytes::count(self, a) } _ => { let n = self.geto(a, k::length)?; self.to_len(n)? } }; self.it_set(o, if i < n { i + 1 } else { usize::MAX }); if i >= n { return Ok(None); } let v = if m == 0 { V::Undef } else { match self.h.k(a) { Kind::Array(v) if v.at(i) != V::Empty => v.at(i), _ => self.geto(a, K::of(i))? } }; Some(match m { 0 => V::from(i), 1 => v, _ => self.array(vec![V::from(i), v]) }) }
             Iter::Keys(..) => loop { let Kind::Iter(b) = &mut self.h.m(o).k else { return Ok(None) }; let Iter::Keys(t, ks, i) = &mut **b else { return Ok(None) }; let Some(&k) = ks.get(*i) else { return Ok(None) }; *i += 1; let t = *t; if self.has(t, k)? { return Ok(Some(V::Str(self.h.kstr(k)))); } },
             Iter::Tab(t, i, m) => { let (t, mut i, m) = (*t, *i, *m); if i == usize::MAX { return Ok(None); } let r = { let (Kind::Map(tb) | Kind::Set(tb)) = self.h.k(t) else { return Ok(None) }; while tb.at(i).is_some_and(|e| e.0 == V::Empty) { i += 1; } tb.at(i) }; self.it_set(o, if r.is_some() { i + 1 } else { usize::MAX }); r.map(|(a, b)| match m { 0 => a, 1 => b, _ => self.array(vec![a, b]) }) }
-            Iter::Str(s, i) => { let (s, at) = (*s, *i); self.h.flat(s); let r = self.h.sr(s); if at >= r.len() { return Ok(None); } let n = r.cp(at).1; self.it_set(o, at + n); Some(V::Str(self.h.sub(s, at, at + n))) }
-            Iter::Gen(g, next, done) => { if *done { return Ok(None); } let (g, next) = (*g, *next); if let (V::Obj(go), true) = (g, next == self.p.gen_next) { if matches!(self.h.k(go), Kind::Co(_)) { let r = self.gen_step(go, 0, V::Undef); if !matches!(r, Ok((_, false))) { self.it_done(o); } return r.map(|(v, d)| (!d).then_some(v)); } } let r = self.call(next, g, &[]); let r = self.it_try(o, r)?; let r = self.it_result(r); let r = self.it_try(o, r)?; if r.is_none() { self.it_done(o); } r }
-            Iter::Re(..) => super::regexp::step(self, o)?, Iter::Help(..) => super::base::help_step(self, o)?,
+            Iter::Str(s, i) => { let (s, at) = (*s, *i); self.h.flat(s); let r = self.h.sr(s); if at >= r.len() { self.it_set(o, usize::MAX); return Ok(None); } let n = r.cp(at).1; self.it_set(o, at + n); Some(V::Str(self.h.sub(s, at, at + n))) }
+            Iter::Gen(g, next, done) => { if *done { return Ok(None); } let (g, next) = (*g, *next); if let (V::Obj(go), true) = (g, next == self.p.gen_next) { if matches!(self.h.k(go), Kind::Co(_)) { let r = match self.gen_step(go, 0, V::Undef) { Ok((v, Out::Raw)) => self.it_result(v), r => r.map(|(v, d)| (d != Out::Ret).then_some(v)) }; if !matches!(r, Ok(Some(_))) { self.it_done(o); } return r; } } let r = self.call(next, g, &[]); let r = self.it_try(o, r)?; let r = self.it_result(r); let r = self.it_try(o, r)?; if r.is_none() { self.it_done(o); } r }
+            Iter::Re(..) => super::regexp::step(self, o)?, Iter::Help { .. } => super::base::help_step(self, o)?, Iter::Async(..) => None,
         })
     }
     fn it_try<T>(&mut self, o: O, r: R<T>) -> R<T> { if r.is_err() { self.it_done(o); } r }
@@ -162,13 +165,27 @@ impl Vm {
     /// Lee `{ value, done }`.
     pub fn it_result(&mut self, r: V) -> R<Option<V>> { if r.obj().is_none() { let s = self.show(r); return self.te(format!("Iterator result {s} is not an object")); } let d = self.get(r, k::done)?; if self.truthy(d) { return Ok(None); } self.get(r, k::value).map(Some) }
     pub fn iter_close(&mut self, it: V, quiet: bool) -> R<()> {
-        let V::Obj(o) = it else { return Ok(()) }; let Kind::Iter(b) = self.h.k(o) else { return Ok(()) }; let g = match &**b { Iter::Gen(g, _, false) => *g, Iter::Help(_, g, ..) => { let g = *g; return self.iter_close(g, quiet); } _ => return Ok(()) }; self.it_done(o);
-        let f = match self.get(g, k::return_) { Ok(f) => f, Err(e) => return if quiet { Ok(()) } else { Err(e) } }; if f.nullish() { return Ok(()); } match self.call(f, g, &[]) { Err(e) if !quiet || e == V::Empty => Err(e), Ok(r) if !quiet && r.obj().is_none() => self.te("Iterator result is not an object"), _ => Ok(()) }
+        let Some(g) = self.closable(it) else { return Ok(()) };
+        let f = match self.get(g, k::return_) { Ok(f) => f, Err(e) => return if quiet && e != V::Empty { Ok(()) } else { Err(e) } }; if f.nullish() { return Ok(()); } match self.call(f, g, &[]) { Err(e) if !quiet || e == V::Empty => Err(e), Ok(r) if !quiet && r.obj().is_none() => self.te("Iterator result is not an object"), _ => Ok(()) }
     }
-    /// Un paso de un generador: valor y si ha terminado.
-    pub fn gen_step(&mut self, g: O, mode: u8, v: V) -> R<(V, bool)> {
-        let Kind::Co(c) = self.h.k(g) else { return self.te("next method called on incompatible receiver") }; match c.state { Cs::Running => return self.te("Generator is already running"), Cs::Done => return if mode == 2 { Err(v) } else { Ok((if mode == 1 { v } else { V::Undef }, true)) }, Cs::Start if mode != 0 => { if let Kind::Co(c) = &mut self.h.m(g).k { c.state = Cs::Done; c.fr = None; c.stack = Vals::default(); } return if mode == 2 { Err(v) } else { Ok((v, true)) }; } _ => {} }
-        let (v, out) = self.resume(g, mode, v)?; Ok((v, out == Out::Ret))
+    /// A quién hay que pedirle `return` al dejar este recorrido a medias. Lo da por terminado.
+    fn closable(&mut self, it: V) -> Option<V> {
+        let V::Obj(o) = it else { return None }; let Kind::Iter(b) = self.h.k(o) else { return None }; let g = match &**b { Iter::Gen(g, _, false) | Iter::Async(g, _) => *g, Iter::Gen(..) | Iter::Arr(_, usize::MAX, _) | Iter::Tab(_, usize::MAX, _) | Iter::Str(_, usize::MAX) | Iter::Re(.., true) => return None, _ => it };
+        if g == it { self.h.proto(o)?; } self.it_done(o); Some(g)
+    }
+    /// Lo mismo en `for await`: deja en la pila lo que ha devuelto `return`, que hay que esperar.
+    fn close_async(&mut self, it: V) -> R<Option<V>> {
+        if let V::Obj(o) = it && let Kind::Iter(b) = self.h.k(o) && let Iter::Async(g, n) = **b { let f = self.get(g, k::return_)?; if f.nullish() { return Ok(None); } return self.from_sync(g, n, 1, None).map(Some); }
+        let Some(g) = self.closable(it) else { return Ok(None) }; let f = self.get(g, k::return_)?; if f.nullish() { return Ok(None); } self.call(f, g, &[]).map(Some)
+    }
+    /// Pasa de largo un valor sin leerlo; dice si lo había.
+    pub fn skip(&mut self, it: V) -> R<bool> {
+        if let V::Obj(o) = it && let Kind::Iter(b) = self.h.k(o) && let Iter::Gen(g, n, done) = **b && n != self.p.gen_next { if done { return Ok(false); } let r = self.call(n, g, &[]); let r = self.it_try(o, r)?; if r.obj().is_none() { self.it_done(o); return self.te("Iterator result is not an object"); } let d = self.get(r, k::done); let d = self.it_try(o, d)?; let d = self.truthy(d); if d { self.it_done(o); } return Ok(!d); } Ok(self.step(it)?.is_some())
+    }
+    /// Un paso de un generador: valor y cómo ha salido.
+    pub fn gen_step(&mut self, g: O, mode: u8, v: V) -> R<(V, Out)> {
+        let c = match self.h.k(g) { Kind::Co(c) if !c.asy => c, _ => return self.te("next method called on incompatible receiver") }; match c.state { Cs::Running => return self.te("Generator is already running"), Cs::Done => return if mode == 2 { Err(v) } else { Ok((if mode == 1 { v } else { V::Undef }, Out::Ret)) }, Cs::Start if mode != 0 => { if let Kind::Co(c) = &mut self.h.m(g).k { c.state = Cs::Done; c.fr = None; c.stack = Vals::default(); } return if mode == 2 { Err(v) } else { Ok((v, Out::Ret)) }; } _ => {} }
+        self.resume(g, mode, v)
     }
     fn for_in(&mut self, v: V) -> R {
         if v.nullish() { return Ok(self.it(Iter::Str(self.h.empty, 0))); } let o = self.to_obj(v)?; let mut ks = self.enum_keys(o)?; let mut p = self.proto_of(o)?; let mut seen: Option<std::collections::HashSet<K>> = None;
@@ -325,7 +342,7 @@ impl Vm {
                         let mut v = pop!(); let f = self.fr.pop().unwrap(); match f.k { Fk::Plain => {} Fk::New => if v.obj().is_none() { v = self.st.at(fp - 1); }, Fk::Async(p, _) => { self.resolve(p, v); v = V::Obj(p); } Fk::Gen(g) => if let Kind::Co(c) = &mut self.h.m(g).k { c.state = Cs::Done; } }
                         self.st.truncate(fp - 2); if self.fr.len() == base { self.out = Out::Ret; return Ok(Go::Done(Some(v))); } self.st.push(v); return Ok(Go::Frame);
                     }
-                    Op::Throw => { let v = pop!(); t!(Err(v)); } Op::ThrowK(k) => { let m = format!("Assignment to constant variable '{}'.", self.h.ktext(k)); t!(self.te::<()>(m)); }
+                    Op::Throw => { let v = pop!(); t!(Err(v)); } Op::ThrowK(NOK) => { let e = self.err(super::obj::Er::Reference, "Invalid left-hand side in assignment"); t!(Err(e)); } Op::ThrowK(k) => { let m = format!("Assignment to constant variable '{}'.", self.h.ktext(k)); t!(self.te::<()>(m)); }
                     Op::Sub(t) => { self.st.push(V::Num(pc as f64)); pc = t as usize; } Op::RetSub(s) => { if let V::Num(n) = self.st.at(fp + s as usize) { pc = n as usize; } }
                     Op::Tpl(n) => { let i = self.st.len() - n as usize; let mut r = self.h.empty; for j in 0..n as usize { let v = self.st.at(i + j); let s = t!(self.to_str(v)); r = t!(self.cat(r, s)); self.st.set(i + j, V::Str(r)); } self.st.truncate(i); self.st.push(V::Str(r)); }
                     Op::Tag(i) => { let i = i as usize; let mut v = code.tpc.borrow()[i]; if v == V::Undef { let (c, r) = &code.tpl[i]; let cooked: Vec<V> = c.iter().map(|&k| if k == NOK { V::Undef } else { V::Str(self.h.kstr(k)) }).collect(); let raw: Vec<V> = r.iter().map(|&k| V::Str(self.h.kstr(k))).collect(); v = self.array(cooked); self.st.push(v); let raw = self.array(raw); self.st.pop(); if let (V::Obj(a), V::Obj(b)) = (v, raw) { self.h.add(a, k::raw, 0, raw); self.h.m(a).fl |= FROZEN | NOEXT; self.h.m(b).fl |= FROZEN | NOEXT; } code.tpc.borrow_mut()[i] = v; } self.st.push(v); }
@@ -347,14 +364,19 @@ impl Vm {
                     Op::RestV(s) => { let it = self.st.at(fp + s as usize); let a = self.array(vec![]); self.st.push(a); while let Some(v) = t!(self.step(it)) { if let V::Obj(a) = a { if let Kind::Array(x) = &mut self.h.m(a).k { x.push(v); self.h.bytes += 8; } } if self.h.bytes > self.h.gc_at { t!(self.pause()); } } }
                     Op::IterClose(s) | Op::IterCloseQ(s) => { let s = fp + s as usize; let it = self.st.at(s); self.st.set(s, V::Undef); self.st.push(it); t!(self.iter_close(it, matches!(op, Op::IterCloseQ(_)))); self.st.pop(); }
                     Op::NextA(s) => { let it = self.st.at(fp + s as usize); let r = t!(self.next_async(it)); self.st.push(r); } Op::ResDone(t) => { let r = top!(); if r.obj().is_none() { t!(self.te::<()>("Iterator result is not an object")); } let d = t!(self.get(r, k::done)); if self.truthy(d) { self.st.pop(); pc = t as usize; } else { let v = t!(self.get(r, k::value)); put!(v); } }
-                    Op::Gen => { let asy = code.fl & ASYNC != 0; self.fr[fi].pc = pc as u32; self.ripen(func); let def = if asy { self.p.agen } else { self.p.gen_ }; let p = t!(self.geto(func, k::prototype)).obj().unwrap_or(def); let g = self.h.alloc(Kind::Co(Box::new(Co { fr: None, stack: Vals::default(), state: Cs::Start, q: VecDeque::new() })), Some(p)); self.fr[fi].k = Fk::Gen(g); self.park(g, Cs::Start); if self.fr.len() == base { self.out = Out::Ret; return Ok(Go::Done(Some(V::Obj(g)))); } self.st.push(V::Obj(g)); return Ok(Go::Frame); }
-                    Op::Yield => { let v = pop!(); self.fr[fi].pc = pc as u32; let Fk::Gen(g) = self.fr[fi].k else { return Ok(Go::Done(None)) }; self.park(g, Cs::Paused); self.out = Out::Yield; return Ok(Go::Done(Some(v))); }
+                    Op::Gen => { let asy = code.fl & ASYNC != 0; self.fr[fi].pc = pc as u32; self.ripen(func); let def = if asy { self.p.agen } else { self.p.gen_ }; let p = t!(self.geto(func, k::prototype)).obj().unwrap_or(def); let g = self.h.alloc(Kind::Co(Box::new(Co { fr: None, stack: Vals::default(), state: Cs::Start, asy, q: VecDeque::new() })), Some(p)); self.fr[fi].k = Fk::Gen(g); self.park(g, Cs::Start); if self.fr.len() == base { self.out = Out::Ret; return Ok(Go::Done(Some(V::Obj(g)))); } self.st.push(V::Obj(g)); return Ok(Go::Frame); }
+                    Op::Yield | Op::YieldD => { let v = pop!(); self.fr[fi].pc = pc as u32; let Fk::Gen(g) = self.fr[fi].k else { return Ok(Go::Done(None)) }; self.park(g, Cs::Paused); self.out = Out::Yield; return Ok(Go::Done(Some(v))); }
                     Op::YieldS(s) => {
                         let it = self.st.at(fp + s as usize); let n = self.st.len(); let (v, m) = (self.st.at(n - 2), self.st.at(n - 1)); let m = if let V::Num(m) = m { m as u8 } else { 0 }; self.fr[fi].pc = pc as u32; let r = t!(self.delegate(it, v, m)); self.st.truncate(n - 2);
-                        match r { (v, true) => { self.st.push(v); self.st.push(V::Bool(m == 1)); } (v, false) => { let Fk::Gen(g) = self.fr[fi].k else { return Ok(Go::Done(None)) }; self.fr[fi].pc = pc as u32 - 1; self.park(g, Cs::Paused); self.out = Out::Yield; return Ok(Go::Done(Some(v))); } }
+                        match r { (v, true) => { self.st.push(v); self.st.push(V::Bool(m == 1)); } (v, false) => { let Fk::Gen(g) = self.fr[fi].k else { return Ok(Go::Done(None)) }; self.fr[fi].pc = pc as u32 - 1; self.park(g, Cs::Paused); self.out = Out::Raw; return Ok(Go::Done(Some(v))); } }
                     }
-                    Op::Await => {
-                        let v = pop!(); self.fr[fi].pc = pc as u32; let co = match self.fr[fi].k { Fk::Async(_, c) if c != NIL => O(c), Fk::Async(p, _) => { let c = self.h.alloc(Kind::Co(Box::new(Co { fr: None, stack: Vals::default(), state: Cs::Start, q: VecDeque::new() })), None); self.fr[fi].k = Fk::Async(p, c.0); c } Fk::Gen(g) => g, _ => return t!(self.te("await")) };
+                    Op::CloseA(s, t) => { let i = fp + s as usize; let it = self.st.at(i); self.st.set(i, V::Undef); self.st.push(it); let r = t!(self.close_async(it)); self.st.pop(); match r { Some(r) => self.st.push(r), None => pc = t as usize } }
+                    Op::NeedRes => { let r = pop!(); if r.obj().is_none() { t!(self.te::<()>("Iterator result is not an object")); } }
+                    Op::DelA(s) => { let it = self.st.at(fp + s as usize); let n = self.st.len(); let (v, m) = (self.st.at(n - 2), self.st.at(n - 1)); let (r, c) = t!(self.delegate_async(it, v, if let V::Num(m) = m { m as u8 } else { 0 })); self.st.truncate(n - 2); self.st.push(r); self.st.push(V::from(c as i32)); }
+                    Op::DelB => { let c = pop!(); let r = pop!(); let c = if let V::Num(c) = c { c as u8 } else { 0 }; let (v, d) = if c == 2 { (r, 2) } else if c == 3 { t!(self.te("The iterator does not provide a 'throw' method")) } else { if r.obj().is_none() { t!(self.te::<()>("Iterator result is not an object")); } self.st.push(r); let d = t!(self.get(r, k::done)); let d = self.truthy(d); let v = t!(self.get(r, k::value)); self.st.pop(); (v, if d { 1 + c as i32 } else { 0 }) }; self.st.push(v); self.st.push(V::from(d)); }
+                    Op::JNext(t) => { if top!() == V::Num(1.) { self.st.pop(); } else { pc = t as usize; } }
+                    Op::Await | Op::AwaitD => {
+                        let v = pop!(); self.fr[fi].pc = pc as u32; let co = match self.fr[fi].k { Fk::Async(_, c) if c != NIL => O(c), Fk::Async(p, _) => { let c = self.h.alloc(Kind::Co(Box::new(Co { fr: None, stack: Vals::default(), state: Cs::Start, asy: false, q: VecDeque::new() })), None); self.fr[fi].k = Fk::Async(p, c.0); c } Fk::Gen(g) => g, _ => return t!(self.te("await")) };
                         self.st.push(V::Obj(co)); t!(self.await_on(v, co)); self.st.pop(); let k = self.fr[fi].k; self.park(co, Cs::Waiting); self.out = Out::Await; let Fk::Async(p, _) = k else { return Ok(Go::Done(Some(V::Undef))) }; if self.fr.len() == base { return Ok(Go::Done(Some(V::Obj(p)))); } self.st.push(V::Obj(p)); return Ok(Go::Frame);
                     }
                 }
@@ -367,8 +389,14 @@ impl Vm {
     }
     /// `yield*`: pasa la petición al iterador de dentro.
     fn delegate(&mut self, it: V, v: V, mode: u8) -> R<(V, bool)> {
-        let V::Obj(o) = it else { return Ok((V::Undef, true)) }; let (g, next) = match self.h.k(o) { Kind::Iter(b) => match &**b { Iter::Gen(g, n, _) => (*g, *n), _ => return Ok(if mode == 1 { (v, true) } else if mode == 2 { return Err(v) } else { match self.step(it)? { Some(v) => (v, false), None => (V::Undef, true) } }) }, _ => return Ok((V::Undef, true)) };
+        let V::Obj(o) = it else { return Ok((V::Undef, true)) }; let (g, next) = match self.h.k(o) { Kind::Iter(b) => match &**b { Iter::Gen(g, n, _) => (*g, *n), _ if self.h.proto(o).is_some() && mode > 0 => (it, V::Undef), _ => return Ok(if mode == 1 { (v, true) } else if mode == 2 { self.te("The iterator does not provide a 'throw' method")? } else { match self.step(it)? { Some(v) => (self.iter_res(v, false), false), None => (V::Undef, true) } }) }, _ => return Ok((V::Undef, true)) };
         let r = if mode == 0 { self.call(next, g, &[v])? } else { let f = self.get(g, if mode == 1 { k::return_ } else { k::throw })?; if f.nullish() { if mode == 1 { return Ok((v, true)); } self.iter_close(it, false)?; return self.te("The iterator does not provide a 'throw' method"); } self.call(f, g, &[v])? };
-        if r.obj().is_none() { return self.te("Iterator result is not an object"); } let d = self.get(r, k::done)?; let d = self.truthy(d); Ok((self.get(r, k::value)?, d))
+        if r.obj().is_none() { return self.te("Iterator result is not an object"); } let d = self.get(r, k::done)?; if !self.truthy(d) { return Ok((r, false)); } Ok((self.get(r, k::value)?, true))
+    }
+    /// Lo mismo en un generador asíncrono: lo que hay que esperar y qué hacer después (0 mirar el resultado, 1 también, pero venía de un `return`, 2 salir con ese valor, 3 protestar porque no tiene `throw`).
+    fn delegate_async(&mut self, it: V, v: V, mode: u8) -> R<(V, u8)> {
+        let V::Obj(o) = it else { return self.te("yield*") }; let Kind::Iter(b) = self.h.k(o) else { return self.te("yield*") }; let (g, n, sync) = match **b { Iter::Gen(g, n, _) => (g, n, false), Iter::Async(g, n) => (g, n, true), _ => return self.te("yield*") };
+        if sync { return Ok((self.from_sync(g, n, mode, Some(v))?, (mode == 1) as u8)); } if mode == 0 { return Ok((self.call(n, g, &[v])?, 0)); }
+        let f = self.get(g, if mode == 1 { k::return_ } else { k::throw })?; if !f.nullish() { return Ok((self.call(f, g, &[v])?, (mode == 1) as u8)); } if mode == 1 { return Ok((v, 2)); } Ok((self.close_async(it)?.unwrap_or(V::Undef), 3))
     }
 }

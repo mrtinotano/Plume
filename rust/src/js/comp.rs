@@ -17,7 +17,7 @@ pub enum Op {
     /** f this args → r */ Call(u32), CallA, New(u32), NewA, Ret, RetD, Throw, ThrowK(K), Sub(u32), RetSub(u32), Tpl(u32), Tag(u32), ToKey, ToNum, /** f this args cierre → f this args: si es el `eval` de verdad, `f` pasa a ser su texto ya compilado */ Eval(u32), /** ¿tiene esa propiedad el objeto de arriba? (para `with`) */ HasW(K), /** enlaza `arguments` con las cajas de los parámetros */ LinkArgs, /** `+x`, que no admite BigInt */ Plus, Big(K), NeedObj, Import, Meta,
     Jmp(u32), Jt(u32), Jf(u32), /** saltan dejando el valor; si no, lo quitan */ Jtk(u32), Jfk(u32), Jnn(u32), /** salta si no es undefined */ Jdef(u32), /** si es nulo lo quita y salta */ Jnul(u32), Jnul2(u32), JLt(u32), JGe(u32),
     Not, Neg, BitNot, Typeof, Inc, Dec, Add, Sub_, Mul, Div, Mod, Exp, Shl, Shr, UShr, And, Or, Xor, Lt, Gt, Le, Ge, Eq, Ne, SEq, SNe, In, InstOf,
-    /** 0 claves, 1 valores, 2 asíncrono */ Iter(u8), ForOf(u16, u32), NextV(u32), RestV(u32), IterClose(u32), IterCloseQ(u32), NextA(u32), ResDone(u32), Gen, Yield, YieldS(u32), Await, /** un rato de un programa de WebAssembly */ Wasm,
+    /** 0 claves, 1 valores, 2 asíncrono */ Iter(u8), ForOf(u16, u32), NextV(u32), RestV(u32), IterClose(u32), IterCloseQ(u32), NextA(u32), ResDone(u32), /** llama a `return` y deja lo que dé, o salta si no lo tiene */ CloseA(u16, u32), /** lo de arriba tiene que ser un objeto; lo quita */ NeedRes, Gen, Yield, YieldS(u32), /** los pasos de `yield*` en un generador asíncrono: valor modo → lo que hay que esperar, qué hacer → valor, cómo sigue */ DelA(u32), DelB, /** al seguir dejan el valor y el modo, sin lanzar nada */ YieldD, AwaitD, /** quita el modo si es `return`; si no, salta */ JNext(u32), Await, /** un rato de un programa de WebAssembly */ Wasm,
 }
 #[derive(Clone, Copy, Default)] pub struct Ic { pub shape: u32, pub stamp: u32, pub a: u32, pub b: u32 }
 pub struct Code { pub ops: Box<[Op]>, pub nums: Box<[f64]>, pub pos: Box<[(u32, u32)]>, /** desde, hasta, a dónde */ pub hs: Box<[(u32, u32, u32)]>, pub nloc: u32, pub npar: u32, /** huecos para `...resto` y `arguments` */ pub rest: u32, pub args: u32, pub fl: u16, pub ics: Box<[Cell<Ic>]>, pub id: u32, pub res: Box<[(K, K)]>, pub tpl: Box<[(Vec<K>, Vec<K>)]>, pub tpc: RefCell<Vec<V>> }
@@ -26,7 +26,7 @@ pub struct Code { pub ops: Box<[Op]>, pub nums: Box<[f64]>, pub pos: Box<[(u32, 
 pub fn stub(o: Op) -> Rc<Code> { Rc::new(Code { ops: Box::new([o]), nums: Box::new([]), pos: Box::new([]), hs: Box::new([]), nloc: 0, npar: 0, rest: NIL, args: NIL, fl: 0, ics: Box::new([]), id: 0, res: Box::new([]), tpl: Box::new([]), tpc: Default::default() }) }
 
 #[derive(Clone, Copy, PartialEq)] enum Loc { Local(u32), Cell(u32), Up(u32), Glob, /** no se guarda: se lee de la llamada */ Direct }
-enum Ctl { Loop { labels: Vec<K>, brk: Vec<usize>, cont: Vec<usize>, /** iterador que hay que cerrar al salir */ iter: u32 }, Block { labels: Vec<K>, brk: Vec<usize> }, /** saltos al `finally` y sitio donde espera el valor de un `return` que pasa por él */ Fin(Vec<usize>, u32) }
+enum Ctl { Loop { labels: Vec<K>, brk: Vec<usize>, cont: Vec<usize>, /** iterador que hay que cerrar al salir, y si hay que esperarlo */ iter: u32, asy: bool }, Block { labels: Vec<K>, brk: Vec<usize> }, /** saltos al `finally` y sitio donde espera el valor de un `return` que pasa por él */ Fin(Vec<usize>, u32) }
 /// Cómo se guarda lo que se desestructura.
 #[derive(Clone, Copy, PartialEq)] enum Bk { Assign, Var, Init }
 
@@ -70,7 +70,7 @@ impl<'a> Cg<'a> {
     fn tmp(&mut self) -> u32 { self.slot += 1; self.max = self.max.max(self.slot); self.slot - 1 }
     fn pc(&self) -> u32 { self.ops.len() as u32 }
     fn patch(&mut self, i: usize) { let t = self.pc(); self.patch_to(i, t); }
-    fn patch_to(&mut self, i: usize, t: u32) { match &mut self.ops[i] { Op::Jmp(x) | Op::Jt(x) | Op::Jf(x) | Op::Jtk(x) | Op::Jfk(x) | Op::Jnn(x) | Op::Jdef(x) | Op::Jnul(x) | Op::Jnul2(x) | Op::JLt(x) | Op::JGe(x) | Op::ForOf(_, x) | Op::ResDone(x) | Op::Sub(x) => *x = t, _ => {} } }
+    fn patch_to(&mut self, i: usize, t: u32) { match &mut self.ops[i] { Op::Jmp(x) | Op::Jt(x) | Op::Jf(x) | Op::Jtk(x) | Op::Jfk(x) | Op::Jnn(x) | Op::Jdef(x) | Op::Jnul(x) | Op::Jnul2(x) | Op::JLt(x) | Op::JGe(x) | Op::ForOf(_, x) | Op::CloseA(_, x) | Op::JNext(x) | Op::ResDone(x) | Op::Sub(x) => *x = t, _ => {} } }
     fn patches(&mut self, l: Vec<usize>) { for i in l { self.patch(i); } }
     fn n(&self, n: Nid) -> N { self.p.n[n as usize].k }
     fn list(&self, l: L) -> Vec<Nid> { self.p.ls[self.p.l(l)].to_vec() }
@@ -164,7 +164,10 @@ impl<'a> Cg<'a> {
             N::Seq(l) => { let l = self.list(l); for &x in &l[..l.len() - 1] { self.drop_ex(x)?; } self.ex(l[l.len() - 1])?; }
             N::Yield(x, star) => {
                 if x == NIL { self.emit(Op::Undef); } else { self.ex(x)?; } let ag = self.fl & ASYNC != 0;
-                if star && ag { let s = self.tmp(); self.emit(Op::Iter(2)); self.emit(Op::Set(s)); let t = self.pc(); self.emit(Op::NextA(s)); self.emit(Op::Await); let d = self.emit(Op::ResDone(0)); self.emit(Op::Yield); self.after_yield()?; self.emit(Op::Pop); self.emit(Op::Jmp(t)); self.patch(d); self.emit(Op::Undef); return Ok(()); }
+                if star && ag {
+                    let (s, c) = (self.tmp(), self.tmp()); self.at(e); for o in [Op::Iter(2), Op::Set(s), Op::Undef, Op::Int(0)] { self.emit(o); } let top = self.pc(); for o in [Op::DelA(s), Op::Set(c), Op::Await, Op::Get(c), Op::DelB, Op::Set(c), Op::Get(c)] { self.emit(o); }
+                    let end = self.emit(Op::Jt(0)); self.emit(Op::YieldD); self.emit(Op::JNext(top)); self.emit(Op::AwaitD); self.emit(Op::Jmp(top)); self.patch(end); self.emit(Op::Get(c)); self.emit(Op::Int(2)); self.emit(Op::SEq); let j = self.emit(Op::Jf(0)); self.ret()?; self.patch(j); return Ok(());
+                }
                 if star { let s = self.tmp(); self.at(e); self.emit(Op::Iter(1)); self.emit(Op::Set(s)); self.emit(Op::Undef); self.emit(Op::Int(0)); self.emit(Op::YieldS(s)); } else { if ag { self.emit(Op::Await); } self.emit(Op::Yield); } self.after_yield()?;
             }
             N::Await(x) => { self.ex(x)?; self.at(e); self.emit(Op::Await); } N::Import(x) => { self.ex(x)?; self.emit(Op::Import); } N::Meta => { self.emit(Op::Meta); }
@@ -219,7 +222,7 @@ impl<'a> Cg<'a> {
     /// Deja en la pila el objeto (y la clave) donde se va a escribir; dice si son dos valores.
     fn target(&mut self, t: Nid) -> P<bool> {
         Ok(match self.n(t) { N::Dot(o, ..) => { self.ex(o)?; false } N::Idx(o, i, _) => { self.ex(o)?; self.ex(i)?; true } N::Priv(o, n, _) => { self.ex(o)?; self.ex(n)?; true }
-            N::SupDot(n, h) => { let _ = n; self.ex(h + 1)?; false } N::SupIdx(x, h) => { self.ex(h + 1)?; self.ex(x)?; true } _ => return Err(("Invalid assignment target".into(), self.p.n[t as usize].p)) })
+            N::SupDot(n, h) => { let _ = n; self.ex(h + 1)?; false } N::SupIdx(x, h) => { self.ex(h + 1)?; self.ex(x)?; true } N::Call(..) | N::Eval(..) => { self.drop_ex(t)?; self.emit(Op::ThrowK(NOK)); false } _ => return Err(("Invalid assignment target".into(), self.p.n[t as usize].p)) })
     }
     fn load(&mut self, t: N, two: bool) -> P<()> { if let N::SupDot(n, h) = t { self.ex(h)?; self.ex(h + 1)?; self.emit(Op::Str(n)); self.emit(Op::SupGet); return Ok(()); } self.emit(if two { Op::Dup2 } else { Op::Dup }); let o = match t { N::Dot(_, n, _) | N::SupDot(n, _) => { let i = self.ic(); Op::Dot(n, i) } N::Priv(..) => Op::PrivGet, _ => Op::Idx }; self.emit(o); Ok(()) }
     fn store(&mut self, t: N) -> P<()> { let o = match t { N::SupDot(n, h) => { self.ex(h)?; Op::SupSet(n) } N::SupIdx(_, h) => { self.ex(h)?; Op::SupSet(NOK) } N::Dot(_, n, _) => { let i = self.ic(); Op::SetDot(n, i) } N::Priv(..) => Op::PrivSet, _ => Op::SetIdx }; self.emit(o); Ok(()) }
@@ -228,6 +231,15 @@ impl<'a> Cg<'a> {
         if let N::Id(n, v) = tn { let (l, kind, tdz) = self.loc(n, v); if let (Loc::Local(s), false, false, false, true) = (l, tdz, want, kind.konst(), self.withs.is_empty()) { self.emit(if inc { Op::Inc1(s) } else { Op::Dec1(s) }); return Ok(()); } self.get(n, v); if keep { self.emit(Op::ToNum); self.emit(Op::Dup); } self.emit(op); if want && pre { self.emit(Op::Dup); } self.set(n, v, Bk::Assign); return Ok(()); }
         let two = self.target(t)?; self.at(t); self.load(tn, two)?; if keep { self.emit(Op::ToNum); self.emit(Op::Dup); self.emit(if two { Op::Rot4 } else { Op::Rot3 }); } self.emit(op); self.store(tn)?; if !want || keep { self.emit(Op::Pop); } Ok(())
     }
+    /// Si se asigna a `a.b` o `a[b]`: el sitio y el valor de repuesto.
+    fn place(&self, x: Nid) -> Option<(Nid, Nid)> { let (t, d) = if let N::PDef(t, d) = self.n(x) { (t, d) } else { (x, NIL) }; matches!(self.n(t), N::Dot(..) | N::Idx(..) | N::Priv(..) | N::SupDot(..) | N::SupIdx(..)).then_some((t, d)) }
+    /// Con el sitio y el valor ya en la pila, lo guarda.
+    fn fill(&mut self, t: Nid, d: Nid) -> P<()> { if d != NIL { let j = self.emit(Op::Jdef(0)); self.ex(d)?; self.patch(j); } self.at(t); let n = self.n(t); self.store(n)?; self.emit(Op::Pop); Ok(()) }
+    /// Cierra el iterador sin hacer caso de lo que falle y vuelve a lanzar lo que había.
+    fn rethrow(&mut self, s: u32, asy: bool) {
+        let x = self.tmp(); self.emit(Op::Set(x)); if asy { let a = self.pc(); let j = self.emit(Op::CloseA(s as u16, 0)); self.emit(Op::Await); self.emit(Op::Pop); let q = self.emit(Op::Jmp(0)); let h = self.pc(); self.hs.push((a, h, h)); self.emit(Op::Pop); self.patch(j); self.patch(q); } else { self.emit(Op::IterCloseQ(s)); } self.emit(Op::Get(x)); self.emit(Op::Throw);
+    }
+    fn shut(&mut self, s: u32, asy: bool) { if !asy { self.emit(Op::IterClose(s)); return; } let j = self.emit(Op::CloseA(s as u16, 0)); self.emit(Op::Await); self.emit(Op::NeedRes); self.patch(j); }
     /// Reparte el valor de arriba de la pila según el patrón, y lo quita.
     fn pat(&mut self, t: Nid, b: Bk) -> P<()> {
         self.guard()?;
@@ -235,12 +247,25 @@ impl<'a> Cg<'a> {
             N::Id(n, v) => self.set(n, v, b), N::PDef(x, d) => { let j = self.emit(Op::Jdef(0)); self.ex(d)?; self.patch(j); self.pat(x, b)?; }
             N::PObj(l) => {
                 self.at(t); self.emit(Op::NeedObj); let l = self.list(l); let rest = l.iter().any(|&x| matches!(self.n(x), N::Rest(_))); let mut keys = vec![];
+                let src = if b == Bk::Assign && l.iter().any(|&x| match self.n(x) { N::Prop { val, .. } => self.place(val), N::Rest(y) => self.place(y), _ => None }.is_some()) { let s = self.tmp(); self.emit(Op::Dup); self.emit(Op::Set(s)); s } else { NIL };
                 for x in l { match self.n(x) {
+                    // `({ a: b.c } = o)`: primero se calcula dónde, y luego se lee
+                    N::Prop { key, val, comp, .. } if src != NIL && self.place(val).is_some() => {
+                        let (t, d) = self.place(val).unwrap(); let name = match self.n(key) { N::Str(n) if !comp => Err(n), _ => { self.ex(key)?; self.emit(Op::ToKey); let s = self.tmp(); self.emit(Op::Set(s)); Ok(s) } }; keys.push(name);
+                        self.target(t)?; self.emit(Op::Get(src)); match name { Ok(s) => { self.emit(Op::Get(s)); self.emit(Op::Idx); } Err(n) => { let i = self.ic(); self.emit(Op::Dot(n, i)); } } self.fill(t, d)?;
+                    }
+                    N::Rest(y) if src != NIL && self.place(y).is_some() => { self.target(y)?; self.emit(Op::Get(src)); for q in &keys { self.emit(match q { Ok(s) => Op::Get(*s), Err(n) => Op::Str(*n) }); } self.emit(Op::ObjRest(keys.len() as u32)); self.fill(y, NIL)?; }
                     N::Prop { key, val, comp, .. } => { self.emit(Op::Dup); match self.n(key) { N::Str(n) if !comp => { let i = self.ic(); self.emit(Op::Dot(n, i)); keys.push(Err(n)); } _ => { self.ex(key)?; if rest { self.emit(Op::ToKey); self.emit(Op::Dup); let s = self.tmp(); self.emit(Op::Set(s)); keys.push(Ok(s)); } self.emit(Op::Idx); } } self.pat(val, b)?; }
                     N::Rest(y) => { self.emit(Op::Dup); for q in &keys { self.emit(match q { Ok(s) => Op::Get(*s), Err(n) => Op::Str(*n) }); } self.emit(Op::ObjRest(keys.len() as u32)); self.pat(y, b)?; } _ => {}
                 } } self.emit(Op::Pop);
             }
-            N::PArr(l) => { let s = self.tmp(); self.at(t); self.emit(Op::Iter(1)); self.emit(Op::Set(s)); for x in self.list(l) { match self.n(x) { N::Hole => { self.emit(Op::NextV(s)); self.emit(Op::Pop); } N::Rest(y) => { self.emit(Op::RestV(s)); self.pat(y, b)?; } _ => { self.emit(Op::NextV(s)); self.pat(x, b)?; } } } self.emit(Op::IterClose(s)); }
+            N::PArr(l) => {
+                let s = self.tmp(); self.at(t); self.emit(Op::Iter(1)); self.emit(Op::Set(s)); let l = self.list(l); let calm = b != Bk::Assign && l.iter().all(|&x| { let y = if let N::Rest(y) = self.n(x) { y } else { x }; matches!(self.n(y), N::Hole | N::Id(..)) });
+                // si algo falla a medias, o se sale de un `yield`, hay que cerrar el iterador
+                let a = self.pc(); if !calm { self.ctl.push(Ctl::Loop { labels: vec![], brk: vec![], cont: vec![], iter: s, asy: false }); }
+                for x in l { let (y, next) = match self.n(x) { N::Rest(y) => (y, Op::RestV(s)), _ => (x, Op::NextV(s)) }; if let N::Hole = self.n(x) { self.emit(next); self.emit(Op::Pop); } else if b == Bk::Assign && let Some((t, d)) = self.place(y) { self.target(t)?; self.emit(next); self.fill(t, d)?; } else { self.emit(next); self.pat(y, b)?; } }
+                if calm { self.emit(Op::IterClose(s)); return Ok(()); } self.ctl.pop(); let z = self.pc(); self.emit(Op::IterClose(s)); let j = self.emit(Op::Jmp(0)); let h = self.pc(); self.hs.push((a, z, h)); self.rethrow(s, false); self.patch(j);
+            }
             _ => { let two = self.target(t)?; if two { self.emit(Op::Rot3); self.emit(Op::Rot3); } else { self.emit(Op::Swap); } let n = self.n(t); self.store(n)?; self.emit(Op::Pop); }
         } Ok(())
     }
@@ -252,12 +277,12 @@ impl<'a> Cg<'a> {
     fn derived_this(&mut self) { if self.this == NIL { self.emit(Op::Empty); } else { let s = self.p.vars[self.this as usize]; self.emit(if s.cap { Op::GetC(s.slot) } else { Op::GetCk(s.slot) }); } self.emit(Op::RetD); }
     /// `return` con el valor ya en la pila: antes pasa por los `finally` y cierra los iteradores abiertos.
     fn ret(&mut self) -> P<()> { if self.fl & DERIVED != 0 { self.derived_this(); } if self.ctl.iter().any(|c| matches!(c, Ctl::Fin(..) | Ctl::Loop { iter: 0..=0xFFFF_FFFE, .. })) { let s = self.ctl.iter().find_map(|c| if let Ctl::Fin(_, v) = c { Some(*v) } else { None }).unwrap_or_else(|| self.tmp()); self.emit(Op::Set(s)); self.unwind(0); self.emit(Op::Get(s)); } self.emit(Op::Ret); Ok(()) }
-    fn unwind(&mut self, down_to: usize) { for i in (down_to..self.ctl.len()).rev() { match &self.ctl[i] { Ctl::Fin(..) => { let j = self.emit(Op::Sub(0)); if let Ctl::Fin(l, _) = &mut self.ctl[i] { l.push(j); } } Ctl::Loop { iter, .. } if *iter != NIL => { let s = *iter; self.emit(Op::IterClose(s)); } _ => {} } } }
+    fn unwind(&mut self, down_to: usize) { for i in (down_to..self.ctl.len()).rev() { match &self.ctl[i] { Ctl::Fin(..) => { let j = self.emit(Op::Sub(0)); if let Ctl::Fin(l, _) = &mut self.ctl[i] { l.push(j); } } Ctl::Loop { iter, asy, .. } if *iter != NIL => { let (s, a) = (*iter, *asy); self.shut(s, a); } _ => {} } } }
     fn jump(&mut self, label: K, cont: bool, p: u32) -> P<()> {
         let Some(i) = self.ctl.iter().rposition(|c| match c { Ctl::Loop { labels, .. } => label == NOK || labels.contains(&label), Ctl::Block { labels, .. } => !cont && if label == NOK { labels.is_empty() } else { labels.contains(&label) }, Ctl::Fin(..) => false }) else { return Err((if cont { "Illegal continue statement" } else { "Illegal break statement" }.into(), p)) };
         self.unwind(if cont { i + 1 } else { i }); let j = self.emit(Op::Jmp(0)); match &mut self.ctl[i] { Ctl::Loop { brk, cont: c, .. } => if cont { c.push(j) } else { brk.push(j) }, Ctl::Block { brk, .. } => brk.push(j), _ => {} } Ok(())
     }
-    fn open_loop(&mut self, iter: u32) { let labels = std::mem::take(&mut self.labels); self.ctl.push(Ctl::Loop { labels, brk: vec![], cont: vec![], iter }); }
+    fn open_loop(&mut self, iter: u32, asy: bool) { let labels = std::mem::take(&mut self.labels); self.ctl.push(Ctl::Loop { labels, brk: vec![], cont: vec![], iter, asy }); }
     fn conts(&mut self) { if let Some(Ctl::Loop { cont, .. }) = self.ctl.last_mut() { let l = std::mem::take(cont); self.patches(l); } }
     fn close_loop(&mut self) { match self.ctl.pop() { Some(Ctl::Loop { brk, .. }) | Some(Ctl::Block { brk, .. }) => self.patches(brk), _ => {} } }
     fn stmt(&mut self, s: Nid) -> P<()> {
@@ -267,19 +292,19 @@ impl<'a> Cg<'a> {
             N::Var(kind, l) => for d in self.list(l) { let N::Decl(b, init) = self.n(d) else { continue }; if init == NIL { if kind != 0 { self.emit(Op::Undef); self.pat(b, Bk::Init)?; } } else { self.at(init); self.ex(init)?; self.pat(b, if kind == 0 { Bk::Var } else { Bk::Init })?; } },
             N::Block(sc, l) => { self.enter(sc)?; self.stmts(l)?; }
             N::If(c, a, b) => { let j = self.test(c, false)?; self.stmt(a)?; if b == NIL { self.patches(j); } else { let e = self.emit(Op::Jmp(0)); self.patches(j); self.stmt(b)?; self.patch(e); } }
-            N::While(c, b) => { self.open_loop(NIL); let top = self.pc(); let j = self.test(c, false)?; self.stmt(b)?; self.conts(); self.emit(Op::Jmp(top)); self.patches(j); self.close_loop(); }
-            N::Do(b, c) => { self.open_loop(NIL); let top = self.pc(); self.stmt(b)?; self.conts(); let j = self.test(c, true)?; for x in j { self.patch_to(x, top); } self.close_loop(); }
+            N::While(c, b) => { self.open_loop(NIL, false); let top = self.pc(); let j = self.test(c, false)?; self.stmt(b)?; self.conts(); self.emit(Op::Jmp(top)); self.patches(j); self.close_loop(); }
+            N::Do(b, c) => { self.open_loop(NIL, false); let top = self.pc(); self.stmt(b)?; self.conts(); let j = self.test(c, true)?; for x in j { self.patch_to(x, top); } self.close_loop(); }
             N::For { sc, init, test, upd, body } => {
                 let labels = std::mem::take(&mut self.labels); self.enter(sc)?; if init != NIL { let l = std::mem::replace(&mut self.last, NIL); self.stmt(init)?; self.last = l; } self.labels = labels;
                 let cells: Vec<u32> = if sc == NIL { vec![] } else { self.p.l(self.p.scs[sc as usize].0).map(|i| self.p.vars[self.p.ls[i] as usize]).filter(|v| v.cap && v.kind == Vk::Let).map(|v| v.slot).collect() };
-                self.open_loop(NIL); let top = self.pc(); let j = if test == NIL { vec![] } else { self.test(test, false)? }; self.stmt(body)?; self.conts(); for c in cells { self.emit(Op::CopyC(c)); } if upd != NIL { self.drop_ex(upd)?; } self.emit(Op::Jmp(top)); self.patches(j); self.close_loop();
+                self.open_loop(NIL, false); let top = self.pc(); let j = if test == NIL { vec![] } else { self.test(test, false)? }; self.stmt(body)?; self.conts(); for c in cells { self.emit(Op::CopyC(c)); } if upd != NIL { self.drop_ex(upd)?; } self.emit(Op::Jmp(top)); self.patches(j); self.close_loop();
             }
             N::ForIn { sc, kind, decl, t, e, body } => {
-                let labels = std::mem::take(&mut self.labels); self.enter(sc)?; self.ex(e)?; self.at(e); self.emit(Op::Iter(kind)); let it = self.tmp(); self.emit(Op::Set(it)); if it > 65535 { return Err(("Too many variables".into(), self.p.n[s as usize].p)); } self.labels = labels;
-                self.open_loop(if kind == 0 { NIL } else { it }); let top = self.pc(); let j = if kind == 2 { self.emit(Op::NextA(it)); self.emit(Op::Await); self.emit(Op::ResDone(0)) } else { self.emit(Op::ForOf(it as u16, 0)) }; let a = self.pc();
+                let labels = std::mem::take(&mut self.labels); let t = if let N::PDef(x, d) = self.n(t) { self.ex(d)?; self.pat(x, Bk::Var)?; x } else { t }; self.enter(sc)?; self.ex(e)?; self.at(e); self.emit(Op::Iter(kind)); let it = self.tmp(); self.emit(Op::Set(it)); if it > 65535 { return Err(("Too many variables".into(), self.p.n[s as usize].p)); } self.labels = labels;
+                self.open_loop(if kind == 0 { NIL } else { it }, kind == 2); let top = self.pc(); let j = if kind == 2 { self.emit(Op::NextA(it)); self.emit(Op::Await); self.emit(Op::ResDone(0)) } else { self.emit(Op::ForOf(it as u16, 0)) }; let a = self.pc();
                 if sc != NIL { for i in self.p.l(self.p.scs[sc as usize].0) { let v = self.p.vars[self.p.ls[i] as usize]; if v.cap { self.emit(Op::CellE(v.slot)); } } }
                 self.pat(t, match decl { 0 => Bk::Var, 9 => Bk::Assign, _ => Bk::Init })?; self.stmt(body)?; self.conts(); let b = self.pc(); self.emit(Op::Jmp(top));
-                if kind != 0 { let h = self.pc(); self.hs.push((a, b, h)); let x = self.tmp(); self.emit(Op::Set(x)); self.emit(Op::IterCloseQ(it)); self.emit(Op::Get(x)); self.emit(Op::Throw); } self.patch(j); self.close_loop();
+                if kind != 0 { let h = self.pc(); self.hs.push((a, b, h)); self.rethrow(it, kind == 2); } self.patch(j); self.close_loop();
             }
             N::Ret(e) => { if e == NIL { self.emit(Op::Undef); } else { self.at(e); self.ex(e)?; if self.fl & (ASYNC | GEN) == ASYNC | GEN { self.emit(Op::Await); } } self.ret()?; }
             N::Break(l) => self.jump(l, false, self.p.n[s as usize].p)?, N::Cont(l) => self.jump(l, true, self.p.n[s as usize].p)?, N::Throw(e) => { self.ex(e)?; self.at(s); self.emit(Op::Throw); }
