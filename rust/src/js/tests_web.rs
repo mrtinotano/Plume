@@ -650,7 +650,7 @@ fn all_with(html: &str, cases: &str, stress: u32) {
     nj + j.contentDocument.body.innerHTML ==> 1<i>1</i>
     k.src = 'https://otro.test/'; k.contentDocument + '' ==> null
     var A = a; A.remove(); A.contentDocument + '' + q.offsetWidth ==> null0
-    var c1 = document.createElement('iframe'); document.body.append(c1); var d1 = c1.contentDocument; d1.body.innerHTML = '<style>#p{height:77px}</style>'; d1.body.append(c1); [c1.isConnected, c1.contentDocument, p.offsetHeight < 77].join() ==> false,,true
+    var c1 = document.createElement('iframe'); document.body.append(c1); var d1 = c1.contentDocument; d1.body.innerHTML = '<style>#p{height:77px}</style>'; d1.body.append(c1); [c1.isConnected, c1.contentDocument, p.offsetHeight < 77].join() ==> true,,true
     document.body.append(c1); [c1.contentDocument === d1, c1.contentDocument.body.innerHTML].join() ==> false,
     c1.contentDocument.body.innerHTML = '<style>#p{height:77px}p{margin:3px}</style><div><iframe></iframe></div>'; var c2 = c1.contentDocument.querySelector('iframe'); c2.contentDocument.body.append('x'); [c2.contentWindow.parent === c1.contentWindow, c2.contentWindow.top === window, c1.contentDocument.querySelector('div').remove(), c2.contentDocument, c1.remove(), getComputedStyle(p).marginLeft].join() ==> true,true,,,,0px
     'a:b'.search(':') + 'a.b'.search('b') ==> 3

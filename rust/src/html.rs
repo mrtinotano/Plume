@@ -1,7 +1,9 @@
 //! Parser HTML: de bytes a árbol DOM, tolerante con HTML mal formado.
 use crate::util::*;
 use crate::{a, is, net, sw};
-use std::{cell::RefCell, sync::OnceLock};
+use std::borrow::Cow;
+use std::sync::{Arc, OnceLock, Weak, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}};
+use std::{cell::RefCell, collections::HashMap};
 
 #[derive(Clone)]
 pub struct Node {
@@ -11,11 +13,26 @@ pub struct Node {
     attrs: u32, text: Span, pub id: Atom, cls: Span,
     /// Posición entre hermanos (desde 1) y número de hijos elemento.
     pub idx: u32, pub nelem: u32, /** formulario al que pertenece; en el contenido de un `<template>`, el propio template */ pub form: Id, pub fl: u8,
+    /** qué es exactamente: de un texto, 0, `CDATA`, `PI`, `DOCTYPE` o `ATTR`; de un elemento, su espacio de nombres (0 el de HTML, o el de los dibujos si lleva `SVG`), `MATH` o `OTHER`; de un documento, `XML`, `QUIRKS` y `HALF` */ pub kind: u8,
 }
 /// Marcas de un nodo: de SVG, comentario, fragmento suelto, hueco libre y script que ya se ha lanzado (o que no hay que lanzar).
 pub const SVG: u8 = 1; pub const COMMENT: u8 = 2; pub const FRAG: u8 = 4; pub const FREE: u8 = 8; pub const RAN: u8 = 16; /** casilla marcada */ pub const ON: u8 = 32; /** la ha hecho una extensión */ pub const MINE: u8 = 64; /** campo con algo escrito */ pub const FULL: u8 = 128;
-const BLANK: Node = Node { tag: 0, parent: NONE, first: NONE, last: NONE, next: NONE, prev: NONE, attrs: NONE, text: Span { o: 0, l: 0 }, id: 0, cls: Span { o: 0, l: 0 }, idx: 0, nelem: 0, form: NONE, fl: 0 };
-struct Attr { name: Atom, val: Span, next: u32 }
+const BLANK: Node = Node { tag: 0, parent: NONE, first: NONE, last: NONE, next: NONE, prev: NONE, attrs: NONE, text: Span { o: 0, l: 0 }, id: 0, cls: Span { o: 0, l: 0 }, idx: 0, nelem: 0, form: NONE, fl: 0, kind: 0 };
+pub const CDATA: u8 = 4; pub const PI: u8 = 7; pub const DOCTYPE: u8 = 10; /** lleva su elemento en `form`, y en `id`, con qué se busca */ pub const ATTR: u8 = 2; pub const MATH: u8 = 2; pub const OTHER: u8 = 3; pub const XML: u8 = 1; pub const QUIRKS: u8 = 2; pub const HALF: u8 = 4; /** hecho con `new Document()` */ pub const PLAIN_DOC: u8 = 8; /** lo que separa el nombre de un elemento que no es de HTML del de uno que sí */ pub const ODD: Atom = 0x6F64_6420_6E61_6D65;
+struct Attr { name: Atom, val: Span, next: u32, /** si su nombre no es de los corrientes, cuál es en `Dom::odd`, desde 1 */ odd: u32 }
+/// Nombre fuera de lo corriente: con espacio de nombres, prefijo o mayúsculas. De un doctype: su identificador del sistema, el público y el nombre.
+#[derive(Clone, PartialEq, Eq, Hash, Default)] pub struct Name { pub ns: Option<Box<str>>, pub prefix: Option<Box<str>>, pub local: Box<str> }
+impl Name { pub fn new(ns: Option<&str>, prefix: Option<&str>, local: &str) -> Name { Name { ns: ns.map(Into::into), prefix: prefix.map(Into::into), local: local.into() } } pub fn full(&self) -> String { match &self.prefix { Some(p) => format!("{p}:{}", self.local), None => self.local.to_string() } } }
+pub const HTML_NS: &str = "http://www.w3.org/1999/xhtml"; pub const SVG_NS: &str = "http://www.w3.org/2000/svg"; pub const MATH_NS: &str = "http://www.w3.org/1998/Math/MathML"; pub const XLINK_NS: &str = "http://www.w3.org/1999/xlink"; pub const XML_NS: &str = "http://www.w3.org/XML/1998/namespace"; pub const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
+/// Un sitio del árbol: un nodo y cuánto hay antes dentro de él, en letras de JavaScript o en hijos.
+pub type Spot = (Id, u32);
+/// Los dos extremos de un rango. Lo tiene cogido su objeto de JavaScript, y el árbol los mueve con cada cambio.
+pub struct Ends([AtomicU64; 2], /** no se mueve con los cambios (`StaticRange`) */ AtomicBool);
+impl Ends { pub fn new(a: Spot, b: Spot) -> Ends { let e = Ends(Default::default(), false.into()); e.set(0, a); e.set(1, b); e } pub fn get(&self, i: usize) -> Spot { let v = self.0[i].load(Relaxed); ((v >> 32) as u32, v as u32) } pub fn set(&self, i: usize, (n, k): Spot) { self.0[i].store((n as u64) << 32 | k as u64, Relaxed); } pub fn fix(&self) { self.1.store(true, Relaxed); } fn shift(&self, f: impl Fn(Spot) -> Spot) { if self.1.load(Relaxed) { return; } for i in 0..2 { self.set(i, f(self.get(i))); } } }
+/// Por dónde va un `NodeIterator`: su nodo, y si está justo delante (1) o detrás (0) de él.
+pub struct Trek { pub root: Id, pub at: Ends }
+/// Lo seleccionado en un documento: entre qué sitios, y si se hizo de atrás adelante.
+pub struct Pick { pub ends: Arc<Ends>, pub back: bool }
 
 /// A qué `<slot>` va cada hijo de un elemento con sombra, y qué enseña cada uno.
 #[derive(Default)] struct Slots { of: Map<Id, Id>, by: Map<Id, Vec<Id>> }
@@ -26,6 +43,12 @@ pub struct Dom {
     pub n: Tree<Node>, attrs: Vec<Attr>, cls: Vec<Atom>, src: Vec<u8>, extra: Vec<u8>, pub html: Id, pub head: Id, pub body: Id,
     /// Texto de las etiquetas y atributos usados, contenido de cada `<template>`, padres con los hijos sin renumerar y huecos libres.
     names: Map<Atom, Box<str>>, tpl: Map<Id, Id>, /** el documento que lleva dentro cada `<iframe>` vacío */ guests: Map<Id, Id>, /** lo que es de cada documento que ha venido de la red a un marco */ pub sites: Map<Id, Site>, /** de qué documento son los nodos sueltos que no son del principal */ docs: Map<Id, Id>, /** la sombra de cada elemento que la tiene, y cómo se reparten sus hijos (se calcula al pedirlo) */ pub shadows: Map<Id, Id>, slots: RefCell<Map<Id, Slots>>, /** se ha cerrado alguno, y sus hojas de estilo ya no cuentan */ pub shut: bool, stale: Vec<Id>, free: Vec<Id>, free_a: Vec<u32>, /** números que han pasado de un nodo a otro desde la última vez que se calcularon los estilos */ pub reborn: Vec<Id>, /** los `<video>` y `<audio>` nuevos */ pub av: Vec<Id>,
+    /// Los nombres raros y con qué se busca un atributo que lo lleve; los elementos, instrucciones, doctypes y atributos que tienen uno; de qué tipo es cada documento suelto; y los atributos que alguien ha pedido como nodo.
+    odd: Vec<(Name, Atom)>, odds: HashMap<Name, u32>, spelt: Map<Id, u32>, pub mime: Map<Id, Box<str>>, tags: HashMap<(Id, Atom), Id>, /** hay nombres raros o documentos XML: los atributos se buscan con cuidado */ pub strict: bool,
+    /// Los rangos y recorridos vivos.
+    ranges: Vec<Weak<Ends>>, treks: Vec<Weak<Trek>>,
+    /// Lo seleccionado en cada documento, en cuál se seleccionó lo último, y cuántas veces ha cambiado.
+    picks: Map<Id, Pick>, pub pick_doc: Id, pub pick_ver: u32, /** hay más documentos que el de la página */ pub many: bool,
     /// Sube con cada cambio del árbol, y cuándo toca limpiar `extra`.
     pub ver: u32, limit: usize,
     /// Elementos propios que ya se sabe cómo son, el que nombra la dirección (`#…`), los controles mal rellenados y lo que está a pantalla completa.
@@ -96,7 +119,7 @@ impl Dom {
             if self.attrs[first].name == name { self.n[n].attrs = self.attrs[first].next; return; }
             let mut i = first; while self.attrs[self.attrs[i].next as usize].name != name { i = self.attrs[i].next as usize; }
             self.attrs[i].next = self.attrs[self.attrs[i].next as usize].next;
-        } else { self.attrs.push(Attr { name, val: Span::default(), next: self.n[n].attrs }); self.n[n].attrs = self.attrs.len() as u32 - 1; }
+        } else { self.attrs.push(Attr { name, val: Span::default(), next: self.n[n].attrs, odd: 0 }); self.n[n].attrs = self.attrs.len() as u32 - 1; }
     }
 
     // ---------- cambios ----------
@@ -112,16 +135,114 @@ impl Dom {
     fn store(&mut self, v: &[u8]) -> Span { if v.is_empty() { return Span::default(); } let o = self.extra.len() as u32; self.extra.extend_from_slice(v); Span { o: o | EXTRA, l: v.len() as u32 } }
     fn new_node(&mut self, x: Node) -> Id { let av = is!(x.tag, "video" | "audio"); let n = self.put_node(x); if av { self.av.push(n); } n }
     fn put_node(&mut self, x: Node) -> Id { if let Some(i) = self.free.pop() { self.n[i] = x; if self.reborn.len() < 1 << 20 { self.reborn.push(i); } i } else { self.n.add(x) } }
-    pub fn create(&mut self, tag: Atom, fl: u8) -> Id { self.new_node(Node { tag, fl, ..BLANK }) }
+    pub fn create(&mut self, tag: Atom, fl: u8) -> Id { self.many |= is!(tag, "#document"); self.new_node(Node { tag, fl, ..BLANK }) }
     pub fn create_text(&mut self, s: &[u8], fl: u8) -> Id { let text = self.store(s); self.new_node(Node { text, fl, ..BLANK }) }
-    pub fn set_text(&mut self, n: Id, s: &[u8]) { self.n[n].text = self.store(s); }
+    pub fn set_text(&mut self, n: Id, s: &[u8]) { self.n[n].text = self.store(s); if !self.ranges.is_empty() { self.slide(|(c, k)| (c, if c == n { 0 } else { k })); } }
+    /// Cambia el texto de un nodo por `s`, que es el de antes con `many` letras a partir de la `at` cambiadas por otras `len`.
+    pub fn splice(&mut self, n: Id, at: u32, many: u32, len: u32, s: &[u8]) { self.n[n].text = self.store(s); if !self.ranges.is_empty() { self.slide(|(c, k)| (c, if c != n || k <= at { k } else if k <= at + many { at } else { k + len - many })); } }
+
+    // ---------- rangos ----------
+    /// Un rango o un recorrido nuevo, que desde ahora sigue los cambios del árbol.
+    pub fn range(&mut self, a: Spot, b: Spot) -> Arc<Ends> { if self.ranges.len() > 64 && self.ranges.len().is_power_of_two() { self.ranges.retain(|w| w.strong_count() > 0); } let e = Arc::new(Ends::new(a, b)); self.ranges.push(Arc::downgrade(&e)); e }
+    pub fn trek(&mut self, root: Id) -> Arc<Trek> { self.treks.retain(|w| w.strong_count() > 0); let t = Arc::new(Trek { root, at: Ends::new((root, 1), (root, 1)) }); self.treks.push(Arc::downgrade(&t)); t }
+    /// Los nodos que tienen cogidos los rangos y los recorridos vivos.
+    pub fn held(&self) -> impl Iterator<Item = Id> { self.ranges.iter().filter_map(|w| w.upgrade()).flat_map(|e| [e.get(0).0, e.get(1).0]).chain(self.treks.iter().filter_map(|w| w.upgrade()).flat_map(|t| [t.root, t.at.get(0).0])).filter(|&n| n != NONE) }
+    /// Mueve los extremos de todos los rangos vivos.
+    pub fn slide(&mut self, f: impl Fn(Spot) -> Spot) { self.pick_ver += !self.picks.is_empty() as u32; self.ranges.retain(|w| match w.upgrade() { Some(e) => { e.shift(&f); true } None => false }); }
+    /// Cuántos hermanos tiene delante.
+    pub fn index(&self, n: Id) -> u32 { let (mut i, mut c) = (0, self.n[n].prev); while c != NONE { i += 1; c = self.n[c].prev; } i }
+    /// Lo largo que es un nodo: sus letras o sus hijos.
+    pub fn len(&self, n: Id) -> u32 { let x = &self.n[n]; if x.tag == 0 { if matches!(x.kind, DOCTYPE | ATTR) { 0 } else { units(self.data(n)) as u32 } } else { self.kids(n).count() as u32 } }
+    /// Un nodo va a salir de `par`.
+    fn leaving(&mut self, par: Id, n: Id) {
+        let i = self.index(n); self.pick_ver += !self.picks.is_empty() as u32; let mut l = std::mem::take(&mut self.ranges); l.retain(|w| { let Some(e) = w.upgrade() else { return false }; e.shift(|(c, k)| if c == par { (c, k - (k > i) as u32) } else if c != NONE && self.contains(n, c) { (par, i) } else { (c, k) }); true }); self.ranges = l;
+        for t in self.treks.iter().filter_map(|w| w.upgrade()) {
+            let (at, before) = t.at.get(0); if n == t.root || !self.contains(n, at) { continue; } if before == 1 { let mut c = n; let next = loop { if c == t.root || c == NONE { break NONE; } if self.n[c].next != NONE { break self.n[c].next; } c = self.n[c].parent; }; if next != NONE { t.at.set(0, (next, 1)); continue; } }
+            let mut c = self.n[n].prev; if c == NONE { c = par; } else { while self.n[c].last != NONE { c = self.n[c].last; } } t.at.set(0, (c, 0));
+        }
+    }
+    /// Cuál de dos sitios del mismo árbol va antes: -1, 0 o 1. Nada, si no están en el mismo.
+    pub fn order(&self, a: Spot, b: Spot) -> Option<i32> {
+        if a.0 == b.0 { return Some((a.1 as i64 - b.1 as i64).signum() as i32); } let (x, y): (Vec<Id>, Vec<Id>) = (self.up(a.0).collect(), self.up(b.0).collect()); if x.last() != y.last() { return None; } let (mut i, mut j) = (x.len(), y.len()); while i > 0 && j > 0 && x[i - 1] == y[j - 1] { i -= 1; j -= 1; }
+        if i == 0 { return Some(if a.1 <= self.index(y[j - 1]) { -1 } else { 1 }); } if j == 0 { return Some(if b.1 <= self.index(x[i - 1]) { 1 } else { -1 }); } let mut c = self.n[x[i - 1]].next; while c != NONE { if c == y[j - 1] { return Some(-1); } c = self.n[c].next; } Some(1)
+    }
+
+    /// Nadie sigue los cambios del árbol.
+    pub fn calm(&self) -> bool { self.ranges.is_empty() && self.treks.is_empty() }
+
+    // ---------- lo seleccionado ----------
+    pub fn pick_of(&self, doc: Id) -> Option<&Pick> { let p = self.picks.get(&doc)?; let mut t = self.tree(p.ends.get(0).0); while let Some(h) = self.owner(t) { t = self.tree(h); } (t == doc).then_some(p) }
+    pub fn is_pick(&self, e: &Arc<Ends>) -> bool { self.picks.values().any(|p| Arc::ptr_eq(&p.ends, e)) }
+    pub fn pick(&mut self, doc: Id, e: Option<(Arc<Ends>, bool)>) { self.pick_ver += 1; match e { Some((ends, back)) => { self.picks.insert(doc, Pick { ends, back }); self.pick_doc = doc; } None => { self.picks.remove(&doc); } } }
+    /// Dónde se empezó a seleccionar y hasta dónde se llegó, en el último documento en el que se hizo.
+    pub fn picked(&self) -> Option<(Spot, Spot)> { let p = self.pick_of(self.pick_doc)?; let (a, b) = (p.ends.get(0), p.ends.get(1)); Some(if p.back { (b, a) } else { (a, b) }) }
+    /// Selecciona de un sitio a otro. Si están en árboles distintos, para los guiones solo cuenta el primero.
+    pub fn pick_at(&mut self, from: Spot, to: Spot) { if self.picked() == Some((from, to)) { return; } let (to, o) = match self.order(from, to) { Some(o) => (to, o), None => (from, 0) }; let e = if o > 0 { self.range(to, from) } else { self.range(from, to) }; let doc = self.doc_of(from.0); self.pick(doc, Some((e, o > 0))); }
+    pub fn unpick(&mut self) { let doc = self.pick_doc; self.pick(doc, None); }
+
+    // ---------- nombres ----------
+    /// ¿Es de otro lenguaje que HTML?
+    pub fn foreign(&self, n: Id) -> bool { let x = &self.n[n]; x.fl & SVG != 0 || x.kind != 0 }
+    /// Su nombre raro, si lo tiene.
+    pub fn odd_of(&self, n: Id) -> Option<&Name> { if self.spelt.is_empty() { None } else { self.spelt.get(&n).map(|&i| &self.odd[i as usize - 1].0) } }
+    pub fn local_of(&self, n: Id) -> &str { if let Some(k) = self.odd_of(n) { return &k.local; } if self.foreign(n) { self.spell(self.n[n].tag) } else { self.low(self.n[n].tag) } }
+    /// Con su prefijo.
+    pub fn full_of(&self, n: Id) -> String { self.odd_of(n).map_or_else(|| self.local_of(n).to_string(), |k| k.full()) }
+    pub fn ns_of(&self, n: Id) -> Option<&str> { if let Some(k) = self.odd_of(n) { return k.ns.as_deref(); } Some(if self.n[n].fl & SVG != 0 { SVG_NS } else if self.n[n].kind == MATH { MATH_NS } else { HTML_NS }) }
+    /// Con qué nombre lo buscan los selectores de etiqueta.
+    pub fn sort_of(&self, n: Id) -> Atom { self.odd_of(n).map_or(self.n[n].tag, |k| atom(k.local.as_bytes())) }
+    /// Cómo se escribe en HTML, siempre en minúsculas.
+    pub fn low(&self, a: Atom) -> &str { self.names.get(&a).map_or("", |s| s) }
+    pub fn is_xml(&self, n: Id) -> bool { self.n[self.doc_of(n)].kind & XML != 0 }
+    fn intern(&mut self, k: Name, key: Atom) -> u32 { self.strict = true; if let Some(&i) = self.odds.get(&k) { return i; } self.odd.push((k.clone(), key)); let i = self.odd.len() as u32; self.odds.insert(k, i); i }
+    /// Le pone un nombre raro a un nodo.
+    pub fn call(&mut self, n: Id, k: Name) { let i = self.intern(k, 0); self.spelt.insert(n, i); }
+    /// Con qué se guarda y se busca un atributo según su nombre, y cuál es en `odd` si es raro. Los de siempre de los dibujos se buscan como si no tuvieran espacio de nombres.
+    pub fn attr_key(&mut self, n: Id, k: &Name) -> (Atom, u32) {
+        if k.ns.is_none() && k.prefix.is_none() { let a = self.name(k.local.as_bytes()); if (if self.foreign(n) { self.spell(a) } else { self.low(a) }) == &*k.local { return (a, 0); } }
+        let a = match k.ns.as_deref() { Some(XLINK_NS) => self.name(format!("xlink:{}", k.local).as_bytes()), Some(XML_NS) => self.name(format!("xml:{}", k.local).as_bytes()), Some(XMLNS_NS) => { let s = if &*k.local == "xmlns" { "xmlns".into() } else { format!("xmlns:{}", k.local) }; self.name(s.as_bytes()) } ns => exact(format!("{}\0{}", ns.unwrap_or(""), k.local).as_bytes()) ^ 0x6E61_6D65 }; (a, self.intern(k.clone(), a))
+    }
+    fn name_of(&self, n: Id, x: &Attr) -> Cow<'_, Name> { if x.odd != 0 { Cow::Borrowed(&self.odd[x.odd as usize - 1].0) } else { Cow::Owned(Name::new(None, None, if self.foreign(n) { self.spell(x.name) } else { self.low(x.name) })) } }
+    /// El atributo con ese nombre, prefijo incluido, tal cual está escrito.
+    pub fn by_full(&self, n: Id, q: &str) -> Option<Atom> {
+        let k = atom(q.as_bytes()); let (f, big) = (self.foreign(n), q.bytes().any(|c| c.is_ascii_uppercase())); if !f && !self.strict { return self.has(n, k).then_some(k); }
+        self.attrs_of(n).filter(|x| if x.odd != 0 { self.odd[x.odd as usize - 1].0.full() == q } else { x.name == k && if f { self.spell(k) == q } else { !big } }).last().map(|x| x.name)
+    }
+    pub fn by_ns(&self, n: Id, ns: Option<&str>, local: &str) -> Option<Atom> { self.attrs_of(n).find(|x| { let k = self.name_of(n, x); k.ns.as_deref() == ns && &*k.local == local }).map(|x| x.name) }
+    /// Nombre de un atributo que tiene.
+    pub fn attr_name(&self, n: Id, k: Atom) -> Name { self.find_attr(n, k).map_or_else(Name::default, |x| self.name_of(n, x).into_owned()) }
+    /// Sus atributos en orden: con qué se buscan y cómo se llaman.
+    pub fn attr_names(&self, n: Id) -> Vec<(Atom, Name)> { let mut v: Vec<_> = self.attrs_of(n).map(|x| (x.name, self.name_of(n, x).into_owned())).collect(); v.reverse(); v }
+    /// El nodo de un atributo: el mismo mientras alguien lo tenga cogido.
+    pub fn attr_node(&mut self, n: Id, k: Atom) -> Id { if let Some(&a) = self.tags.get(&(n, k)) { return a; } let name = self.attr_name(n, k); let a = self.loose_attr(name); self.n[a].form = n; self.n[a].id = k; self.tags.insert((n, k), a); a }
+    /// El nodo de un atributo deja de ser de su elemento, y se queda con lo que valía.
+    pub fn drop_tag(&mut self, n: Id, k: Atom) { if let Some(a) = self.tags.remove(&(n, k)) { self.n[a].text = self.find_attr(n, k).map_or(Span::default(), |x| x.val); self.n[a].form = NONE; } }
+    /// Cambia el nombre de un atributo sin moverlo de sitio.
+    pub fn recall(&mut self, n: Id, k: Atom, to: Atom, odd: u32) { let mut i = self.n[n].attrs; while i != NONE { let x = &mut self.attrs[i as usize]; if x.name == k { (x.name, x.odd) = (to, odd); return; } i = x.next; } }
+    /// Cómo se escribe un nombre que no se busca por él mismo.
+    pub fn spell_as(&mut self, a: Atom, s: &str) { self.names.entry(a).or_insert_with(|| s.into()); }
+    /// Un atributo suelto.
+    pub fn loose_attr(&mut self, k: Name) -> Id { let a = self.create(0, COMMENT); self.n[a].kind = ATTR; self.call(a, k); a }
+    /// Le da a un elemento un atributo suelto, con lo que vale.
+    pub fn tie_attr(&mut self, n: Id, k: Atom, a: Id) { self.n[a].form = n; self.n[a].id = k; self.tags.insert((n, k), a); }
+    /// Lo que vale un nodo que lleva texto, también un atributo puesto en un elemento.
+    pub fn value(&self, n: Id) -> &[u8] { let x = &self.n[n]; if x.tag == 0 && x.kind == ATTR && x.form != NONE { self.attr(x.form, x.id) } else { self.data(n) } }
+    /// Un doctype suelto.
+    pub fn doctype(&mut self, name: &str, public: &str, system: &str) -> Id { let n = self.create(0, COMMENT); self.n[n].kind = DOCTYPE; self.call(n, Name::new(Some(system), Some(public), name)); n }
+    /// ¿Son iguales, con todo lo que llevan dentro?
+    pub fn same(&self, a: Id, b: Id) -> bool {
+        let one = |a: Id, b: Id| { let (x, y) = (&self.n[a], &self.n[b]); if x.tag == 0 || y.tag == 0 { return x.tag == y.tag && x.kind == y.kind && (x.fl ^ y.fl) & COMMENT == 0 && self.odd_of(a) == self.odd_of(b) && self.value(a) == self.value(b); } let at = |n: Id| { let mut l: Vec<(Option<Box<str>>, Box<str>, &[u8])> = self.attrs_of(n).map(|x| { let k = self.name_of(n, x).into_owned(); (k.ns, k.local, self.s(x.val)) }).collect(); l.sort_unstable(); l }; x.tag == y.tag && (x.fl ^ y.fl) & (SVG | FRAG) == 0 && x.kind == y.kind && self.odd_of(a) == self.odd_of(b) && at(a) == at(b) };
+        let mut l = vec![(a, b)]; while let Some((a, b)) = l.pop() { if !one(a, b) { return false; } let (x, y): (Vec<Id>, Vec<Id>) = (self.kids(a).collect(), self.kids(b).collect()); if x.len() != y.len() { return false; } l.extend(x.into_iter().zip(y)); } true
+    }
     /// Atributos en el orden en que se pusieron.
     pub fn attr_list(&self, n: Id) -> Vec<(Atom, &[u8])> { let mut v: Vec<_> = self.attrs_of(n).map(|x| (x.name, self.s(x.val))).collect(); v.reverse(); v }
-    pub fn set_attr(&mut self, n: Id, name: Atom, v: &[u8]) {
+    pub fn set_attr(&mut self, n: Id, name: Atom, v: &[u8]) { self.set_odd(n, name, 0, v) }
+    /// Lo mismo, con su nombre raro si lo tiene.
+    pub fn set_odd(&mut self, n: Id, name: Atom, odd: u32, v: &[u8]) {
         let val = self.store(v); let mut i = self.n[n].attrs; while i != NONE && self.attrs[i as usize].name != name { i = self.attrs[i as usize].next; }
-        if i != NONE { self.attrs[i as usize].val = val; } else { let x = Attr { name, val, next: self.n[n].attrs }; self.n[n].attrs = if let Some(i) = self.free_a.pop() { self.attrs[i as usize] = x; i } else { self.attrs.push(x); self.attrs.len() as u32 - 1 }; } self.sync(n, name);
+        if i != NONE { self.attrs[i as usize].val = val; } else { let x = Attr { name, val, next: self.n[n].attrs, odd }; self.n[n].attrs = if let Some(i) = self.free_a.pop() { self.attrs[i as usize] = x; i } else { self.attrs.push(x); self.attrs.len() as u32 - 1 }; } self.sync(n, name);
     }
-    pub fn del_attr(&mut self, n: Id, name: Atom) { if self.has(n, name) { self.toggle(n, name); self.sync(n, name); } }
+    pub fn del_attr(&mut self, n: Id, name: Atom) { if self.has(n, name) { if !self.tags.is_empty() { self.drop_tag(n, name); } self.toggle(n, name); self.sync(n, name); } }
     /// Pone al día el identificador y las clases ya troceadas.
     fn sync(&mut self, n: Id, name: Atom) {
         if !self.shadows.is_empty() && is!(name, "slot" | "name") && self.n[n].parent != NONE { self.unslot(self.n[n].parent); }
@@ -130,14 +251,14 @@ impl Dom {
     }
     /// Mete `n` en `par` delante de `at` (o al final). Quien llama garantiza que `par` no está dentro de `n`.
     pub fn insert(&mut self, par: Id, n: Id, at: Id) {
-        if self.n[n].parent != NONE { self.remove(n); } self.ver += 1; self.unslot(par); let prev = if at == NONE { self.n[par].last } else { self.n[at].prev }; let elem = self.n[n].tag != 0;
+        if self.n[n].parent != NONE { self.remove(n); } self.ver += 1; self.unslot(par); if at != NONE && !self.ranges.is_empty() { let i = self.index(at); self.slide(|(c, k)| (c, k + (c == par && k > i) as u32)); } let prev = if at == NONE { self.n[par].last } else { self.n[at].prev }; let elem = self.n[n].tag != 0;
         if elem { self.n[par].nelem += 1; self.n[n].idx = self.n[par].nelem; if at != NONE { self.renumber(par); } }
         let x = &mut self.n[n]; x.parent = par; x.prev = prev; x.next = at; if prev != NONE { self.n[prev].next = n; } else { self.n[par].first = n; } if at != NONE { self.n[at].prev = n; } else { self.n[par].last = n; } if par == DOC || par == self.html { self.crown(); }
     }
     /// Hay webs que cambian el `html` o el `body` por otros: los buenos son los que están puestos.
     fn crown(&mut self) { let of = |d: &Dom, p: Id, t: Atom| d.kids(p).find(|&c| d.n[c].tag == t && d.n[c].fl & SVG == 0); if let Some(h) = of(self, DOC, a!("html")) { self.html = h; } if let Some(b) = of(self, self.html, a!("body")) { self.body = b; } if let Some(b) = of(self, self.html, a!("head")) { self.head = b; } }
     pub fn remove(&mut self, n: Id) {
-        let Node { parent: par, prev, next, tag, .. } = self.n[n]; if par == NONE { return; } self.ver += 1; self.unslot(par);
+        let Node { parent: par, prev, next, tag, .. } = self.n[n]; if par == NONE { return; } self.ver += 1; self.unslot(par); if !self.ranges.is_empty() || !self.treks.is_empty() { self.leaving(par, n); }
         // un marco que sale de la página pierde su documento; así, además, nunca puede acabar dentro de sí mismo
         if !self.guests.is_empty() { let l: Vec<Id> = self.guests.keys().copied().filter(|&h| self.up(h).any(|p| p == n)).collect(); for h in l { self.evict(h); } }
         if tag != 0 { self.n[par].nelem -= 1; if next != NONE { self.renumber(par); } }
@@ -149,7 +270,7 @@ impl Dom {
     /// Recoloca los números de orden que se han quedado viejos. Hace falta antes de comparar selectores.
     pub fn fix(&mut self) { let mut l = std::mem::take(&mut self.stale); l.sort_unstable(); l.dedup(); for p in l { let (mut c, mut i) = (self.n[p].first, 0); while c != NONE { if self.n[c].tag != 0 { i += 1; self.n[c].idx = i; } c = self.n[c].next; } } }
     pub fn clone(&mut self, n: Id, deep: bool) -> Id {
-        let copy = |d: &mut Dom, n: Id| { let x = d.n[n].clone(); let mut l = vec![]; let mut i = x.attrs; while i != NONE { let a = &d.attrs[i as usize]; l.push((a.name, a.val)); i = a.next; } let r = d.new_node(Node { tag: x.tag, text: x.text, id: x.id, cls: x.cls, fl: x.fl, ..BLANK }); for (name, val) in l.into_iter().rev() { d.attrs.push(Attr { name, val, next: d.n[r].attrs }); d.n[r].attrs = d.attrs.len() as u32 - 1; } r };
+        let copy = |d: &mut Dom, n: Id| { let x = d.n[n].clone(); let mut l = vec![]; let mut i = x.attrs; while i != NONE { let a = &d.attrs[i as usize]; l.push((a.name, a.val, a.odd)); i = a.next; } let r = d.new_node(Node { tag: x.tag, text: x.text, id: x.id, cls: x.cls, fl: x.fl, kind: x.kind, ..BLANK }); if x.kind != 0 || !d.spelt.is_empty() { if let Some(&k) = d.spelt.get(&n) { d.spelt.insert(r, k); } if let Some(m) = d.mime.get(&n).cloned() { d.mime.insert(r, m); } if x.tag == 0 && x.kind == ATTR { let v = d.value(n).to_vec(); d.n[r].text = d.store(&v); } } for (name, val, odd) in l.into_iter().rev() { d.attrs.push(Attr { name, val, next: d.n[r].attrs, odd }); d.n[r].attrs = d.attrs.len() as u32 - 1; } r };
         let r = copy(self, n); let mut todo = vec![(n, r)];
         while let Some((a, b)) = todo.pop() {
             if let Some(&t) = self.tpl.get(&a) { let c = self.content(b); if deep { todo.push((t, c)); } } if !deep { break; }
@@ -160,7 +281,7 @@ impl Dom {
     /// Contenido de un `<template>`: vive aparte, fuera del documento.
     pub fn content(&mut self, t: Id) -> Id { if let Some(&f) = self.tpl.get(&t) { return f; } let f = self.create(a!("#document-fragment"), FRAG); self.n[f].form = t; self.tpl.insert(t, f); f }
     /// El nodo más alto por encima de `n`, pasando del contenido de un template a su template.
-    pub fn top(&self, n: Id) -> Id { let mut c = n; loop { let x = &self.n[c]; c = if x.parent != NONE { x.parent } else if x.fl & FRAG != 0 && x.form != NONE { x.form } else { return c } } }
+    pub fn top(&self, n: Id) -> Id { let mut c = n; if self.n[n].kind == ATTR && self.n[n].tag == 0 && self.n[n].form != NONE { c = self.n[n].form; } loop { let x = &self.n[c]; c = if x.parent != NONE { x.parent } else if x.fl & FRAG != 0 && x.form != NONE { x.form } else { return c } } }
     /// El nodo más alto de su árbol, sin salir de la sombra en la que esté.
     pub fn tree(&self, n: Id) -> Id { self.up(n).last().unwrap_or(n) }
     /// Si `a` es `b` o está por encima, saliendo también de las sombras y las plantillas.
@@ -235,7 +356,7 @@ impl Dom {
     pub fn page(&self) -> impl Iterator<Item = Id> + '_ { let mut s: Vec<Id> = self.shadows.values().copied().filter(|&s| self.attached(s)).collect(); s.sort_unstable(); self.all(DOC).chain(self.guests.values().copied().filter(|&g| self.attached(g)).flat_map(|g| self.all(g))).chain(s.into_iter().flat_map(|s| self.all(s))) }
     pub fn contains(&self, a: Id, b: Id) -> bool { self.up(b).any(|x| x == a) }
     /// Suelta un nodo que ya nadie puede alcanzar.
-    pub fn release(&mut self, n: Id) { let mut i = self.n[n].attrs; while i != NONE { self.free_a.push(i); i = self.attrs[i as usize].next; } self.tpl.remove(&n); self.guests.remove(&n); self.docs.remove(&n); self.sites.remove(&n); if self.shadows.remove(&n).is_some() { self.slots.get_mut().remove(&n); } self.n[n] = Node { fl: FREE, ..BLANK }; self.free.push(n); }
+    pub fn release(&mut self, n: Id) { let mut i = self.n[n].attrs; while i != NONE { self.free_a.push(i); i = self.attrs[i as usize].next; } self.tpl.remove(&n); self.guests.remove(&n); self.docs.remove(&n); self.sites.remove(&n); if !self.spelt.is_empty() { self.spelt.remove(&n); } if !self.mime.is_empty() { self.mime.remove(&n); } if !self.tags.is_empty() { if self.n[n].tag == 0 && self.n[n].kind == ATTR && self.n[n].form != NONE { let k = (self.n[n].form, self.n[n].id); self.tags.remove(&k); } else { let l: Vec<(Id, Atom)> = self.tags.keys().filter(|k| k.0 == n).copied().collect(); for k in l { if let Some(a) = self.tags.remove(&k) { self.n[a].form = NONE; } } } } if self.shadows.remove(&n).is_some() { self.slots.get_mut().remove(&n); } self.n[n] = Node { fl: FREE, ..BLANK }; self.free.push(n); }
     /// Rehace `extra` sin los textos que se han ido cambiando por otros.
     pub fn tidy(&mut self) {
         if self.extra.len() < self.limit.max(512 << 10) { return; } let old = std::mem::take(&mut self.extra); let (mut o, mut cls) = (Vec::with_capacity(old.len() / 2), Vec::with_capacity(self.cls.len() / 2));
@@ -247,15 +368,16 @@ impl Dom {
     }
     /// Vuelve a escribir el HTML de un nodo o solo el de su interior.
     pub fn html_of(&self, root: Id, outer: bool) -> Vec<u8> {
-        let (mut o, mut c, mut enter) = (vec![], root, true); let esc = |s: &[u8], q: bool, o: &mut Vec<u8>| for (i, &c) in s.iter().enumerate() { match c { 0xC2 if s.get(i + 1) == Some(&0xA0) => o.extend_from_slice(b"&nbsp;"), 0xA0 if i > 0 && s[i - 1] == 0xC2 => {} b'&' => o.extend_from_slice(b"&amp;"), b'"' if q => o.extend_from_slice(b"&quot;"), b'<' if !q => o.extend_from_slice(b"&lt;"), b'>' if !q => o.extend_from_slice(b"&gt;"), _ => o.push(c) } };
+        let (mut o, mut c, mut enter) = (vec![], root, true); let esc = |s: &[u8], q: bool, o: &mut Vec<u8>| for (i, &c) in s.iter().enumerate() { match c { 0xC2 if s.get(i + 1) == Some(&0xA0) => o.extend_from_slice(b"&nbsp;"), 0xA0 if i > 0 && s[i - 1] == 0xC2 => {} b'&' => o.extend_from_slice(b"&amp;"), b'"' if q => o.extend_from_slice(b"&quot;"), b'<' => o.extend_from_slice(b"&lt;"), b'>' => o.extend_from_slice(b"&gt;"), _ => o.push(c) } };
+        let tag = |c: Id| match self.odd_of(c) { Some(k) if !matches!(k.ns.as_deref(), Some(HTML_NS | SVG_NS | MATH_NS)) => Cow::Owned(k.full()), _ => Cow::Borrowed(self.local_of(c)) };
         loop {
-            let x = &self.n[c]; let show = (c != root || outer) && x.fl & FRAG == 0 && c != DOC;
+            let x = &self.n[c]; let show = (c != root || outer) && x.fl & FRAG == 0 && !is!(x.tag, "#document");
             if enter {
-                if show { if x.fl & COMMENT != 0 { o.extend_from_slice(b"<!--"); o.extend_from_slice(self.data(c)); o.extend_from_slice(b"-->"); } else if x.tag == 0 { let p = x.parent; if p != NONE && raw_close(self.n[p].tag).is_some() && !is!(self.n[p].tag, "textarea" | "title") { o.extend_from_slice(self.data(c)); } else { esc(self.data(c), false, &mut o); } }
-                    else { o.push(b'<'); o.extend_from_slice(self.spell(x.tag).as_bytes()); for (k, v) in self.attr_list(c) { o.push(b' '); o.extend_from_slice(self.spell(k).as_bytes()); o.extend_from_slice(b"=\""); esc(v, true, &mut o); o.push(b'"'); } o.push(b'>'); } }
+                if show { if x.tag == 0 && x.kind == PI { o.extend_from_slice(format!("<?{} ", self.full_of(c)).as_bytes()); o.extend_from_slice(self.data(c)); o.push(b'>'); } else if x.tag == 0 && x.kind == DOCTYPE { o.extend_from_slice(format!("<!DOCTYPE {}>", self.local_of(c)).as_bytes()); } else if x.fl & COMMENT != 0 { o.extend_from_slice(b"<!--"); o.extend_from_slice(self.data(c)); o.extend_from_slice(b"-->"); } else if x.tag == 0 { let p = x.parent; if p != NONE && !self.foreign(p) && raw_close(self.n[p].tag).is_some() && !is!(self.n[p].tag, "textarea" | "title") { o.extend_from_slice(self.data(c)); } else { esc(self.data(c), false, &mut o); } }
+                    else { o.push(b'<'); o.extend_from_slice(tag(c).as_bytes()); for (k, n) in self.attr_names(c) { o.push(b' '); match n.ns.as_deref() { None => {} Some(XML_NS) => o.extend_from_slice(b"xml:"), Some(XLINK_NS) => o.extend_from_slice(b"xlink:"), Some(XMLNS_NS) => if &*n.local != "xmlns" { o.extend_from_slice(b"xmlns:") }, _ => if let Some(p) = &n.prefix { o.extend_from_slice(p.as_bytes()); o.push(b':'); } } o.extend_from_slice(n.local.as_bytes()); o.extend_from_slice(b"=\""); esc(self.attr(c, k), true, &mut o); o.push(b'"'); } o.push(b'>'); } }
                 let k = self.tpl.get(&c).map_or(x.first, |&f| self.n[f].first); if k != NONE { c = k; continue; }
             }
-            if show && x.tag != 0 && !is_void(x.tag) { o.extend_from_slice(b"</"); o.extend_from_slice(self.spell(x.tag).as_bytes()); o.push(b'>'); }
+            if show && x.tag != 0 && (self.foreign(c) || !(is_void(x.tag) || is!(x.tag, "basefont" | "bgsound" | "frame" | "keygen" | "param"))) { o.extend_from_slice(b"</"); o.extend_from_slice(tag(c).as_bytes()); o.push(b'>'); }
             if c == root { return o; } if x.next != NONE { c = x.next; enter = true; } else { c = x.parent; if self.n[c].fl & FRAG != 0 && c != root && self.n[c].form != NONE { c = self.n[c].form; } enter = false; }
         }
     }
@@ -340,7 +462,7 @@ impl Parser<'_> {
         let o = self.d.extra.len(); decode(&self.s[s..e], &mut self.d.extra); Span { o: o as u32 | EXTRA, l: (self.d.extra.len() - o) as u32 }
     }
     fn apply_attrs(&mut self, n: Id, list: Vec<(Atom, Span)>) {
-        for (name, val) in list { if !self.d.has(n, name) { let next = self.d.n[n].attrs; self.d.attrs.push(Attr { name, val, next }); self.d.n[n].attrs = self.d.attrs.len() as u32 - 1; } }
+        for (name, val) in list { if !self.d.has(n, name) { let next = self.d.n[n].attrs; self.d.attrs.push(Attr { name, val, next, odd: 0 }); self.d.n[n].attrs = self.d.attrs.len() as u32 - 1; } }
         let id = self.attr(n, a!("id")); if !id.is_empty() { let h = exact(id); self.d.n[n].id = h; }
         let cl: Vec<Atom> = self.attr(n, a!("class")).split(|&c| ws(c)).filter(|c| !c.is_empty()).map(exact).collect();
         self.d.n[n].cls = Span { o: self.d.cls.len() as u32, l: cl.len() as u32 }; self.d.cls.extend(cl);
@@ -425,7 +547,7 @@ impl Parser<'_> {
             match s[p + 1] {
                 b'!' if s[p..].starts_with(b"<!--") => { self.skip_to(b"-->", if p + 4 < n { p + 2 } else { p }); let e = if self.p >= 3 && s[..self.p].ends_with(b"-->") { self.p - 3 } else { self.p }; let c = self.append(self.cur, 0); self.d.n[c].fl = COMMENT; self.d.n[c].text = self.span((p + 4).min(e), e, false); continue; }
                 b'!' if self.svg > 0 && s[p..].starts_with(b"<![CDATA[") => { self.skip_to(b"]]>", p); continue; }
-                b'!' if s[p + 2..n.min(p + 9)].eq_ignore_ascii_case(b"doctype") => { self.skip_to(b">", p); continue; }
+                b'!' if s[p + 2..n.min(p + 9)].eq_ignore_ascii_case(b"doctype") => { self.skip_to(b">", p); let doc = self.d.n[self.d.html].parent; if self.in_head && self.d.n[self.d.head].first == NONE && self.d.n[doc].first == self.d.html { let (name, a, b, bad) = doctype(&s[p + 9..self.p.max(p + 10) - 1]); self.d.n[doc].kind |= quirks(&name, a.as_deref(), b.as_deref(), bad); let n = self.d.doctype(&name, &a.unwrap_or_default(), &b.unwrap_or_default()); let h = self.d.html; self.d.insert(doc, n, h); } continue; }
                 // `<?algo>` y `<!algo>` son comentarios; así marcan sus huecos muchas páginas
                 b'!' | b'?' => { self.note(p + 1 + (s[p + 1] == b'!') as usize); continue; }
                 _ => {}
@@ -454,6 +576,20 @@ impl Parser<'_> {
             if close { self.end(t); } else { self.start(t, attrs, selfc); }
         }
     }
+}
+
+/// Lo que dice un `<!DOCTYPE …>`: su nombre, sus identificadores (público y del sistema), y si está mal escrito.
+fn doctype(s: &[u8]) -> (String, Option<String>, Option<String>, bool) {
+    let skip = |i: &mut usize| while *i < s.len() && ws(s[*i]) { *i += 1; }; let mut i = 0; skip(&mut i); let a = i; while i < s.len() && !ws(s[i]) { i += 1; } let name = s[a..i].to_ascii_lowercase().text().replace('\0', "\u{FFFD}"); let mut bad = name.is_empty();
+    let quoted = |i: &mut usize| -> Option<(String, bool)> { let q = s.at(*i); if !matches!(q, b'"' | b'\'') { return None; } let a = *i + 1; let e = s.findc(q, a); *i = e.map_or(s.len(), |e| e + 1); Some((s[a..e.unwrap_or(s.len())].text().replace('\0', "\u{FFFD}"), e.is_none())) };
+    skip(&mut i); let rest = &s[i..]; let (mut p, mut y) = (None, None); if rest.is_empty() { return (name, p, y, bad); } let public = rest.len() > 5 && rest[..6].eq_ignore_ascii_case(b"public"); if !public && !(rest.len() > 5 && rest[..6].eq_ignore_ascii_case(b"system")) { return (name, p, y, true); } i += 6; skip(&mut i);
+    if public { let Some((t, cut)) = quoted(&mut i) else { return (name, p, y, true) }; p = Some(t); if cut { return (name, p, y, true); } skip(&mut i); if i >= s.len() { return (name, p, y, bad); } } let Some((t, cut)) = quoted(&mut i) else { return (name, p, y, true) }; y = Some(t); bad |= cut; (name, p, y, bad)
+}
+/// Cuánto se parece una página a las de antes del estándar, según su doctype: nada, `HALF` o `QUIRKS`.
+fn quirks(name: &str, public: Option<&str>, system: Option<&str>, bad: bool) -> u8 {
+    const OLD: &[&str] = &["+//silmaril//dtd html pro v0r11 19970101//", "-//as//dtd html 3.0 aswedit + extensions//", "-//advasoft ltd//dtd html 3.0 aswedit + extensions//", "-//ietf//dtd html 2.0 level 1//", "-//ietf//dtd html 2.0 level 2//", "-//ietf//dtd html 2.0 strict level 1//", "-//ietf//dtd html 2.0 strict level 2//", "-//ietf//dtd html 2.0 strict//", "-//ietf//dtd html 2.0//", "-//ietf//dtd html 2.1e//", "-//ietf//dtd html 3.0//", "-//ietf//dtd html 3.2 final//", "-//ietf//dtd html 3.2//", "-//ietf//dtd html 3//", "-//ietf//dtd html level 0//", "-//ietf//dtd html level 1//", "-//ietf//dtd html level 2//", "-//ietf//dtd html level 3//", "-//ietf//dtd html strict level 0//", "-//ietf//dtd html strict level 1//", "-//ietf//dtd html strict level 2//", "-//ietf//dtd html strict level 3//", "-//ietf//dtd html strict//", "-//ietf//dtd html//", "-//metrius//dtd metrius presentational//", "-//microsoft//dtd internet explorer 2.0 html strict//", "-//microsoft//dtd internet explorer 2.0 html//", "-//microsoft//dtd internet explorer 2.0 tables//", "-//microsoft//dtd internet explorer 3.0 html strict//", "-//microsoft//dtd internet explorer 3.0 html//", "-//microsoft//dtd internet explorer 3.0 tables//", "-//netscape comm. corp.//dtd html//", "-//netscape comm. corp.//dtd strict html//", "-//o'reilly and associates//dtd html 2.0//", "-//o'reilly and associates//dtd html extended 1.0//", "-//o'reilly and associates//dtd html extended relaxed 1.0//", "-//sq//dtd html 2.0 hotmetal + extensions//", "-//softquad software//dtd hotmetal pro 6.0::19990601::extensions to html 4.0//", "-//softquad//dtd hotmetal pro 4.0::19971010::extensions to html 4.0//", "-//spyglass//dtd html 2.0 extended//", "-//sun microsystems corp.//dtd hotjava html//", "-//sun microsystems corp.//dtd hotjava strict html//", "-//w3c//dtd html 3 1995-03-24//", "-//w3c//dtd html 3.2 draft//", "-//w3c//dtd html 3.2 final//", "-//w3c//dtd html 3.2//", "-//w3c//dtd html 3.2s draft//", "-//w3c//dtd html 4.0 frameset//", "-//w3c//dtd html 4.0 transitional//", "-//w3c//dtd html experimental 19960712//", "-//w3c//dtd html experimental 970421//", "-//w3c//dtd w3 html//", "-//w3o//dtd w3 html 3.0//", "-//webtechs//dtd mozilla html 2.0//", "-//webtechs//dtd mozilla html//"];
+    let p = public.unwrap_or("").to_ascii_lowercase(); let half = p.starts_with("-//w3c//dtd html 4.01 frameset//") || p.starts_with("-//w3c//dtd html 4.01 transitional//");
+    if bad || name != "html" || matches!(&*p, "-//w3o//dtd w3 html strict 3.0//en//" | "-/w3c/dtd html 4.0 transitional/en" | "html") || system.is_some_and(|s| s.eq_ignore_ascii_case("http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd")) || OLD.iter().any(|o| p.starts_with(o)) || (half && system.is_none()) { QUIRKS } else if half || p.starts_with("-//w3c//dtd xhtml 1.0 frameset//") || p.starts_with("-//w3c//dtd xhtml 1.0 transitional//") { HALF } else { 0 }
 }
 
 pub struct Parsed { pub dom: Dom, pub base: String, pub title: String, pub sheets: Vec<Sheet> }

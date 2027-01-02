@@ -101,9 +101,14 @@ impl Page {
         let s = &st[self.lay.b[f.b].st as usize]; Some((f.off + split_at(&font(s), self.lay.txt(f.off, f.len), s.i.letter, x) as u32, f.b))
     }
     /// Marca de un sitio a otro. Dice si se ve algo distinto.
-    pub fn select(&mut self, a: u32, b: u32) -> bool { if let Some(v) = &mut self.pdf { v.all = false; } let was = self.picked(); if was == Some((a, b)) { return false; } self.sel = self.at(a, a > b).zip(self.at(b, b > a)).map(|(from, to)| Sel { from, to, on: (a, b) }); self.stir += 1; if a == b && was.is_none_or(|s| s.0 == s.1) { self.caret = self.where_caret(); return false; } self.remark(); true }
+    pub fn select(&mut self, a: u32, b: u32) -> bool { if let Some(v) = &mut self.pdf { v.all = false; } let was = self.picked(); if was == Some((a, b)) { return false; } self.sel = self.at(a, a > b).zip(self.at(b, b > a)).map(|(from, to)| Sel { from, to, on: (a, b) }); self.pin(); self.stir += 1; if a == b && was.is_none_or(|s| s.0 == s.1) { self.caret = self.where_caret(); return false; } self.remark(); true }
     /// Lo mismo, con sitios del documento.
-    pub fn select_at(&mut self, from: At, to: At) { if let Some(v) = &mut self.pdf { v.all = false; } let (a, b) = (self.find_at(from, false), self.find_at(to, false)); if self.spots() != Some((from, to)) { self.stir += 1; } let on = match (a, b) { (Some(a), Some(b)) if a < b => (a, self.find_at(to, true).unwrap_or(b).max(a)), (Some(a), Some(b)) if a > b => (self.find_at(from, true).unwrap_or(a).max(b), b), (Some(a), Some(_)) => (a, a), _ => (0, 0) }; self.sel = Some(Sel { from, to, on }); self.remark(); }
+    pub fn select_at(&mut self, from: At, to: At) { self.show(from, to); self.pin(); }
+    fn show(&mut self, from: At, to: At) { if let Some(v) = &mut self.pdf { v.all = false; } let (a, b) = (self.find_at(from, false), self.find_at(to, false)); let new = self.spots() != Some((from, to)); let on = match (a, b) { (Some(a), Some(b)) if a < b => (a, self.find_at(to, true).unwrap_or(b).max(a)), (Some(a), Some(b)) if a > b => (self.find_at(from, true).unwrap_or(a).max(b), b), (Some(a), Some(_)) => (a, a), _ => (0, 0) }; self.sel = Some(Sel { from, to, on }); if new { self.stir += 1; } self.remark(); }
+    /// Lo que se acaba de seleccionar, para los guiones.
+    fn pin(&mut self) { if self.pdf.is_none() && let Some(s) = &self.sel { self.dom.pick_at(s.from, s.to); self.pick_seen = self.dom.pick_ver; } }
+    /// Enseña lo que han seleccionado los guiones, si ha cambiado.
+    pub(crate) fn follow(&mut self) { if self.pick_seen == self.dom.pick_ver { return; } self.pick_seen = self.dom.pick_ver; let was = self.stir; match self.dom.picked() { Some((a, b)) => { self.sel = None; self.show(a, b); } None => { self.sel = None; self.caret = None; self.remark(); } } self.stir = was; }
     /// Lo seleccionado, en sitios del documento: dónde empezó y hasta dónde llega.
     pub fn spots(&self) -> Option<(At, At)> { self.sel.as_ref().map(|s| (s.from, s.to)) }
     /// Todos los sitios de un elemento en los que se puede poner el cursor, en orden.
@@ -164,7 +169,7 @@ impl Page {
         if a == b { return self.spot(lo).map(|r| [r[0], r[1], 0., r[2]]).into_iter().collect(); }
         for (p, k) in l.b.0.iter().enumerate() { for f in k.frags.iter().filter(|f| !f.deco && l.b[f.b].ty == Ty::Text && f.off < hi && f.off + f.len > lo) { let s = &self.sty.v[l.b[f.b].st as usize]; let g = font(s); let (x, z) = (lo.max(f.off), hi.min(f.off + f.len)); let w = |o: u32| wide(&g, l.txt(f.off, o - f.off), s.i.letter); let q = self.lift(p as Id, (f.x + w(x), f.y)); o.push([q.0, q.1, if z == f.off + f.len { f.w } else { w(z) } - w(x), f.h]); } } o
     }
-    pub fn unselect(&mut self) -> bool { if let Some(v) = &mut self.pdf { v.all = false; } if self.sel.take().is_none_or(|s| s.on.0 == s.on.1) { return false; } self.remark(); true }
+    pub fn unselect(&mut self) -> bool { if self.sel.is_some() { self.dom.unpick(); self.pick_seen = self.dom.pick_ver; } if let Some(v) = &mut self.pdf { v.all = false; } if self.sel.take().is_none_or(|s| s.on.0 == s.on.1) { return false; } self.remark(); true }
     /// Dónde empezó la selección y hasta dónde llega.
     pub fn picked(&self) -> Option<(u32, u32)> { self.sel.as_ref().map(|s| s.on) }
     /// La palabra (o, si no hay ninguna, el signo) que hay en un sitio, y la línea entera.
@@ -203,7 +208,7 @@ impl Page {
     /// Las cajas con barra propia que rodean a un sitio del texto, de dentro afuera.
     pub fn around(&self, o: u32) -> Vec<Id> { let l = &self.lay; let Some(mut b) = l.b.0.iter().position(|k| k.ty == Ty::Text && k.off <= o && o < k.off + k.len).map(|i| i as Id) else { return vec![] }; let mut r = vec![]; while b != NONE { if l.rolls.contains_key(&b) { r.push(l.b[b].node); } b = l.b[b].parent; } r }
     /// La página se ha vuelto a colocar: lo seleccionado y lo encontrado pueden estar en otro sitio, o ya no estar.
-    pub(crate) fn replaced(&mut self) { if self.sel.is_none() && !self.seek.is() { self.caret = None; return; } if let Some(s) = self.sel.take() { let was = self.stir; if self.dom.attached(s.from.0) && self.dom.attached(s.to.0) { self.select_at(s.from, s.to); } self.stir = was; } self.scan(); self.remark(); }
+    pub(crate) fn replaced(&mut self) { self.follow(); if self.sel.is_none() && !self.seek.is() { self.caret = None; return; } if let Some(s) = self.sel.take() { let was = self.stir; if self.dom.attached(s.from.0) && self.dom.attached(s.to.0) { self.select_at(s.from, s.to); } self.stir = was; } self.scan(); self.remark(); }
     /// Lo que el pintor tiene que marcar.
     fn remark(&mut self) {
         let thin = if self.pdf.is_some() { 0x8FFF_FFFF } else { u32::MAX }; /* en un PDF las letras están debajo de la marca */ let k = self.seek.k; self.lay.marks = self.seek.l.iter().enumerate().map(|(i, h)| (h.0, h.1, if i == k { HERE & thin } else { FOUND & thin })).collect(); self.lay.mark = self.picked().filter(|s| s.0 != s.1).map(|(a, b)| (a.min(b), a.max(b), PICKED)); self.fresh = true; self.caret = self.where_caret();

@@ -397,7 +397,7 @@ impl<'a> SelParser<'a, '_> {
             let c = s[self.p]; let mut x = Simple { k: K::Never, op: 0, ci: false, a: 0, v: Span::default(), na: 0, nb: 0 };
             match c {
                 b'*' => { self.p += 1; any = true; if s.at(self.p) == b'|' { self.p += 1; } continue; }
-                b'|' => { self.p += 1; continue; }
+                b'|' => { if any { self.bad = true; } self.p += 1; continue; }   // límite: `@namespace` no se lee, así que ningún prefijo vale
                 b'#' => { self.p += 1; x.k = K::Id; x.a = exact(&self.ident()); *spec += 1 << 20; }
                 b'.' => { self.p += 1; x.k = K::Class; x.a = exact(&self.ident()); *spec += CL; }
                 b'[' => {
@@ -450,7 +450,7 @@ impl<'a> SelParser<'a, '_> {
                         "visited" | "autofill" | "-webkit-autofill" | "default" | "target-within" => {},
                         _ => self.bad = true);
                 }
-                _ if c.is_ascii_alphabetic() || c == b'_' || c == b'\\' || c >= 0x80 => { x.k = K::Tag; x.a = atom(&self.ident()); *spec += 1; }
+                _ if c.is_ascii_alphabetic() || c == b'_' || c == b'\\' || c >= 0x80 => { x.k = K::Tag; let t = self.ident(); x.a = atom(&t); let e = exact(&t) ^ crate::html::ODD; x.v = Span { o: (e >> 32) as u32, l: e as u32 }; *spec += 1; }
                 _ => break,
             }
             v.push(x); any = true;
@@ -516,9 +516,9 @@ impl Rules {
         match s.k { K::Host if s.op == 1 => d.way(h).any(|p| p != DOC && one(p)), K::Host => s.v.l == 0 || one(h), K::Tag | K::Id | K::Class | K::Attr => false, _ => self.simple(d, s, h) }
     }
     fn simple(&self, d: &Dom, s: &Simple, n: Id) -> bool {
-        let e = &d.n[n];
+        let e = &d.n[n]; let root = |p: Id| p == DOC || (p != NONE && is!(d.n[p].tag, "#document"));
         match s.k {
-            K::Tag => e.tag == s.a, K::Id => e.id == s.a, K::Class => d.classes(n).contains(&s.a),
+            K::Tag => e.tag == s.a || (d.foreign(n) && e.tag == (s.v.o as u64) << 32 | s.v.l as u64), K::Id => e.id == s.a, K::Class => d.classes(n).contains(&s.a),
             K::Attr => d.attr_opt(n, s.a).is_some_and(|v| {
                 let x = self.strs.get(s.v); let eq = |y: &[u8]| if s.ci { ieq(x, y) } else { x == y }; let fits = !x.is_empty() && v.len() >= x.len();
                 match s.op {
@@ -532,7 +532,7 @@ impl Rules {
             K::Not => !self.subs[s.v.o as usize..(s.v.o + s.v.l) as usize].iter().any(|q| self.matches(d, q, n)),
             K::Is => self.subs[s.v.o as usize..(s.v.o + s.v.l) as usize].iter().any(|q| self.matches(d, q, n)),
             K::Has => { let was = self.scope.replace(n); let r = self.subs[s.v.o as usize..(s.v.o + s.v.l) as usize].iter().any(|q| self.holds(d, q, n)); self.scope.set(was); r }
-            K::Root => is!(e.tag, "html"), K::Scope => if self.scope.get() == DOC { is!(e.tag, "html") } else { n == self.scope.get() }, K::Empty => e.first == NONE, K::Link => is!(e.tag, "a") && d.has(n, a!("href")), K::Checked => if is!(e.tag, "option") { d.ticked(n) } else { e.fl & ON != 0 && !is!(e.tag, "select") },
+            K::Root => root(e.parent), K::Scope => if self.scope.get() == DOC { root(e.parent) } else { n == self.scope.get() }, K::Empty => d.kids(n).all(|c| d.n[c].tag == 0 && (d.n[c].fl & crate::html::COMMENT != 0 || d.data(c).is_empty())), K::Link => is!(e.tag, "a") && d.has(n, a!("href")), K::Checked => if is!(e.tag, "option") { d.ticked(n) } else { e.fl & ON != 0 && !is!(e.tag, "select") },
             K::Disabled => is_ctl(e.tag) && d.has(n, a!("disabled")), K::Enabled => is_ctl(e.tag) && !d.has(n, a!("disabled")), K::Never | K::Host => false, K::Blank => e.fl & crate::html::FULL == 0 && d.has(n, a!("placeholder")) && d.attr(n, a!("value")).is_empty(), K::Point => d.pointed(n, s.op), K::State => self.state(d, s, n),
         }
     }
@@ -557,7 +557,7 @@ impl Rules {
             for k in c.o..c.o + c.n {
                 let x = self.simples[k as usize]; let one = (x.na, x.nb) == (0, 1); bits |= match x.k { K::Nth | K::NthType => AHEAD, K::NthLast if one => LAST, K::NthLastType if one => LAST_T, K::NthLast | K::NthLastType => BACK, K::Empty => EMPTY, _ => 0 };
                 if let Some(l) = &mut arg { match x.k { K::Tag | K::Id | K::Class | K::Attr => l.names.push(x.a), K::Checked => l.names.extend([a!("checked"), a!("selected")]), K::Disabled | K::Enabled => l.names.push(a!("disabled")), K::State => l.names.extend([a!("required"), a!("readonly"), a!("disabled"), a!("open"), a!("lang"), a!("dir"), a!("nav-top")]), K::Link => l.names.push(a!("href")), K::Blank => l.names.extend([a!("placeholder"), a!("value")]), _ => {} } }
-                for j in x.v.o..x.v.o + x.v.l { match x.k {
+                for j in if x.k == K::Tag { 0..0 } else { x.v.o..x.v.o + x.v.l } { match x.k {
                     K::Not | K::Is | K::Host => { let s = self.subs[j as usize]; self.tie(s, arg.as_deref_mut()); }
                     K::Has if arg.is_some() => self.ties |= ODD,
                     K::Has => { let s = self.subs[j as usize]; let mut l = Look { host: c, last: self.comps[(s.c + s.n - 1) as usize], names: vec![], loose: false, side: s.n > 1 && matches!(self.comps[s.c as usize + 1].comb, b'+' | b'~') }; self.tie(s, Some(&mut l)); self.looks.push(l); }
@@ -1026,7 +1026,7 @@ impl Cascade<'_> {
         let mut buf = std::mem::take(&mut self.buf); for b in &mut buf { b.clear(); } let (rs, d, on) = (self.rs, self.d, self.doc.1); let e = &d.n[n];
         // `rank`: manda más lo de fuera que lo que una sombra dice de su dueño o de lo que enseña (1), y lo que se le dice a un `part` más que lo suyo (3)
         let mut test = |v: &[u32], on: &[u64], n: Id, rank: u64| for &i in v { let r = &rs.rules[i as usize]; if (r.doc == 0 || on.get(r.doc as usize >> 6).is_some_and(|w| w >> (r.doc & 63) & 1 != 0)) && bl.has(&r.sel.need) && rs.matches(d, &r.sel, n) && (r.cond == 0 || self.fits(r.cond, n)) { buf[r.sel.pseudo as usize].push(((if r.origin == 0 { 0 } else { rank }) << 62 | (r.layer as u64) << 52 | (r.sel.spec.min(0x3FFF_FFFF) as u64) << 22 | r.order.min(0x3F_FFFF) as u64, i)); } };
-        if e.id != 0 { if let Some(v) = rs.id.get(&e.id) { test(v, on, n, 2); } } for c in d.classes(n) { if let Some(v) = rs.cls.get(c) { test(v, on, n, 2); } } if let Some(v) = rs.tag.get(&e.tag) { test(v, on, n, 2); } test(&rs.any, on, n, 2);
+        if e.id != 0 { if let Some(v) = rs.id.get(&e.id) { test(v, on, n, 2); } } for c in d.classes(n) { if let Some(v) = rs.cls.get(c) { test(v, on, n, 2); } } if let Some(v) = rs.tag.get(&d.sort_of(n)) { test(v, on, n, 2); } test(&rs.any, on, n, 2);
         if !d.shadows.is_empty() { if let Some(s) = d.shadow(n) { test(&rs.hosts, rs.on(s), s, 1); } let mut p = d.slot_of(n); while let Some(q) = p { test(&rs.slotted, rs.on(d.tree(q)), n, 1); p = d.slot_of(q); } if d.has(n, a!("part")) { if let Some(h) = d.owner(d.tree(n)) { test(&rs.parts, rs.on(d.tree(h)), n, 3); } } }
         for b in &mut buf { b.sort_unstable_by_key(|k| k.0); } self.buf = buf;
     }
@@ -1116,7 +1116,7 @@ impl Cascade<'_> {
         if n == d.html || (inside && top) { self.env.rem = s.i.font_px; }
         let sh = self.share(&s); self.out.of[n as usize][0] = sh; if s.display == Display::None { return; }
         let ps = if crate::dial::is(d, n) { [self.piece(&s, 4), self.piece(&s, 5)] } else { [self.pseudo(n, &s, 1), self.pseudo(n, &s, 2)] }; self.out.of[n as usize] = [sh, ps[0], ps[1], if over { self.behind(n, &s) } else { NONE }];
-        let mut b2 = *bl; b2.add(d.n[n].tag); if d.n[n].id != 0 { b2.add(d.n[n].id); } for &c in d.classes(n) { b2.add(c); }
+        let mut b2 = *bl; b2.add(d.sort_of(n)); if d.n[n].id != 0 { b2.add(d.n[n].id); } for &c in d.classes(n) { b2.add(c); }
         let was = (self.env.cq, self.doc.1); self.env.cq = self.room(n, &s); if !d.shadows.is_empty() { let rs = self.rs; if let Some(t) = d.shadow(n).or_else(|| d.slotted(n).first().map(|&c| d.tree(c))) { self.doc.1 = rs.on(t); } } for c in d.flat(n) { if d.n[c].tag != 0 { self.node(c, &s, &b2, depth + 1); } else { self.out.of[c as usize][0] = sh; } } (self.env.cq, self.doc.1) = was; if let Some(g) = guest { self.guest(g, &s, depth); }
     }
 }
@@ -1134,7 +1134,7 @@ pub fn redo(d: &Dom, hide: &[Atom], base: &str, env: Env, memo: &mut Parsed, web
     let page = Env { rem: out.rem, ..env }; let mut cs = Cascade { wide: &memo.wide, doc: (DOC, memo.rs.on(DOC)), mv, rs: &memo.rs, d, hide, env: page, inline, out, pool: Map::default(), vars, buf: Default::default(), ds: vec![], plain: None };
     for &r in roots { let up = d.over(r); if up == NONE || was.contains_key(&up) { continue; }
         (cs.doc, cs.env) = ((DOC, cs.rs.on(DOC)), page); let t = d.top(r); if let Some(h) = d.host(t) { let i = cs.out.of[h as usize][0]; if i == NONE { continue; } let s = cs.out.v[i as usize]; cs.enter(t, &s); if let Some(i) = d.kids(t).find(|&c| is!(d.n[c].tag, "html")).map(|c| cs.out.of[c as usize][0]).filter(|&i| i != NONE) { cs.env.rem = cs.out.v[i as usize].i.font_px; } } cs.doc.1 = cs.rs.on(d.tree(r));
-        if d.n[r].tag == 0 { cs.out.of[r as usize] = [cs.out.of[up as usize][0], NONE, NONE, NONE]; continue; } let mut bl = Bloom::default(); let mut deep = 0; for p in d.way(r).skip(1).filter(|&p| p != DOC) { deep += 1; bl.add(d.n[p].tag); if d.n[p].id != 0 { bl.add(d.n[p].id); } for &c in d.classes(p) { bl.add(c); } } let p = cs.out.of[up as usize][0]; if p == NONE { continue; } let par = cs.out.v[p as usize]; if par.display != Display::None { let l: Vec<Id> = d.way(r).skip(1).filter(|&p| p != DOC).collect(); for p in l.into_iter().rev() { if let Some(s) = cs.out.v.get(cs.out.of[p as usize][0] as usize) { cs.env.cq = cs.room(p, s); } } cs.node(r, &par, &bl, deep); } }
+        if d.n[r].tag == 0 { cs.out.of[r as usize] = [cs.out.of[up as usize][0], NONE, NONE, NONE]; continue; } let mut bl = Bloom::default(); let mut deep = 0; for p in d.way(r).skip(1).filter(|&p| p != DOC) { deep += 1; bl.add(d.sort_of(p)); if d.n[p].id != 0 { bl.add(d.n[p].id); } for &c in d.classes(p) { bl.add(c); } } let p = cs.out.of[up as usize][0]; if p == NONE { continue; } let par = cs.out.v[p as usize]; if par.display != Display::None { let l: Vec<Id> = d.way(r).skip(1).filter(|&p| p != DOC).collect(); for p in l.into_iter().rev() { if let Some(s) = cs.out.v.get(cs.out.of[p as usize][0] as usize) { cs.env.cq = cs.room(p, s); } } cs.node(r, &par, &bl, deep); } }
     let mut out = cs.out; out.vars = cs.vars; webs.enter(false); memo.rs.decls.truncate(nd); out.strs.seal(); *sty = out; Some(was)
 }
 /// ¿Basta con repintar lo que se ha vuelto a calcular?
@@ -1144,7 +1144,7 @@ pub fn same(sty: &Styles, was: &Map<Id, Four>) -> bool { was.iter().all(|(&n, o)
 pub struct Parsed { rs: Rules, names: Map<Atom, ()>, lost: Map<Atom, ()>, pub key: u64, size: usize, /** lo que medían por dentro los contenedores la última vez que se colocó la página */ pub wide: Map<Id, [f32; 2]>, /** alguna regla mira el atributo `style` */ pub styled: bool }
 impl Parsed {
     /// ¿Sale un nombre que hasta ahora no tenía la página y que alguna regla descartada nombra? Entonces hay que volver a leer las hojas.
-    fn novel(&mut self, d: &Dom, n: Id) -> bool { let l = [d.n[n].tag, d.n[n].id]; let l = || l.iter().chain(d.classes(n)); if l().any(|a| self.lost.contains_key(a) && !self.names.contains_key(a)) { return true; } for &a in l() { self.names.insert(a, ()); } false }
+    fn novel(&mut self, d: &Dom, n: Id) -> bool { let l = [d.sort_of(n), d.n[n].id]; let l = || l.iter().chain(d.classes(n)); if l().any(|a| self.lost.contains_key(a) && !self.names.contains_key(a)) { return true; } for &a in l() { self.names.insert(a, ()); } false }
     /// Han entrado o salido esos nodos en `par`, entre `prev` y `next`: apunta a quién le puede cambiar el estilo. Si no se sabe, dice que no.
     pub fn moved(&mut self, d: &Dom, par: Id, l: &[Id], prev: Id, next: Id, o: &mut Vec<Id>) -> bool {
         let t = self.rs.ties; if self.size == 0 || is!(d.n[par].tag, "#document") || par == DOC || t & ODD != 0 { return false; } for &m in l { for n in std::iter::once(m).chain(d.every(m)) { if d.n[n].tag != 0 && self.novel(d, n) { return false; } } } let rs = &self.rs;
@@ -1198,7 +1198,7 @@ fn home<'a>(d: &'a Dom, n: Id, base: &'a str) -> &'a str { if (n as usize) < d.n
 /// `hide`: clases e identificadores que oculta el bloqueador, ordenados.
 pub fn compute(d: &Dom, sheets: &[Sheet], injected: &[u8], hide: &[Atom], base: &str, env: Env, memo: &mut Parsed, webs: &mut Webs, mv: &mut Moves) -> Styles {
     let env = Env { rem: 16. * env.s, ..env }; let (l, has, key) = plan(d, sheets, injected, &env); let mut fresh = memo.key != key || memo.size == 0 || memo.rs.strs.buf.len() > memo.size * 2 + 65536; if fresh { *memo = Parsed { key, wide: std::mem::take(&mut memo.wide), ..Default::default() }; }
-    for n in d.page() { for &a in [d.n[n].tag, d.n[n].id].iter().chain(d.classes(n)) { if memo.names.insert(a, ()).is_none() && !fresh && memo.lost.contains_key(&a) { fresh = true; memo.rs = Rules::default(); } } }
+    for n in d.page() { for &a in [d.sort_of(n), d.n[n].id].iter().chain(d.classes(n)) { if memo.names.insert(a, ()).is_none() && !fresh && memo.lost.contains_key(&a) { fresh = true; memo.rs = Rules::default(); } } }
     if fresh {
         let Parsed { rs, names, lost, size, .. } = memo; lost.clear(); SheetParser { rs, c: &env, names, lost, origin: 0, doc: 0, base: "", depth: 0 }.sheet(include_bytes!("datos/navegador.css"));
         for (k, &i) in l.iter().enumerate() { let sh = &sheets[i]; SheetParser { rs, c: &env, names, lost, origin: 1, doc: k as u16 + 1, base: if sh.url.is_empty() { home(d, sh.node, base) } else { &sh.url }, depth: 0 }.sheet(&sh.text); }

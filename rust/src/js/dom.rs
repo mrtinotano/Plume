@@ -3,13 +3,15 @@ use super::heap::*;
 use super::obj::Er;
 use super::{A, Vm};
 use crate::css::{self, Al, Display, Len, Pos, Query, Va};
-use crate::html::{self, COMMENT, DOC, Dom, FRAG, FREE, ON, RAN};
+use super::tree;
+use crate::html::{self, COMMENT, DOC, Dom, Ends, FRAG, FREE, ON, RAN, Trek};
 use crate::page::Page;
 use crate::util::*;
-use crate::{a, is, net, sw};
+use crate::{a, is, sw};
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use super::web::{Dom_, named, next_task, on_error, ready};
@@ -20,11 +22,11 @@ macro_rules! dr { ($vm:expr) => { $vm.d.pg.as_ref().expect("sin página").dom } 
 pub(super) use {dm, dr, pg};
 
 /// Objetos que reflejan otra cosa: al leerlos o cambiarlos se lee o cambia el original.
-pub enum Host { /** estilo de un elemento; `true`: el calculado */ Style(V, bool), /** declaraciones de una regla, y la regla */ Rule(Box<str>, V), Data(V), /** palabras de un atributo */ Tokens(V, Atom), Store(usize), /** lo que exporta un módulo */ Ns(Vec<(K, C)>) }
-impl Host { pub fn each(&self, f: &mut dyn FnMut(V)) { match self { Host::Style(v, _) | Host::Data(v) | Host::Tokens(v, _) | Host::Rule(_, v) => f(*v), Host::Store(_) => {} Host::Ns(l) => for x in l { f(V::Cell(x.1)); } } } }
+pub enum Host { /** estilo de un elemento; `true`: el calculado */ Style(V, bool), /** declaraciones de una regla, y la regla */ Rule(Box<str>, V), Data(V), /** palabras de un atributo */ Tokens(V, Atom), Store(usize), /** lo que exporta un módulo */ Ns(Vec<(K, C)>), Range(Arc<Ends>), /** por dónde va un `NodeIterator` */ Trek(Arc<Trek>) }
+impl Host { pub fn each(&self, f: &mut dyn FnMut(V)) { match self { Host::Style(v, _) | Host::Data(v) | Host::Tokens(v, _) | Host::Rule(_, v) => f(*v), Host::Store(_) | Host::Range(_) | Host::Trek(_) => {} Host::Ns(l) => for x in l { f(V::Cell(x.1)); } } } }
 #[derive(Clone, Copy, PartialEq)] pub enum Q { Nodes, Kids, Tag, Class, Name, Form }
 /// Lista viva: se recalcula si el árbol ha cambiado desde la última vez.
-pub struct Live { root: V, q: Q, key: Vec<Atom>, ver: u32, list: Vec<Id> }
+pub struct Live { root: V, q: Q, pub key: Vec<Atom>, /** de una lista de etiquetas: el espacio de nombres, si se ha dicho, y el nombre */ pub by: Option<(Option<Option<String>>, String)>, ver: u32, list: Vec<Id> }
 impl Live { pub fn each(&self, f: &mut dyn FnMut(V)) { f(self.root); } }
 /// Lo que las páginas de un mismo sitio guardan: localStorage, sessionStorage e IndexedDB.
 pub type Store = [BTreeMap<String, String>; 3];
@@ -38,24 +40,24 @@ pub fn node(vm: &mut Vm, n: Id) -> V {
     if vm.d.out.wrap[i] == NIL { let p = proto(vm, n); vm.d.out.wrap[i] = vm.h.alloc(Kind::Node(n), Some(p)).0; } let v = V::Obj(O(vm.d.out.wrap[i])); vm.root(v); v
 }
 fn proto(vm: &Vm, n: Id) -> O {
-    let (x, p) = (&dr!(vm).n[n], &vm.d.protos); let g = |k: Atom| p.get(&k).copied(); if x.tag == 0 { return p[&if x.fl & COMMENT != 0 { a!("#comment") } else { a!("#text") }]; }
+    let (x, p) = (&dr!(vm).n[n], &vm.d.protos); let g = |k: Atom| p.get(&k).copied(); if x.kind != 0 && let Some(k) = tree::class_of(&dr!(vm), n) { return p[&k]; } if x.tag == 0 { return p[&if x.fl & COMMENT != 0 { a!("#comment") } else { a!("#text") }]; }
     if x.fl & FRAG != 0 && dr!(vm).owner(n).is_some() { return p[&a!("#shadow-root")]; } if x.fl & html::SVG != 0 { return g(x.tag ^ OF_SVG).unwrap_or(p[&a!("#svg")]); } g(x.tag).unwrap_or_else(|| p[&if dr!(vm).spell(x.tag).contains('-') { a!("#html") } else { a!("#unknown") }])
 }
 pub fn id(vm: &mut Vm, v: V) -> R<Id> { if let V::Obj(o) = v { if let Kind::Node(n) = *vm.h.k(o) { return Ok(n); } } vm.te("Illegal invocation") }
-fn arg(vm: &mut Vm, a: A, i: usize) -> R<Id> { let v = vm.a(a, i); if let V::Obj(o) = v { if let Kind::Node(n) = *vm.h.k(o) { return Ok(n); } } vm.te(format!("parameter {} is not of type 'Node'.", i + 1)) }
+pub fn arg(vm: &mut Vm, a: A, i: usize) -> R<Id> { let v = vm.a(a, i); if let V::Obj(o) = v { if let Kind::Node(n) = *vm.h.k(o) { return Ok(n); } } vm.te(format!("parameter {} is not of type 'Node'.", i + 1)) }
 /// Como `arg`, admitiendo que falte.
-fn arg_opt(vm: &mut Vm, a: A, i: usize) -> R<Id> { if vm.a(a, i).nullish() { Ok(NONE) } else { arg(vm, a, i) } }
+pub fn arg_opt(vm: &mut Vm, a: A, i: usize) -> R<Id> { if vm.a(a, i).nullish() { Ok(NONE) } else { arg(vm, a, i) } }
 pub fn text(vm: &mut Vm, a: A, i: usize) -> R<String> { let v = vm.a(a, i); vm.text(v) }
-fn bytes(vm: &mut Vm, s: &[u8]) -> V { V::Str(vm.h.bstr(s)) }
+pub fn bytes(vm: &mut Vm, s: &[u8]) -> V { V::Str(vm.h.bstr(s)) }
 pub fn nodes(vm: &mut Vm, l: Vec<Id>) -> V { let v: Vec<V> = l.into_iter().map(|n| node(vm, n)).collect(); vm.array(v) }
-fn node_list(vm: &mut Vm, l: Vec<Id>) -> V { let v = nodes(vm, l); if let V::Obj(o) = v { let p = vm.d.lists.0; vm.h.set_proto(o, Some(p)); vm.h.m(o).fl |= LIST; } v }
+pub fn node_list(vm: &mut Vm, l: Vec<Id>) -> V { let v = nodes(vm, l); if let V::Obj(o) = v { let p = vm.d.lists.0; vm.h.set_proto(o, Some(p)); vm.h.m(o).fl |= LIST; } v }
 /// Error de los que define la web (`DOMException`).
 pub fn dex<T>(vm: &mut Vm, name: &str, m: &str) -> R<T> { let (m, n) = (vm.new_str(m), vm.new_str(name)); let h = vm.d.hooks; let e = vm.method(h, "dex", &[m, n])?; Err(e) }
 fn elems(d: &Dom, n: Id) -> impl Iterator<Item = Id> + '_ { d.kids(n).filter(|&c| d.n[c].tag != 0) }
-fn is_frag(d: &Dom, n: Id) -> bool { is!(d.n[n].tag, "#document-fragment") }
+pub fn is_frag(d: &Dom, n: Id) -> bool { is!(d.n[n].tag, "#document-fragment") }
 
 /// Apunta un cambio para los `MutationObserver`.
-fn record(vm: &mut Vm, ty: u8, n: Id, add: &[Id], del: &[Id], around: (Id, Id), attr: &str, old: V) {
+pub fn record(vm: &mut Vm, ty: u8, n: Id, add: &[Id], del: &[Id], around: (Id, Id), attr: &str, old: V) {
     let p = pg!(vm); let who: Vec<Vec<u32>> = p.shared().map(|o| o.wants(&p.dom, ty, n, attr)).collect(); if who.iter().any(|w| !w.is_empty()) { let old = if let V::Str(s) = old { Some(vm.h.text(s)) } else { None }; let m = Rc::new(super::web::Mut { ty, n, add: add.into(), del: del.into(), around, attr: attr.into(), old }); for (o, w) in pg!(vm).shared_mut().zip(who) { if !w.is_empty() && o.mail.len() < 50_000 { o.mail.push(super::web::Mail::Mut(m.clone(), w)); } } }
     let who = vm.d.out.wants(&dr!(vm), ty, n, attr); if who.is_empty() { return; } let r = mutation(vm, ty, n, add, del, around, attr, old, &who); vm.d.muts.push(r);
     if vm.d.muts.len() == 1 { let f = vm.data(|vm, _, _| { let l = std::mem::take(&mut vm.d.muts); let l = vm.array(l); let h = vm.d.hooks; vm.method(h, "mut", &[l]) }, vec![]); vm.micro.push_back(super::promise::Job::Call(f)); }
@@ -67,11 +69,11 @@ pub fn mutation(vm: &mut Vm, ty: u8, n: Id, add: &[Id], del: &[Id], around: (Id,
     let wrap = |vm: &mut Vm, l: &[Id]| if l.is_empty() { V::Undef } else { node_list(vm, l.to_vec()) }; let l = vec![V::Num(ty as f64), node(vm, n), wrap(vm, add), wrap(vm, del), node(vm, around.0), node(vm, around.1), if attr.is_empty() { V::Null } else { vm.new_str(attr) }, old, vm.array(who.iter().map(|&w| V::Num(w as f64)).collect::<Vec<_>>())]; vm.array(l)
 }
 /// Mete un nodo (o el contenido de un fragmento) en `par`, delante de `at`.
-pub fn insert(vm: &mut Vm, par: Id, n: Id, mut at: Id) -> R<()> {
-    let d = &dr!(vm); if d.n[par].tag == 0 || d.within(n, par) || n == DOC || d.owner(n).is_some() || is!(d.n[n].tag, "#document") { return dex(vm, "HierarchyRequestError", "The new child element contains the parent."); }
-    if at != NONE && d.n[at].parent != par { return dex(vm, "NotFoundError", "The node before which the new node is to be inserted is not a child of this node."); }
-    if at == n { at = d.n[n].next; } let l: Vec<Id> = if is_frag(d, n) { d.kids(n).collect() } else { vec![n] }; if d.n[n].parent != NONE { remove(vm, n)?; }
-    let d = &mut dm!(vm); let prev = if at == NONE { d.n[par].last } else { d.n[at].prev }; for &c in &l { d.insert(par, c, at); } if l.is_empty() { return Ok(()); } reslot(vm, par, &l); record(vm, 0, par, &l, &[], (prev, at), "", V::Undef); entered(vm, par, &l)
+pub fn insert(vm: &mut Vm, par: Id, n: Id, mut at: Id) -> R<()> { tree::fits(vm, par, n, at, false)?; if at == n { at = dr!(vm).n[n].next; } let (l, own) = place(vm, par, n, at, false)?; left(vm, own)?; entered(vm, par, &l) }
+/// Lo mismo sin comprobar nada ni ejecutar lo que eso arrastra: da los nodos que han entrado y los elementos propios que han salido de donde estaban. `quiet`: el cambio lo cuenta quien llama.
+pub fn place(vm: &mut Vm, par: Id, n: Id, at: Id, quiet: bool) -> R<(Vec<Id>, Vec<Id>)> {
+    let d = &dr!(vm); let frag = is_frag(d, n); let l: Vec<Id> = if frag { d.kids(n).collect() } else { vec![n] }; let own = if d.n[n].parent != NONE { take(vm, n, false) } else { vec![] }; if l.is_empty() { return Ok((l, own)); }
+    if frag && watched(vm) { for &c in &l { dm!(vm).remove(c); } record(vm, 0, n, &[], &l, (NONE, NONE), "", V::Undef); } let d = &mut dm!(vm); let prev = if at == NONE { d.n[par].last } else { d.n[at].prev }; for &c in &l { d.insert(par, c, at); if d.many { d.of_doc(c, DOC); } } reslot(vm, par, &l); if !quiet { record(vm, 0, par, &l, &[], (prev, at), "", V::Undef); } Ok((l, own))
 }
 /// Puede haber cambiado lo que enseña algún `<slot>`: si es así, se avisa cuando acabe el script.
 fn reslot(vm: &mut Vm, par: Id, l: &[Id]) {
@@ -90,40 +92,49 @@ pub(super) fn entered(vm: &mut Vm, par: Id, l: &[Id]) -> R<()> {
 }
 /// Un marco vacío carga en el acto, y si su dirección es un guion, lo ejecuta.
 pub fn bare(vm: &mut Vm, n: Id) { let s = dr!(vm).attr(n, a!("src")).trim_ascii().text(); if istarts(s.as_bytes(), b"javascript:") && let Err(e) = script_url(vm, n, &s[11..]) { vm.uncaught(e); } vm.fire_at(n, "load"); }
-pub fn remove(vm: &mut Vm, n: Id) -> R<()> {
-    let d = &dr!(vm); let (par, prev, next) = (d.n[n].parent, d.n[n].prev, d.n[n].next); if par == NONE { return Ok(()); } let was = d.attached(n); let doc = if vm.rooms.is_empty() { DOC } else { d.doc_of(n) }; dm!(vm).remove(n); if doc != DOC { dm!(vm).of_doc(n, doc); } vm.leave_rooms(); reslot(vm, par, &[n]); record(vm, 0, par, &[], &[n], (prev, next), "", V::Undef); if !was { return Ok(()); }
-    let p = pg!(vm); p.moved(par, &[n], prev, next, true); let mut own = vec![]; if is!(p.dom.n[par].tag, "style") { p.unsheet(par); } for c in p.dom.deep(n) { let t = p.dom.n[c].tag; if is!(t, "style" | "link") { p.unsheet(c); } if vm.d.custom.contains_key(&t) { own.push(c); } }
-    if !own.is_empty() { let l = nodes(vm, own); let h = vm.d.hooks; vm.method(h, "leave", &[l])?; } Ok(())
+pub fn remove(vm: &mut Vm, n: Id) -> R<()> { if dr!(vm).n[n].parent == NONE { return Ok(()); } let own = take(vm, n, false); left(vm, own) }
+/// Saca un nodo de donde está, y da los elementos propios que han salido con él.
+pub fn take(vm: &mut Vm, n: Id, quiet: bool) -> Vec<Id> {
+    let d = &dr!(vm); let (par, prev, next) = (d.n[n].parent, d.n[n].prev, d.n[n].next); let was = d.attached(n); let doc = if d.many { d.doc_of(n) } else { DOC }; dm!(vm).remove(n); if doc != DOC { dm!(vm).of_doc(n, doc); } vm.leave_rooms(); reslot(vm, par, &[n]); if !quiet { record(vm, 0, par, &[], &[n], (prev, next), "", V::Undef); } let mut own = vec![]; if !was { return own; }
+    let p = pg!(vm); p.moved(par, &[n], prev, next, true); if is!(p.dom.n[par].tag, "style") { p.unsheet(par); } for c in p.dom.deep(n) { let t = p.dom.n[c].tag; if is!(t, "style" | "link") { p.unsheet(c); } if vm.d.custom.contains_key(&t) { own.push(c); } } own
 }
-/// Vacía un nodo. Lo que nadie tiene cogido desde JavaScript se libera en el acto.
-pub fn empty(vm: &mut Vm, n: Id) -> R<()> {
-    let l: Vec<Id> = dr!(vm).kids(n).collect(); if l.is_empty() { return Ok(()); } if is!(dr!(vm).n[n].tag, "select") { let p = pg!(vm); p.dom.n[n].fl &= !ON; p.ctls.remove(&n); }   // con otras opciones se empieza de cero
-    if watched(vm) || !vm.rooms.is_empty() || !vm.d.custom.is_empty() || !dr!(vm).shadows.is_empty() { for c in l { remove(vm, c)?; } return Ok(()); }
+pub fn left(vm: &mut Vm, own: Vec<Id>) -> R<()> { if !own.is_empty() { let l = nodes(vm, own); let h = vm.d.hooks; vm.method(h, "leave", &[l])?; } Ok(()) }
+/// Cambia todo lo de dentro de un nodo por `to`, o por nada.
+pub fn replace_all(vm: &mut Vm, n: Id, to: Id) -> R<()> { if to != NONE && dr!(vm).n[to].parent != NONE { remove(vm, to)?; } let del = empty(vm, n)?; let mut add = vec![]; if to != NONE { add = place(vm, n, to, NONE, true)?.0; } changed(vm, n, &add, &del)?; entered(vm, n, &add) }
+fn changed(vm: &mut Vm, n: Id, add: &[Id], del: &[Id]) -> R<()> { if !add.is_empty() || !del.is_empty() { record(vm, 0, n, add, del, (NONE, NONE), "", V::Undef); } Ok(()) }
+/// Vacía un nodo. Lo que nadie tiene cogido desde JavaScript se libera en el acto; si alguien vigila, da lo que había, y el cambio lo cuenta quien llama.
+pub fn empty(vm: &mut Vm, n: Id) -> R<Vec<Id>> {
+    let l: Vec<Id> = dr!(vm).kids(n).collect(); if l.is_empty() { return Ok(l); } if is!(dr!(vm).n[n].tag, "select") { let p = pg!(vm); p.dom.n[n].fl &= !ON; p.ctls.remove(&n); }   // con otras opciones se empieza de cero
+    if watched(vm) || dr!(vm).many || !vm.d.custom.is_empty() || !dr!(vm).shadows.is_empty() { let mut own = vec![]; for &c in &l { own.extend(take(vm, c, true)); } left(vm, own)?; return Ok(l); }
     let p = pg!(vm); if p.dom.attached(n) { p.moved(n, &l, NONE, NONE, true); let l: Vec<Id> = std::iter::once(n).chain(p.dom.every(n)).filter(|&c| is!(p.dom.n[c].tag, "style" | "link")).collect(); for c in l { p.unsheet(c); } }
-    for c in l { dm!(vm).remove(c); let all: Vec<Id> = std::iter::once(c).chain(dr!(vm).every(c)).collect(); if all.iter().all(|&x| !vm.d.out.holds(x) && !pg!(vm).shared().any(|o| o.holds(x) || !o.mail.is_empty()) && vm.d.out.mail.is_empty() && !is!(dr!(vm).n[x].tag, "template")) { for x in all { release(vm, x); } } } Ok(())
+    for c in l { dm!(vm).remove(c); if !dr!(vm).calm() { continue; } let all: Vec<Id> = std::iter::once(c).chain(dr!(vm).every(c)).collect(); if all.iter().all(|&x| !vm.d.out.holds(x) && !pg!(vm).shared().any(|o| o.holds(x) || !o.mail.is_empty()) && vm.d.out.mail.is_empty() && !is!(dr!(vm).n[x].tag, "template")) { for x in all { release(vm, x); } } } Ok(vec![])
 }
-/// Un nodo recién hecho con las funciones de un documento es de ese documento.
-fn own_it(vm: &mut Vm, this: V, v: V) -> R { if !vm.rooms.is_empty() && this.obj().is_some() { let (doc, n) = (id(vm, this)?, id(vm, v)?); if doc != DOC { dm!(vm).of_doc(n, doc); } } Ok(v) }
 /// Un documento de marco escrito entero desde un guion (`document.write` y `close`): se vacía, se lee otra vez y sus guiones se ejecutan, en el acto los que llevan el código dentro.
 pub fn fill(vm: &mut Vm, doc: Id, s: &str) -> R<()> {
-    vm.room(s.len() * 4)?; vm.h.bytes += s.len() * 3; empty(vm, doc)?; let d = &mut dm!(vm); let t = html::document(d, s.as_bytes()); let l: Vec<Id> = d.kids(t).collect(); d.move_kids(t, doc, NONE); d.release(t); record(vm, 0, doc, &l, &[], (NONE, NONE), "", V::Undef); entered(vm, doc, &l)?; super::web::settle(vm, doc, true)
+    vm.room(s.len() * 4)?; vm.h.bytes += s.len() * 3; let del = empty(vm, doc)?; let d = &mut dm!(vm); let t = html::document(d, s.as_bytes()); let l: Vec<Id> = d.kids(t).collect(); d.move_kids(t, doc, NONE); d.release(t); changed(vm, doc, &l, &del)?; entered(vm, doc, &l)?; super::web::settle(vm, doc, true)
 }
 pub fn release(vm: &mut Vm, n: Id) { vm.d.shown.remove(&n); let p = pg!(vm); if p.dom.n[n].fl & FRAG != 0 { p.adopted.retain(|a| a.0 != n || n == DOC); } p.dom.release(n); p.ctls.remove(&n); p.gone.remove(&n); p.extra.remove(&n); p.off.remove(&n); p.im.boards.remove(&n); if let Some(w) = vm.d.out.wrap.get_mut(n as usize) { *w = NIL; } }
 fn set_html(vm: &mut Vm, n: Id, s: &str) -> R<()> {
-    vm.room(s.len() * 4)?; let d = &mut dm!(vm); let to = if is!(d.n[n].tag, "template") { d.content(n) } else { n }; empty(vm, to)?;
-    let d = &mut dm!(vm); let tag = if is_frag(d, n) { a!("div") } else { d.n[n].tag }; let f = html::fragment(d, tag, s.as_bytes()); let l: Vec<Id> = d.kids(f).collect(); let made = d.every(f).count(); d.move_kids(f, to, NONE); d.release(f); vm.h.bytes += s.len() * 2 + made * 90; if l.is_empty() { return Ok(()); } reslot(vm, to, &l); record(vm, 0, to, &l, &[], (NONE, NONE), "", V::Undef); entered(vm, to, &l)
+    vm.room(s.len() * 4)?; let d = &mut dm!(vm); let to = if is!(d.n[n].tag, "template") { d.content(n) } else { n }; let del = empty(vm, to)?;
+    let d = &mut dm!(vm); let tag = if is_frag(d, n) { a!("div") } else { d.n[n].tag }; let f = html::fragment(d, tag, s.as_bytes()); let l: Vec<Id> = d.kids(f).collect(); let made = d.every(f).count(); d.move_kids(f, to, NONE); d.release(f); vm.h.bytes += s.len() * 2 + made * 90; if !l.is_empty() { reslot(vm, to, &l); } changed(vm, to, &l, &del)?; entered(vm, to, &l)
 }
 pub fn set_text(vm: &mut Vm, n: Id, s: &str) -> R<()> {
     vm.h.bytes += s.len() + 64; let d = &mut dm!(vm);
-    if d.n[n].tag == 0 { let old = if watched(vm) { bytes(vm, &dr!(vm).data(n).to_vec()) } else { V::Undef }; let p = pg!(vm); p.dom.set_text(n, s.as_bytes()); if p.dom.attached(n) { p.layout_dirty = true; let par = p.dom.n[n].parent; if is!(p.dom.n[par].tag, "style") { p.unsheet(par); } if is!(p.dom.n[par].tag, "title") { p.retitle(); } } record(vm, 2, n, &[], &[], (NONE, NONE), "", old); return Ok(()); }
-    let k = d.n[n].first; if k != NONE && d.n[k].next == NONE && d.n[k].tag == 0 && d.n[k].fl & COMMENT == 0 && !s.is_empty() && !watched(vm) && !vm.d.out.holds(k) { return set_text(vm, k, s); }   // lo habitual: cambiar un texto por otro
-    empty(vm, n)?; if s.is_empty() { return Ok(()); } let t = dm!(vm).create_text(s.as_bytes(), 0); insert(vm, n, t, NONE)
+    if d.n[n].tag == 0 { edit(vm, n, 0, u32::MAX, 0, s); return Ok(()); }
+    let k = d.n[n].first; if k != NONE && d.n[k].next == NONE && d.n[k].tag == 0 && d.n[k].fl & COMMENT == 0 && !s.is_empty() && d.calm() && !watched(vm) && !vm.d.out.holds(k) { return set_text(vm, k, s); }   // lo habitual: cambiar un texto por otro
+    let t = if s.is_empty() { NONE } else { dm!(vm).create_text(s.as_bytes(), 0) }; replace_all(vm, n, t)
+}
+/// Cambia el texto de un nodo por `s`, que es el de antes con `many` letras a partir de la `at` cambiadas por otras `len`.
+pub fn edit(vm: &mut Vm, n: Id, at: u32, many: u32, len: u32, s: &str) {
+    vm.h.bytes += s.len(); let old = if watched(vm) { bytes(vm, &dr!(vm).data(n).to_vec()) } else { V::Undef }; let p = pg!(vm); p.dom.splice(n, at, many, len, s.as_bytes()); if p.dom.attached(n) { p.layout_dirty = true; let par = p.dom.n[n].parent; if is!(p.dom.n[par].tag, "style") { p.unsheet(par); } if is!(p.dom.n[par].tag, "title") { p.retitle(); } } record(vm, 2, n, &[], &[], (NONE, NONE), "", old);
 }
 /// Pone (o quita, con `None`) un atributo y todo lo que eso arrastra.
-pub fn put_attr(vm: &mut Vm, n: Id, k: Atom, v: Option<&str>) -> R<()> {
+pub fn put_attr(vm: &mut Vm, n: Id, k: Atom, v: Option<&str>) -> R<()> { put_odd(vm, n, k, 0, v) }
+/// `odd`: cuál de los nombres raros es, si no lo tenía y lo es.
+pub fn put_odd(vm: &mut Vm, n: Id, k: Atom, odd: u32, v: Option<&str>) -> R<()> {
     let seen = vm.d.custom.get(&dr!(vm).n[n].tag).is_some_and(|l| l.contains(&k)); let d = &dr!(vm); if v.is_none() && !d.has(n, k) { return Ok(()); }
     let board = is!(k, "width" | "height") && is!(d.n[n].tag, "canvas"); let old = if watched(vm) || seen { let o = d.attr_opt(n, k).map(<[u8]>::to_vec); match o { Some(o) => bytes(vm, &o), None => V::Null } } else { if v.is_some() && d.attr_opt(n, k) == v.map(str::as_bytes) && !is!(k, "src" | "href") { if board { super::draw::resized(vm, n); } return Ok(()); } V::Undef };
-    vm.h.bytes += v.map_or(0, |v| v.len() + 24); let p = pg!(vm); let was: Vec<Atom> = p.dom.classes(n).iter().copied().chain([p.dom.n[n].id]).collect(); match v { Some(v) => p.dom.set_attr(n, k, v.as_bytes()), None => p.dom.del_attr(n, k) } let (on, tag, name) = (p.dom.attached(n), p.dom.n[n].tag, p.dom.spell(k).to_string());
+    vm.h.bytes += v.map_or(0, |v| v.len() + 24); let p = pg!(vm); let was: Vec<Atom> = p.dom.classes(n).iter().copied().chain([p.dom.n[n].id]).collect(); let mut full = None; if p.dom.strict && v.is_none() { full = Some(p.dom.attr_name(n, k)); } match v { Some(v) => p.dom.set_odd(n, k, odd, v.as_bytes()), None => p.dom.del_attr(n, k) } if p.dom.strict && v.is_some() { full = Some(p.dom.attr_name(n, k)); } let (on, tag, name) = (p.dom.attached(n), p.dom.n[n].tag, full.map_or_else(|| p.dom.spell(k).to_string(), |f| match f.ns { Some(ns) => format!("{ns}\0{}", f.local), None => f.local.into() }));
     if is!(k, "slot" | "name") { let par = dr!(vm).n[n].parent; if let Some(h) = (par != NONE).then(|| dr!(vm).slotting(par, &[n])).flatten() { if on { pg!(vm).redo(h); } reslot(vm, par, &[n]); } }
     if board { super::draw::resized(vm, n); } let p = pg!(vm); if on && is!(k, "style") { p.restyle(n); } else if on && p.matters(k, &name) { p.changed(n, k, &was); }
     sw!(k; "value" => if is!(tag, "input") && !p.dom.picks(n) { if p.ctls.get(&n).is_some_and(|c| !c.dirty) { p.write(n, v.unwrap_or("").into()); } }, "checked" => if is!(tag, "input") && !p.ctl(n).dirty { p.check(n, v.is_some()); }, "type" => if is!(tag, "input") { match p.ctls.remove(&n) { Some(c) if c.dirty && crate::dial::is(&p.dom, n) => { p.ctl(n).dirty = true; p.write(n, c.value); } _ => {} } }, "min" | "max" | "step" => if crate::dial::is(&p.dom, n) { let s = if p.ctl(n).dirty { p.ctl(n).value.clone() } else { p.dom.attr(n, a!("value")).text() }; p.write(n, s); },
@@ -141,7 +152,6 @@ fn mirrored(vm: &mut Vm) -> Atom {
     let m = vm.magic; if let Some(&a) = vm.d.names.get(&m.0) { return a; } let s = vm.h.ktext(m); let s: String = match &s[..] { "className" => "class", "htmlFor" => "for", "httpEquiv" => "http-equiv", "defaultValue" => "value", "defaultChecked" => "checked", "defaultSelected" => "selected", "acceptCharset" => "accept-charset", "relList" => "rel", s if s.starts_with("aria") && s != "aria" => return aria(vm, m, s), s => s }.to_ascii_lowercase(); let a = atom_of(vm, &s); vm.d.names.insert(m.0, a); a
 }
 fn aria(vm: &mut Vm, m: K, s: &str) -> Atom { let a = atom_of(vm, &format!("aria-{}", &s[4..]).to_ascii_lowercase()); vm.d.names.insert(m.0, a); a }
-fn attr_get(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; let k = mirrored(vm); let p = vm.d.pg.as_ref().unwrap(); Ok(V::Str(vm.h.bstr(p.dom.attr(n, k)))) }
 fn attr_set(vm: &mut Vm, this: V, a: A) -> R { let n = id(vm, this)?; let s = text(vm, a, 0)?; let k = mirrored(vm); put_attr(vm, n, k, Some(&s))?; Ok(V::Undef) }
 
 // ---------- medidas ----------
@@ -272,11 +282,12 @@ fn prop(vm: &mut Vm, key: K) -> Option<Rc<str>> {
 fn dash(s: &str) -> String { let mut o = String::from("data-"); for c in s.chars() { if c.is_ascii_uppercase() { o.push('-'); o.push(c.to_ascii_lowercase()); } else { o.push(c); } } o }
 fn camel(s: &str) -> String { let mut o = String::new(); let mut up = false; for c in s.chars() { if c == '-' { up = true; } else if up { o.push(c.to_ascii_uppercase()); up = false; } else { o.push(c); } } o }
 fn live(vm: &mut Vm, o: O) -> R<()> {
-    let Kind::Live(l) = vm.h.k(o) else { return Ok(()) }; let d = &dr!(vm); if l.ver == d.ver { return Ok(()); } let (root, q, key) = (l.root, l.q, l.key.clone()); let n = id(vm, root)?; let d = &dr!(vm);
-    let list = match q { Q::Nodes => d.kids(n).collect(), Q::Kids => elems(d, n).collect(), Q::Tag => d.all(n).filter(|&c| key[0] == 0 || d.n[c].tag == key[0]).collect(), Q::Class => d.all(n).filter(|&c| { let l = d.classes(c); !key.is_empty() && key.iter().all(|k| l.contains(k)) }).collect(), Q::Name => d.all(n).filter(|&c| d.has(c, a!("name")) && exact(d.attr(c, a!("name"))) == key[0]).collect(), Q::Form => d.all(d.tree(n)).filter(|&c| d.n[c].form == n && is!(d.n[c].tag, "input" | "select" | "textarea" | "button" | "fieldset" | "output")).collect() };
+    let Kind::Live(l) = vm.h.k(o) else { return Ok(()) }; let d = &dr!(vm); if l.ver == d.ver { return Ok(()); } let (root, q, key) = (l.root, l.q, l.key.clone()); let n = id(vm, root)?; let Kind::Live(l) = vm.h.k(o) else { return Ok(()) }; let d = &dr!(vm);
+    let list = match q { Q::Nodes => d.kids(n).collect(), Q::Kids => elems(d, n).collect(), Q::Tag => { let html = d.n[d.doc_of(n)].kind & html::XML == 0; d.all(n).filter(|&c| !is!(d.n[c].tag, "#document" | "#document-fragment") && tree::hits(l, d, c, html)).collect() }, Q::Class => d.all(n).filter(|&c| { let l = d.classes(c); !key.is_empty() && key.iter().all(|k| l.contains(k)) }).collect(), Q::Name => d.all(n).filter(|&c| d.has(c, a!("name")) && exact(d.attr(c, a!("name"))) == key[0]).collect(), Q::Form => d.all(d.tree(n)).filter(|&c| d.n[c].form == n && is!(d.n[c].tag, "input" | "select" | "textarea" | "button" | "fieldset" | "output")).collect() };
     let ver = d.ver; if let Kind::Live(l) = &mut vm.h.m(o).k { l.list = list; l.ver = ver; } Ok(())
 }
-fn live_list(vm: &mut Vm, root: V, q: Q, key: Vec<Atom>) -> V { let p = if q == Q::Nodes { vm.d.lists.0 } else { vm.d.lists.1 }; let ver = dm!(vm).ver.wrapping_sub(1); V::Obj(vm.h.alloc(Kind::Live(Box::new(Live { root, q, key, ver, list: vec![] })), Some(p))) }
+fn live_list(vm: &mut Vm, root: V, q: Q, key: Vec<Atom>) -> V { live_of(vm, root, q, key, None) }
+pub fn live_of(vm: &mut Vm, root: V, q: Q, key: Vec<Atom>, by: Option<(Option<Option<String>>, String)>) -> V { let p = if q == Q::Nodes { vm.d.lists.0 } else { vm.d.lists.1 }; let ver = dm!(vm).ver.wrapping_sub(1); V::Obj(vm.h.alloc(Kind::Live(Box::new(Live { root, q, key, by, ver, list: vec![] })), Some(p))) }
 fn words(vm: &mut Vm, v: V, k: Atom) -> R<Vec<String>> { let n = id(vm, v)?; let s = dr!(vm).attr(n, k).text(); let mut l: Vec<String> = vec![]; for w in s.split_ascii_whitespace() { if !l.iter().any(|x| x == w) { l.push(w.into()); } } Ok(l) }
 fn on_proto(vm: &Vm, o: O, k: K) -> bool { let mut p = vm.h.proto(o); while let Some(x) = p { if vm.h.own(x, k).is_some() { return true; } p = vm.h.proto(x); } false }
 pub fn own(vm: &mut Vm, o: O, k: K) -> R<Option<(V, u8)>> {
@@ -287,7 +298,7 @@ pub fn own(vm: &mut Vm, o: O, k: K) -> R<Option<(V, u8)>> {
     let Kind::Host(h) = vm.h.k(o) else { return Ok(None) }; let st = match **h { Host::Style(v, c) => Some((v, c)), Host::Rule(..) => Some((V::Obj(o), false)), _ => None }; let Kind::Host(h) = vm.h.k(o) else { return Ok(None) };
     Ok(match **h {
         Host::Style(..) | Host::Rule(..) => { let (v, calc) = st.unwrap(); let Some(p) = prop(vm, k) else { if let Some(i) = k.idx() { return Ok(if calc { all_props().nth(i as usize).map(|p| (vm.new_str(p), E)) } else { sty(vm, v)?.long().get(i as usize).map(|d| (vm.new_str(&d.k), E)) }); } return Ok(None) }; if on_proto(vm, o, k) { return Ok(None); } let s = style_get(vm, v, calc, &p)?; Some((vm.new_str(&s), W | E)) }
-        Host::Data(v) => { if vm.h.is_sym(k) { return Ok(None); } let n = id(vm, v)?; let a = atom(dash(&vm.h.ktext(k)).as_bytes()); dr!(vm).attr_opt(n, a).map(<[u8]>::to_vec).map(|s| (bytes(vm, &s), WEC)) }
+        Host::Range(_) | Host::Trek(_) => None, Host::Data(v) => { if vm.h.is_sym(k) { return Ok(None); } let n = id(vm, v)?; let a = atom(dash(&vm.h.ktext(k)).as_bytes()); dr!(vm).attr_opt(n, a).map(<[u8]>::to_vec).map(|s| (bytes(vm, &s), WEC)) }
         Host::Tokens(v, a) => { let Some(i) = k.idx() else { return if k == k::length { let n = words(vm, v, a)?.len(); Ok(Some((V::from(n), CF))) } else { Ok(None) } }; words(vm, v, a)?.get(i as usize).map(|s| (vm.new_str(s), E | CF)) }
         Host::Store(i) => { if vm.h.is_sym(k) || on_proto(vm, o, k) { return Ok(None); } let s = vm.h.ktext(k); let r = pg!(vm).store.borrow()[i].get(&s).cloned(); r.map(|s| (vm.new_str(&s), WEC)) }
         Host::Ns(ref l) => match l.iter().find(|e| e.0 == k) { Some(e) => { let v = vm.h.cv(e.1); if v == V::Empty { let m = format!("Cannot access '{}' before initialization", vm.h.ktext(k)); return Err(vm.err(Er::Reference, &m)); } Some((v, W | E)) } None => None },
@@ -297,7 +308,7 @@ pub fn set(vm: &mut Vm, o: O, k: K, v: V) -> R<bool> {
     if let Kind::Live(_) = vm.h.k(o) { return Ok(k.idx().is_some()); } let Kind::Host(h) = vm.h.k(o) else { return Ok(false) };
     let st = match **h { Host::Style(v, c) => (v, c), _ => (V::Obj(o), false) }; match **h {
         Host::Style(..) | Host::Rule(..) => { let (e, calc) = st; let Some(p) = prop(vm, k) else { return Ok(false) }; if !calc { let s = if v == V::Null { String::new() } else { vm.text(v)? }; style_put(vm, e, &p, &s, false)?; } Ok(true) }
-        Host::Data(e) => { if vm.h.is_sym(k) { return Ok(false); } let n = id(vm, e)?; let s = vm.text(v)?; let a = atom_of(vm, &dash(&vm.h.ktext(k))); put_attr(vm, n, a, Some(&s))?; Ok(true) }
+        Host::Range(_) | Host::Trek(_) => Ok(false), Host::Data(e) => { if vm.h.is_sym(k) { return Ok(false); } let n = id(vm, e)?; let s = vm.text(v)?; let a = atom_of(vm, &dash(&vm.h.ktext(k))); put_attr(vm, n, a, Some(&s))?; Ok(true) }
         Host::Store(i) => { if vm.h.is_sym(k) || on_proto(vm, o, k) { return Ok(false); } let s = vm.text(v)?; let key = vm.h.ktext(k); store(vm, i, key, s)?; Ok(true) } Host::Ns(_) => { let m = format!("Cannot assign to read only property '{}' of object '[object Module]'", vm.h.ktext(k)); vm.te(m) } Host::Tokens(..) => Ok(false),
     }
 }
@@ -314,7 +325,7 @@ fn store(vm: &mut Vm, i: usize, k: String, v: String) -> R<()> { let used: usize
 pub fn del(vm: &mut Vm, o: O, k: K) -> R<bool> { let Kind::Host(h) = vm.h.k(o) else { return Ok(false) }; match **h { Host::Data(v) => { let n = id(vm, v)?; let a = atom(dash(&vm.h.ktext(k)).as_bytes()); put_attr(vm, n, a, None)?; Ok(true) } Host::Store(i) => { let s = vm.h.ktext(k); kept(vm, i, Some(s), None); Ok(true) } _ => Ok(false) } }
 pub fn keys(vm: &mut Vm, o: O) -> Vec<K> {
     if let Kind::Live(_) = vm.h.k(o) { let _ = live(vm, o); return if let Kind::Live(l) = vm.h.k(o) { (0..l.list.len()).map(K::of).collect() } else { vec![] }; } let Kind::Host(h) = vm.h.k(o) else { return vec![] };
-    let l: Vec<String> = match **h { Host::Data(v) => { let Ok(n) = id(vm, v) else { return vec![] }; let d = &dr!(vm); d.attr_list(n).iter().filter_map(|a| d.spell(a.0).strip_prefix("data-").map(camel)).collect() } Host::Store(i) => pg!(vm).store.borrow()[i].keys().cloned().collect(), Host::Ns(ref l) => return l.iter().map(|e| e.0).collect(), Host::Tokens(v, a) => return (0..words(vm, v, a).map_or(0, |l| l.len())).map(K::of).collect(), Host::Style(..) | Host::Rule(..) => return match styled(vm, V::Obj(o)) { Ok((v, false)) => (0..sty(vm, v).map_or(0, |s| s.long().len())).map(K::of).collect(), _ => vec![] } }; l.iter().map(|s| vm.h.atom(s)).collect()
+    let l: Vec<String> = match **h { Host::Data(v) => { let Ok(n) = id(vm, v) else { return vec![] }; let d = &dr!(vm); d.attr_list(n).iter().filter_map(|a| d.spell(a.0).strip_prefix("data-").map(camel)).collect() } Host::Store(i) => pg!(vm).store.borrow()[i].keys().cloned().collect(), Host::Ns(ref l) => return l.iter().map(|e| e.0).collect(), Host::Range(_) | Host::Trek(_) => vec![], Host::Tokens(v, a) => return (0..words(vm, v, a).map_or(0, |l| l.len())).map(K::of).collect(), Host::Style(..) | Host::Rule(..) => return match styled(vm, V::Obj(o)) { Ok((v, false)) => (0..sty(vm, v).map_or(0, |s| s.long().len())).map(K::of).collect(), _ => vec![] } }; l.iter().map(|s| vm.h.atom(s)).collect()
 }
 pub fn host(vm: &mut Vm, h: Host, p: O) -> V { V::Obj(vm.h.alloc(Kind::Host(Box::new(h)), Some(p))) }
 fn tokens(vm: &mut Vm, this: V) -> R<(V, Atom)> { if let V::Obj(o) = this { if let Kind::Host(h) = vm.h.k(o) { if let Host::Tokens(v, a) = **h { return Ok((v, a)); } } } vm.te("Illegal invocation") }
@@ -327,7 +338,7 @@ fn word(vm: &mut Vm, a: A, i: usize) -> R<String> { let s = text(vm, a, i)?; if 
 fn query(vm: &mut Vm, a: A) -> R<Rc<Query>> {
     let s = text(vm, a, 0)?; if let Some(q) = vm.d.queries.get(&s) { return Ok(q.clone()); } let Some(q) = Query::new(s.trim().as_bytes()) else { return dex(vm, "SyntaxError", &format!("'{s}' is not a valid selector.")) }; if vm.d.queries.len() > 300 { vm.d.queries.clear(); } let q = Rc::new(q); vm.d.queries.insert(s, q.clone()); Ok(q)
 }
-fn find(vm: &mut Vm, this: V, a: A, all: bool) -> R<Vec<Id>> {
+pub fn find(vm: &mut Vm, this: V, a: A, all: bool) -> R<Vec<Id>> {
     let n = id(vm, this)?; if !all && n == vm.d.doc { let s = vm.a(a, 0); let s = vm.text(s)?; if let Some(i) = s.strip_prefix('#').filter(|i| !i.is_empty() && i.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') && !i.starts_with(|c: char| c.is_ascii_digit())) { let r = by_id(vm, i); return Ok(if r == NONE { vec![] } else { vec![r] }); } }
     let q = query(vm, a)?; let d = &mut dm!(vm); d.fix(); let it = d.all(n).filter(|&c| q.is(d, c, n)); Ok(if all { it.collect() } else { it.take(1).collect() })
 }
@@ -355,6 +366,9 @@ const PLAIN: &str = "abbr acronym address article aside b basefont bdi bdo big c
 pub const EVENTS: &str = "abort animationcancel animationend animationiteration animationstart auxclick beforeinput blur cancel canplay change click close contextmenu copy cut dblclick drag dragend dragenter dragleave dragover dragstart drop ended error focus focusin focusout input invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup progress reset resize scroll scrollend select selectionchange submit timeupdate toggle transitioncancel transitionend transitionrun transitionstart volumechange waiting wheel";
 fn no_new(vm: &mut Vm, _: V, _: A) -> R { vm.te("Illegal constructor") }
 
+/// Lo que se hace con `new` es del documento en el que se está.
+fn own_doc(vm: &mut Vm, n: Id) { let doc = vm.d.doc; if doc != NONE { dm!(vm).of_doc(n, doc); } }
+
 impl Vm {
     /// Constructor global con su prototipo, sin poder crear objetos con él desde la página.
     pub fn iface(&mut self, name: &str, parent: Option<O>) -> O { let (_, p) = self.class(name, 0, no_new, parent); self.tag(p, name); p }
@@ -362,15 +376,15 @@ impl Vm {
     pub fn init_nodes(&mut self) {
         let (_, et) = self.class("EventTarget", 0, |vm, _, _| { if vm.nt == V::Undef { return vm.te("Constructor requires 'new'"); } let p = vm.geto(vm.callee, k::prototype)?.obj().unwrap_or(vm.p.object); let p = vm.new_proto(p)?; Ok(V::Obj(vm.h.alloc(Kind::Plain, Some(p)))) }, None); self.tag(et, "EventTarget");
         let np = self.iface("Node", Some(et)); let k = self.h.atom("Node"); if let Ok(V::Obj(c)) = self.geto(self.gl, k) { for o in [np, c] { for (i, s) in ["ELEMENT_NODE", "ATTRIBUTE_NODE", "TEXT_NODE", "CDATA_SECTION_NODE", "", "", "PROCESSING_INSTRUCTION_NODE", "COMMENT_NODE", "DOCUMENT_NODE", "DOCUMENT_TYPE_NODE", "DOCUMENT_FRAGMENT_NODE"].iter().enumerate() { if !s.is_empty() { let k = self.h.atom(s); self.h.put(o, k, V::from(i + 1), E); } } for (i, s) in ["DISCONNECTED", "PRECEDING", "FOLLOWING", "CONTAINS", "CONTAINED_BY"].iter().enumerate() { let k = self.h.atom(&format!("DOCUMENT_POSITION_{s}")); self.h.put(o, k, V::from(1usize << i), E); } } }
-        self.defs(np, NODE); let cd = self.iface("CharacterData", Some(np)); self.defs(cd, &[("get data", 0, node_value), ("set data", 1, set_node_value), ("remove", 0, detach), ("get nextElementSibling", 0, sibling), ("get previousElementSibling", 0, sibling)]);
+        self.defs(np, tree::NODE); let cd = self.iface("CharacterData", Some(np));
         let mk = |vm: &mut Vm, name: &str, f: Nf| { let (_, p) = vm.class(name, 0, f, Some(cd)); vm.tag(p, name); p };
-        let tx = mk(self, "Text", |vm, _, a| { let s = if a.n > 0 { text(vm, a, 0)? } else { String::new() }; let n = dm!(vm).create_text(s.as_bytes(), 0); Ok(node(vm, n)) }); let cm = mk(self, "Comment", |vm, _, a| { let s = if a.n > 0 { text(vm, a, 0)? } else { String::new() }; let n = dm!(vm).create_text(s.as_bytes(), COMMENT); Ok(node(vm, n)) });
-        self.iface("CDATASection", Some(tx)); self.iface("ProcessingInstruction", Some(cd)); let el = self.iface("Element", Some(np)); self.defs(el, ELEMENT); self.defs(el, PARENT); let (_, fr) = self.class("DocumentFragment", 0, |vm, _, _| { let n = dm!(vm).create(a!("#document-fragment"), FRAG); Ok(node(vm, n)) }, Some(np)); self.tag(fr, "DocumentFragment"); self.defs(fr, PARENT); self.defs(fr, &[("getElementById", 1, by_id_fn)]); let sh = self.iface("ShadowRoot", Some(fr)); self.defs(sh, &[("elementFromPoint", 2, DOCUMENT.iter().find(|f| f.0 == "elementFromPoint").unwrap().2), ("elementsFromPoint", 2, DOCUMENT.iter().find(|f| f.0 == "elementsFromPoint").unwrap().2)]); self.d.protos.insert(a!("#shadow-root"), sh);
-        let dc = self.iface("Document", Some(np)); self.defs(dc, PARENT); self.defs(dc, DOCUMENT); let hd = self.iface("HTMLDocument", Some(dc));
+        let tx = mk(self, "Text", |vm, _, a| { let s = if a.n > 0 { text(vm, a, 0)? } else { String::new() }; let n = dm!(vm).create_text(s.as_bytes(), 0); own_doc(vm, n); Ok(node(vm, n)) }); let cm = mk(self, "Comment", |vm, _, a| { let s = if a.n > 0 { text(vm, a, 0)? } else { String::new() }; let n = dm!(vm).create_text(s.as_bytes(), COMMENT); own_doc(vm, n); Ok(node(vm, n)) });
+        let el = self.iface("Element", Some(np)); self.defs(el, ELEMENT); self.defs(el, tree::PARENT); let (_, fr) = self.class("DocumentFragment", 0, |vm, _, _| { let n = dm!(vm).create(a!("#document-fragment"), FRAG); own_doc(vm, n); Ok(node(vm, n)) }, Some(np)); self.tag(fr, "DocumentFragment"); self.defs(fr, tree::PARENT); self.defs(fr, &[("getElementById", 1, by_id_fn)]); let sh = self.iface("ShadowRoot", Some(fr)); self.defs(sh, &[("elementFromPoint", 2, DOCUMENT.iter().find(|f| f.0 == "elementFromPoint").unwrap().2), ("elementsFromPoint", 2, DOCUMENT.iter().find(|f| f.0 == "elementsFromPoint").unwrap().2)]); self.d.protos.insert(a!("#shadow-root"), sh);
+        let (_, dc) = self.class("Document", 0, tree::new_doc, Some(np)); self.tag(dc, "Document"); self.defs(dc, tree::PARENT); self.defs(dc, DOCUMENT); tree::init(self, np, cd, tx, el, dc); let hd = self.iface("HTMLDocument", Some(dc));
         let (_, hp) = self.class("HTMLElement", 0, |vm, _, _| { let nt = vm.nt; if nt == V::Undef || nt == V::Obj(vm.callee) { return vm.te("Illegal constructor"); } let h = vm.d.hooks; vm.method(h, "make", &[nt]) }, Some(el)); self.tag(hp, "HTMLElement"); self.defs(hp, HTML);
         let mut by: std::collections::HashMap<&str, O> = [("Element", el), ("HTML", hp)].into(); let md = self.iface("HTMLMediaElement", Some(hp)); by.insert("Media", md); for (t, p) in [("#document", hd), ("#document-fragment", fr), ("#text", tx), ("#comment", cm), ("#html", hp)] { self.d.protos.insert(atom(t.as_bytes()), p); }
         for e in IFACES.split('|') { let (tags, name) = e.split_once(' ').unwrap(); let p = self.iface(&format!("HTML{name}Element"), Some(if matches!(name, "Audio" | "Video") { md } else { hp })); by.insert(name, p); for t in tags.split(',') { self.d.protos.insert(atom(t.as_bytes()), p); } } let un = self.iface("HTMLUnknownElement", Some(hp)); self.d.protos.insert(a!("#unknown"), un); for t in PLAIN.split(' ') { self.d.protos.insert(atom(t.as_bytes()), hp); }
-        let sv = self.iface("SVGElement", Some(el)); let sg = self.iface("SVGGraphicsElement", Some(sv)); let ss = self.iface("SVGSVGElement", Some(sg)); self.d.protos.insert(a!("#svg"), sg); self.d.protos.insert(a!("svg") ^ OF_SVG, ss); let mut up = std::collections::HashMap::from([("", sv), ("Graphics", sg)]);
+        let sv = self.iface("SVGElement", Some(el)); let sg = self.iface("SVGGraphicsElement", Some(sv)); let ss = self.iface("SVGSVGElement", Some(sg)); self.d.protos.insert(a!("#svg"), sv); self.d.protos.insert(a!("svg") ^ OF_SVG, ss); let mut up = std::collections::HashMap::from([("", sv), ("Graphics", sg)]);
         for e in SVGS.split('|') { let (tag, l) = e.split_once(' ').unwrap(); let (name, base) = l.split_once('<').unwrap_or((l, "")); let p = self.iface(&format!("SVG{name}Element"), Some(up[base])); if tag == "-" { up.insert(name, p); } else { self.d.protos.insert(atom(tag.as_bytes()) ^ OF_SVG, p); } }
         self.mirrors(&by);
         for (n, l) in FORMS { self.defs(by[n], l); } for p in [hp, dc] { for e in EVENTS.split(' ') { let k = self.h.atom(&format!("on{e}")); self.h.put(p, k, V::Null, WEC); } } let gl = self.gl; for e in EVENTS.split(' ').chain("afterprint beforeprint beforeunload hashchange message offline online pagehide pageshow popstate rejectionhandled storage unhandledrejection unload".split(' ')) { let k = self.h.atom(&format!("on{e}")); self.h.put(gl, k, V::Null, WEC); }
@@ -380,64 +394,30 @@ impl Vm {
         let wn = self.iface("Window", Some(et)); self.h.set_proto(gl, Some(wn)); let d = node(self, DOC); self.global("document", d); self.global("window", V::Obj(gl));
     }
 }
-fn detach(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; remove(vm, n)?; Ok(V::Undef) }
-fn node_value(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; let p = vm.d.pg.as_ref().unwrap(); Ok(if p.dom.n[n].tag == 0 { V::Str(vm.h.bstr(p.dom.data(n))) } else { V::Null }) }
-fn set_node_value(vm: &mut Vm, this: V, a: A) -> R { let n = id(vm, this)?; if dr!(vm).n[n].tag == 0 { let v = vm.a(a, 0); let s = if v == V::Null { String::new() } else { vm.text(v)? }; set_text(vm, n, &s)?; } Ok(V::Undef) }
-fn sibling(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; let next = vm.h.ktext(vm.magic).starts_with("next"); let d = &dr!(vm); let step = |c: Id| if next { d.n[c].next } else { d.n[c].prev }; let mut c = step(n); while c != NONE && d.n[c].tag == 0 { c = step(c); } Ok(node(vm, c)) }
+pub fn detach(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; remove(vm, n)?; Ok(V::Undef) }
+pub fn sibling(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; let next = vm.h.ktext(vm.magic).starts_with("next"); let d = &dr!(vm); let step = |c: Id| if next { d.n[c].next } else { d.n[c].prev }; let mut c = step(n); while c != NONE && d.n[c].tag == 0 { c = step(c); } Ok(node(vm, c)) }
 fn by_id_fn(vm: &mut Vm, this: V, a: A) -> R { let s = text(vm, a, 0)?; let n = id(vm, this)?; if n == vm.d.doc { let n = by_id(vm, &s); return Ok(node(vm, n)); } let h = exact(s.as_bytes()); let d = &dr!(vm); let r = d.all(n).find(|&c| d.n[c].id == h && !s.is_empty()).unwrap_or(NONE); Ok(node(vm, r)) }
-fn link(vm: &mut Vm, this: V, f: impl Fn(&html::Node) -> Id) -> R { let n = id(vm, this)?; let r = f(&dr!(vm).n[n]); Ok(node(vm, r)) }
-type Fns = [(&'static str, u8, Nf)];
-const NODE: &Fns = &[
-    ("get nodeType", 0, |vm, this, _| { let n = id(vm, this)?; let x = &dr!(vm).n[n]; Ok(V::Num(if x.tag == 0 { if x.fl & COMMENT != 0 { 8. } else { 3. } } else { sw!(x.tag; "#document" => 9., "#document-fragment" => 11., _ => 1.) })) }),
-    ("get nodeName", 0, |vm, this, _| { let n = id(vm, this)?; let d = &dr!(vm); let x = &d.n[n]; let s = if x.tag == 0 { if x.fl & COMMENT != 0 { "#comment" } else { "#text" }.into() } else { sw!(x.tag; "#document" => "#document".into(), "#document-fragment" => "#document-fragment".into(), _ => if x.fl & html::SVG != 0 { d.spell(x.tag).to_string() } else { d.spell(x.tag).to_ascii_uppercase() }) }; Ok(vm.new_str(&s)) }),
-    ("get parentNode", 0, |vm, this, _| link(vm, this, |x| x.parent)), ("get firstChild", 0, |vm, this, _| link(vm, this, |x| x.first)), ("get lastChild", 0, |vm, this, _| link(vm, this, |x| x.last)), ("get nextSibling", 0, |vm, this, _| link(vm, this, |x| x.next)), ("get previousSibling", 0, |vm, this, _| link(vm, this, |x| x.prev)),
-    ("get parentElement", 0, |vm, this, _| { let n = id(vm, this)?; let d = &dr!(vm); let p = d.n[n].parent; let p = if p != NONE && (is!(d.n[p].tag, "#document" | "#document-fragment")) { NONE } else { p }; Ok(node(vm, p)) }),
-    ("get childNodes", 0, |vm, this, _| Ok(live_list(vm, this, Q::Nodes, vec![]))), ("hasChildNodes", 0, |vm, this, _| { let n = id(vm, this)?; Ok(V::Bool(dr!(vm).n[n].first != NONE)) }),
-    ("get ownerDocument", 0, |vm, this, _| { let n = id(vm, this)?; if n == DOC { return Ok(V::Null); } let d = &dr!(vm); let t = d.top(n); let t = if t != n && is!(d.n[t].tag, "#document") { t } else if is!(d.n[n].tag, "#document") { return Ok(V::Null); } else { d.doc_of(n) }; Ok(node(vm, t)) }),
-    ("get isConnected", 0, |vm, this, _| { let n = id(vm, this)?; Ok(V::Bool(dr!(vm).attached(n))) }), ("get baseURI", 0, |vm, this, _| { let d = match id(vm, this) { Ok(n) => dr!(vm).doc_of(n), Err(_) => vm.d.doc }; let s = pg!(vm).base_of(d).to_string(); Ok(vm.new_str(&s)) }), ("getRootNode", 0, |vm, this, a| { let n = id(vm, this)?; let o = vm.a(a, 0); let k = vm.h.atom("composed"); let far = !o.nullish() && { let v = vm.get(o, k)?; vm.truthy(v) }; let d = &dr!(vm); let mut r = d.tree(n); while let Some(h) = d.owner(r).filter(|_| far) { r = d.tree(h); } Ok(node(vm, r)) }),
-    ("get nodeValue", 0, node_value), ("set nodeValue", 1, set_node_value),
-    ("get textContent", 0, |vm, this, _| { let n = id(vm, this)?; if is!(dr!(vm).n[n].tag, "#document") { return Ok(V::Null); } let d = &dr!(vm); let s = if d.n[n].tag == 0 { d.data(n).to_vec() } else { d.text_of(n) }; Ok(bytes(vm, &s)) }),
-    ("set textContent", 1, |vm, this, a| { let n = id(vm, this)?; let v = vm.a(a, 0); let s = if v.nullish() { String::new() } else { vm.text(v)? }; set_text(vm, n, &s)?; Ok(V::Undef) }),
-    ("appendChild", 1, |vm, this, a| { let (p, n) = (id(vm, this)?, arg(vm, a, 0)?); insert(vm, p, n, NONE)?; Ok(vm.a(a, 0)) }), ("insertBefore", 2, |vm, this, a| { let (p, n, at) = (id(vm, this)?, arg(vm, a, 0)?, arg_opt(vm, a, 1)?); insert(vm, p, n, at)?; Ok(vm.a(a, 0)) }),
-    ("removeChild", 1, |vm, this, a| { let (p, n) = (id(vm, this)?, arg(vm, a, 0)?); if dr!(vm).n[n].parent != p { return dex(vm, "NotFoundError", "The node to be removed is not a child of this node."); } remove(vm, n)?; Ok(vm.a(a, 0)) }),
-    ("replaceChild", 2, |vm, this, a| { let (p, n, old) = (id(vm, this)?, arg(vm, a, 0)?, arg(vm, a, 1)?); if dr!(vm).n[old].parent != p { return dex(vm, "NotFoundError", "The node to be replaced is not a child of this node."); } if n == old { return Ok(vm.a(a, 1)); } insert(vm, p, n, old)?; remove(vm, old)?; Ok(vm.a(a, 1)) }),
-    ("cloneNode", 0, |vm, this, a| { let n = id(vm, this)?; let deep = vm.truthy(vm.a(a, 0)); vm.h.bytes += 200; let c = dm!(vm).clone(n, deep); if !vm.rooms.is_empty() { let d = &mut dm!(vm); let doc = d.doc_of(n); d.of_doc(c, doc); } if deep { let k = dr!(vm).every(c).count(); vm.h.bytes += k * 100; } let v = node(vm, c); if !vm.d.custom.is_empty() { let l: Vec<Id> = std::iter::once(c).chain(dr!(vm).every(c)).filter(|&x| vm.d.custom.contains_key(&dr!(vm).n[x].tag)).collect(); if !l.is_empty() { let l = nodes(vm, l); let h = vm.d.hooks; vm.method(h, "rise", &[l])?; } } Ok(v) }),
-    ("contains", 1, |vm, this, a| { let n = id(vm, this)?; let o = arg_opt(vm, a, 0)?; Ok(V::Bool(o != NONE && dr!(vm).contains(n, o))) }), ("isSameNode", 1, |vm, this, a| Ok(V::Bool(this == vm.a(a, 0)))), ("isEqualNode", 1, |vm, this, a| { let n = id(vm, this)?; let o = arg_opt(vm, a, 0)?; let d = &dr!(vm); Ok(V::Bool(o != NONE && d.html_of(n, true) == d.html_of(o, true))) }),
-    ("compareDocumentPosition", 1, |vm, this, a| { let (n, o) = (id(vm, this)?, arg(vm, a, 0)?); let d = &dr!(vm); if n == o { return Ok(V::Num(0.)); } if d.contains(n, o) { return Ok(V::Num(20.)); } if d.contains(o, n) { return Ok(V::Num(10.)); } let (x, y): (Vec<Id>, Vec<Id>) = (d.up(n).collect(), d.up(o).collect()); if x.last() != y.last() { return Ok(V::Num(35.)); } let (mut i, mut j) = (x.len(), y.len()); while x[i - 1] == y[j - 1] { i -= 1; j -= 1; } let mut c = x[i - 1]; while c != NONE { if c == y[j - 1] { return Ok(V::Num(4.)); } c = d.n[c].next; } Ok(V::Num(2.)) }),
-    ("normalize", 0, |vm, this, _| { let n = id(vm, this)?; let l: Vec<Id> = dr!(vm).every(n).collect(); let mut prev = NONE; for c in l { let x = &dr!(vm).n[c]; if x.tag != 0 || x.fl & COMMENT != 0 { continue; } if prev != NONE && x.prev == prev { let s = [dr!(vm).data(prev), dr!(vm).data(c)].concat().text(); set_text(vm, prev, &s)?; remove(vm, c)?; } else { prev = c; } } Ok(V::Undef) }),
-];
-const PARENT: &Fns = &[
-    ("querySelector", 1, |vm, this, a| { let l = find(vm, this, a, false)?; Ok(node(vm, l.first().copied().unwrap_or(NONE))) }), ("querySelectorAll", 1, |vm, this, a| { let l = find(vm, this, a, true)?; Ok(node_list(vm, l)) }), ("get children", 0, |vm, this, _| Ok(live_list(vm, this, Q::Kids, vec![]))), ("get childElementCount", 0, |vm, this, _| { let n = id(vm, this)?; Ok(V::Num(dr!(vm).n[n].nelem as f64)) }),
-    ("get firstElementChild", 0, |vm, this, _| { let n = id(vm, this)?; let c = elems(&dr!(vm), n).next().unwrap_or(NONE); Ok(node(vm, c)) }), ("get lastElementChild", 0, |vm, this, _| { let n = id(vm, this)?; let c = elems(&dr!(vm), n).last().unwrap_or(NONE); Ok(node(vm, c)) }),
-    ("getElementsByTagName", 1, |vm, this, a| { let s = text(vm, a, 0)?; Ok(live_list(vm, this, Q::Tag, vec![if s == "*" { 0 } else { atom(s.as_bytes()) }])) }), ("getElementsByTagNameNS", 2, |vm, this, a| { let s = text(vm, a, 1)?; Ok(live_list(vm, this, Q::Tag, vec![if s == "*" { 0 } else { atom(s.as_bytes()) }])) }),
-    ("getElementsByClassName", 1, |vm, this, a| { let s = text(vm, a, 0)?; Ok(live_list(vm, this, Q::Class, s.split_ascii_whitespace().map(|w| exact(w.as_bytes())).collect())) }),
-];
-fn get_attr(vm: &mut Vm, this: V, s: &str) -> R { let n = id(vm, this)?; let p = vm.d.pg.as_ref().unwrap(); Ok(p.dom.attr_opt(n, atom(s.as_bytes())).map_or(V::Null, |v| V::Str(vm.h.bstr(v)))) }
-fn put_named(vm: &mut Vm, this: V, s: &str, v: V) -> R { let n = id(vm, this)?; let v = vm.text(v)?; if s.is_empty() || s.contains(|c: char| c.is_ascii_whitespace() || "<>/=".contains(c)) { return dex(vm, "InvalidCharacterError", &format!("'{s}' is not a valid attribute name.")); } let k = atom_of(vm, s); put_attr(vm, n, k, Some(&v))?; Ok(V::Undef) }
+pub type Fns = [(&'static str, u8, Nf)];
+pub fn get_attr(vm: &mut Vm, this: V, s: &str) -> R { let n = id(vm, this)?; let p = vm.d.pg.as_ref().unwrap(); Ok(tree::named(&p.dom, n, s).and_then(|k| p.dom.attr_opt(n, k)).map_or(V::Null, |v| V::Str(vm.h.bstr(v)))) }
 /// El `<slot>` en el que se ve, si su sombra no está cerrada.
 pub fn slot_of(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; let d = &dr!(vm); let s = d.slot_of(n).filter(|&s| d.n[d.tree(s)].fl & ON == 0).unwrap_or(NONE); Ok(node(vm, s)) }
 fn matches(vm: &mut Vm, this: V, a: A) -> R { let n = id(vm, this)?; let q = query(vm, a)?; let d = &mut dm!(vm); d.fix(); Ok(V::Bool(q.is(d, n, n))) }
 const ELEMENT: &Fns = &[
-    ("get tagName", 0, |vm, this, _| { let k = vm.h.atom("nodeName"); vm.get(this, k) }), ("get localName", 0, |vm, this, _| { let n = id(vm, this)?; let s = dr!(vm).spell(dr!(vm).n[n].tag).to_string(); Ok(vm.new_str(&s)) }), ("get prefix", 0, |_, _, _| Ok(V::Null)), ("get namespaceURI", 0, |vm, this, _| { let n = id(vm, this)?; let s = if dr!(vm).n[n].fl & html::SVG != 0 { "http://www.w3.org/2000/svg" } else { "http://www.w3.org/1999/xhtml" }; Ok(vm.new_str(s)) }),
-    ("getAttribute", 1, |vm, this, a| { let s = text(vm, a, 0)?; get_attr(vm, this, &s) }), ("getAttributeNS", 2, |vm, this, a| { let s = text(vm, a, 1)?; let v = get_attr(vm, this, &s)?; if v == V::Null && s == "href" { return get_attr(vm, this, "xlink:href"); } Ok(v) }), ("setAttribute", 2, |vm, this, a| { let s = text(vm, a, 0)?; let v = vm.a(a, 1); put_named(vm, this, &s, v) }), ("setAttributeNS", 3, |vm, this, a| { let s = text(vm, a, 1)?; let v = vm.a(a, 2); put_named(vm, this, &s, v) }),
-    ("removeAttribute", 1, |vm, this, a| { let n = id(vm, this)?; let s = text(vm, a, 0)?; put_attr(vm, n, atom(s.as_bytes()), None)?; Ok(V::Undef) }), ("removeAttributeNS", 2, |vm, this, a| { let n = id(vm, this)?; let s = text(vm, a, 1)?; put_attr(vm, n, atom(s.as_bytes()), None)?; Ok(V::Undef) }), ("hasAttribute", 1, |vm, this, a| { let n = id(vm, this)?; let s = text(vm, a, 0)?; Ok(V::Bool(dr!(vm).has(n, atom(s.as_bytes())))) }), ("hasAttributeNS", 2, |vm, this, a| { let n = id(vm, this)?; let s = text(vm, a, 1)?; Ok(V::Bool(dr!(vm).has(n, atom(s.as_bytes())))) }),
-    ("hasAttributes", 0, |vm, this, _| { let n = id(vm, this)?; Ok(V::Bool(!dr!(vm).no_attrs(n))) }), ("getAttributeNames", 0, |vm, this, _| { let n = id(vm, this)?; let d = &dr!(vm); let l: Vec<String> = d.attr_list(n).iter().map(|a| d.spell(a.0).to_string()).collect(); let l = l.iter().map(|s| vm.new_str(s)).collect::<Vec<V>>(); Ok(vm.array(l)) }),
     ("get innerHTML", 0, |vm, this, _| { let n = id(vm, this)?; let s = dr!(vm).html_of(n, false); Ok(bytes(vm, &s)) }), ("set innerHTML", 1, |vm, this, a| { let n = id(vm, this)?; let v = vm.a(a, 0); let s = if v == V::Null { String::new() } else { vm.text(v)? }; set_html(vm, n, &s)?; Ok(V::Undef) }), ("get outerHTML", 0, |vm, this, _| { let n = id(vm, this)?; let s = dr!(vm).html_of(n, true); Ok(bytes(vm, &s)) }),
     ("set outerHTML", 1, |vm, this, a| { let n = id(vm, this)?; let s = text(vm, a, 0)?; let p = dr!(vm).n[n].parent; if p == NONE { return Ok(V::Undef); } let f = frag(vm, p, &s, false); insert(vm, p, f, n)?; remove(vm, n)?; Ok(V::Undef) }),
-    ("remove", 0, detach), ("matches", 1, matches), ("webkitMatchesSelector", 1, matches), ("msMatchesSelector", 1, matches), ("closest", 1, |vm, this, a| { let n = id(vm, this)?; let q = query(vm, a)?; let d = &mut dm!(vm); d.fix(); let r = d.up(n).find(|&c| !is!(d.n[c].tag, "#document" | "#document-fragment") && q.is(d, c, n)).unwrap_or(NONE); Ok(node(vm, r)) }), ("get nextElementSibling", 0, sibling), ("get previousElementSibling", 0, sibling),
+    ("matches", 1, matches), ("webkitMatchesSelector", 1, matches), ("msMatchesSelector", 1, matches), ("closest", 1, |vm, this, a| { let n = id(vm, this)?; let q = query(vm, a)?; let d = &mut dm!(vm); d.fix(); let r = d.up(n).find(|&c| !is!(d.n[c].tag, "#document" | "#document-fragment") && q.is(d, c, n)).unwrap_or(NONE); Ok(node(vm, r)) }),
     ("get classList", 0, |vm, this, _| { atom_of(vm, "class"); let p = vm.d.hosts[0]; Ok(host(vm, Host::Tokens(this, a!("class")), p)) }), ("set classList", 1, |vm, this, a| { let n = id(vm, this)?; let s = text(vm, a, 0)?; atom_of(vm, "class"); put_attr(vm, n, a!("class"), Some(&s))?; Ok(V::Undef) }), ("get style", 0, |vm, this, _| { let p = vm.d.hosts[1]; Ok(host(vm, Host::Style(this, false), p)) }), ("set style", 1, |vm, this, a| { let n = id(vm, this)?; let s = text(vm, a, 0)?; atom_of(vm, "style"); put_attr(vm, n, a!("style"), Some(&s))?; Ok(V::Undef) }), ("get dataset", 0, |vm, this, _| { let p = vm.d.hosts[2]; Ok(host(vm, Host::Data(this), p)) }),
     ("get clientWidth", 0, metric), ("get clientHeight", 0, metric), ("get clientTop", 0, metric), ("get clientLeft", 0, metric), ("get scrollWidth", 0, metric), ("get scrollHeight", 0, metric), ("get scrollTop", 0, metric), ("set scrollTop", 1, metric_set), ("get scrollLeft", 0, metric), ("set scrollLeft", 1, metric_set), ("get shadowRoot", 0, |vm, this, _| { let n = id(vm, this)?; let d = &dr!(vm); let s = d.shadow(n).filter(|&s| d.n[s].fl & ON == 0).unwrap_or(NONE); Ok(node(vm, s)) }), ("get assignedSlot", 0, slot_of),
 ];
 const HTML: &Fns = &[
     ("get innerText", 0, |vm, this, _| { let n = id(vm, this)?; let s = inner_text(vm, n); Ok(vm.new_str(&s)) }), ("set innerText", 1, |vm, this, a| { let n = id(vm, this)?; let v = vm.a(a, 0); let s = if v == V::Null { String::new() } else { vm.text(v)? }; if s.contains('\n') { let h = escape_html(&s).replace('\n', "<br>"); set_html(vm, n, &h)?; } else { set_text(vm, n, &s)?; } Ok(V::Undef) }), ("get outerText", 0, |vm, this, _| { let n = id(vm, this)?; let s = inner_text(vm, n); Ok(vm.new_str(&s)) }),
-    ("get offsetWidth", 0, metric), ("get offsetHeight", 0, metric), ("get offsetTop", 0, metric), ("get offsetLeft", 0, metric), ("get isContentEditable", 0, |vm, this, _| { let n = id(vm, this)?; Ok(V::Bool(dr!(vm).writing(n) != NONE)) }), ("get contentEditable", 0, |vm, this, _| { let v = get_attr(vm, this, "contenteditable")?; Ok(if v == V::Null { vm.new_str("inherit") } else { v }) }), ("set contentEditable", 1, |vm, this, a| { let v = vm.a(a, 0); put_named(vm, this, "contenteditable", v) }),
+    ("get offsetWidth", 0, metric), ("get offsetHeight", 0, metric), ("get offsetTop", 0, metric), ("get offsetLeft", 0, metric), ("get isContentEditable", 0, |vm, this, _| { let n = id(vm, this)?; Ok(V::Bool(dr!(vm).writing(n) != NONE)) }), ("get contentEditable", 0, |vm, this, _| { let v = get_attr(vm, this, "contenteditable")?; Ok(if v == V::Null { vm.new_str("inherit") } else { v }) }), ("set contentEditable", 1, |vm, this, a| { let (n, s) = (id(vm, this)?, text(vm, a, 0)?); tree::put(vm, n, "contenteditable", &s)?; Ok(V::Undef) }),
 ];
 const DOCUMENT: &Fns = &[
     ("get documentElement", 0, |vm, this, _| { let n = id(vm, this)?; let c = elems(&dr!(vm), n).next().unwrap_or(NONE); Ok(node(vm, c)) }), ("get head", 0, |vm, this, _| part(vm, this, a!("head"))), ("get body", 0, |vm, this, _| part(vm, this, a!("body"))), ("set body", 1, |vm, this, a| { let n = arg(vm, a, 0)?; let b = part(vm, this, a!("body"))?; let b = id(vm, b)?; let p = dr!(vm).n[b].parent; insert(vm, p, n, b)?; remove(vm, b)?; dm!(vm).body = n; Ok(V::Undef) }),
     ("get title", 0, |vm, this, _| { let n = id(vm, this)?; let d = &dr!(vm); let t = d.all(n).find(|&c| is!(d.n[c].tag, "title") && d.n[c].fl & html::SVG == 0); let s = t.map_or(String::new(), |t| d.text_of(t).text()); Ok(vm.new_str(&s.split_whitespace().collect::<Vec<_>>().join(" "))) }),
     ("set title", 1, |vm, this, a| { let n = id(vm, this)?; let s = text(vm, a, 0)?; let d = &dr!(vm); let t = d.all(n).find(|&c| is!(d.n[c].tag, "title") && d.n[c].fl & html::SVG == 0); let h = d.all(n).find(|&c| is!(d.n[c].tag, "head")).unwrap_or(n); let t = match t { Some(t) => t, None => { let k = atom_of(vm, "title"); let t = dm!(vm).create(k, 0); insert(vm, h, t, NONE)?; t } }; set_text(vm, t, &s)?; if n == DOC { pg!(vm).retitle(); } Ok(V::Undef) }),
-    ("getElementById", 1, by_id_fn), ("getElementsByName", 1, |vm, this, a| { let s = text(vm, a, 0)?; Ok(live_list(vm, this, Q::Name, vec![exact(s.as_bytes())])) }), ("createElement", 1, |vm, this, a| { let s = text(vm, a, 0)?; let v = create(vm, &s, 0)?; own_it(vm, this, v) }), ("createElementNS", 2, |vm, this, a| { let (ns, s) = (vm.a(a, 0), text(vm, a, 1)?); let svg = if ns.nullish() { false } else { vm.text(ns)?.ends_with("svg") }; let v = create(vm, s.rsplit(':').next().unwrap_or(&s), if svg { html::SVG } else { 0 })?; own_it(vm, this, v) }),
-    ("createTextNode", 1, |vm, this, a| { let s = text(vm, a, 0)?; vm.h.bytes += 64 + s.len(); let n = dm!(vm).create_text(s.as_bytes(), 0); let v = node(vm, n); own_it(vm, this, v) }), ("createComment", 1, |vm, this, a| { let s = text(vm, a, 0)?; vm.h.bytes += 64 + s.len(); let n = dm!(vm).create_text(s.as_bytes(), COMMENT); let v = node(vm, n); own_it(vm, this, v) }), ("createDocumentFragment", 0, |vm, this, _| { let n = dm!(vm).create(a!("#document-fragment"), FRAG); let v = node(vm, n); own_it(vm, this, v) }),
+    ("getElementById", 1, by_id_fn), ("getElementsByName", 1, |vm, this, a| { let s = text(vm, a, 0)?; Ok(live_list(vm, this, Q::Name, vec![exact(s.as_bytes())])) }),
     ("get readyState", 0, |vm, this, _| { let n = id(vm, this)?; let p = if vm.d.world { vm.d.stage } else if n == vm.d.doc { vm.d.phase } else { vm.yards().find(|r| r.1.doc == n).map_or(3, |r| r.1.phase) }; let s = ["loading", "interactive", "interactive", "complete"][p as usize]; Ok(vm.new_str(s)) }), ("get currentScript", 0, |vm, _, _| Ok(vm.d.current)), ("write", 1, |vm, _, a| { for i in 0..a.n as usize { let s = text(vm, a, i)?; vm.d.written += &s; } vm.room(vm.d.written.len())?; Ok(V::Undef) }), ("writeln", 1, |vm, _, a| { for i in 0..a.n as usize { let s = text(vm, a, i)?; vm.d.written += &s; } vm.d.written.push('\n'); Ok(V::Undef) }),
     ("get cookie", 0, |vm, _, _| { let p = pg!(vm); let s = match crate::wire::link() { Some(l) => l.cookies(p.url_of(vm.d.doc)), None => crate::net::parse(p.url.as_bytes()).map_or(String::new(), |u| p.jar.lock().unwrap_or_else(|e| e.into_inner()).seen(&u)) }; Ok(vm.new_str(&s)) }), ("set cookie", 1, |vm, _, a| { let s = text(vm, a, 0)?; let p = pg!(vm); if let Some(l) = crate::wire::link() { l.bake(p.url_of(vm.d.doc), &s); } else if let Some(u) = crate::net::parse(p.url.as_bytes()) { p.jar.lock().unwrap_or_else(|e| e.into_inner()).set(&u, &s, false); } Ok(V::Undef) }),
     ("elementFromPoint", 2, |vm, this, a| { let (x, y) = (vm.a(a, 0), vm.a(a, 1)); let (x, y) = (vm.to_num(x)? as f32, vm.to_num(y)? as f32); let p = laid(vm); let s = p.env.s; if x < 0. || y < 0. || x * s >= p.env.vw || y * s >= p.env.vh { return Ok(V::Null); } let mut n = p.lay.hit(&p.sty.v, x * s + p.scroll.0, y * s + p.scroll.1, p.scroll.into(), p.env.vh); if n != NONE && p.dom.n[n].tag == 0 { n = p.dom.over(n); } if n != NONE { let by = id(vm, this)?; n = dr!(vm).aim(n, by); } Ok(node(vm, n)) }),
@@ -451,10 +431,6 @@ pub fn script_url(vm: &mut Vm, f: Id, s: &str) -> R<()> {
 /// El `<body>` de un documento.
 pub fn body_of(d: &html::Dom, doc: Id) -> Id { if doc == DOC { return d.body; } if doc == NONE { return NONE; } elems(d, doc).next().and_then(|h| elems(d, h).find(|&c| is!(d.n[c].tag, "body" | "frameset"))).unwrap_or(NONE) }
 fn part(vm: &mut Vm, this: V, t: Atom) -> R { let n = id(vm, this)?; let d = &dr!(vm); let r = if n == DOC { let b = if is!(t, "head") { d.head } else { d.body }; if d.attached(b) { b } else { NONE } } else { d.all(n).find(|&c| d.n[c].tag == t).unwrap_or(NONE) }; Ok(node(vm, r)) }
-pub fn create(vm: &mut Vm, s: &str, fl: u8) -> R {
-    if s.is_empty() || !s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || !c.is_ascii()) || s.contains(|c: char| c.is_ascii_whitespace() || "<>/=\"'".contains(c)) { return dex(vm, "InvalidCharacterError", &format!("The tag name provided ('{s}') is not a valid name.")); }
-    let k = atom_of(vm, s); vm.h.bytes += 100; let fl = if vm.d.world { fl | html::MINE } else { fl }; let n = dm!(vm).create(k, fl); if is!(k, "template") { dm!(vm).content(n); } let v = node(vm, n); if vm.d.custom.contains_key(&k) { let l = vm.array(vec![v]); let h = vm.d.hooks; vm.method(h, "rise", &[l])?; } Ok(v)
-}
 /// Trozo de HTML suelto, analizado como si fuera a ir dentro de `ctx`.
 pub fn frag(vm: &mut Vm, ctx: Id, s: &str, run: bool) -> Id { vm.h.bytes += s.len() * 3; let d = &mut dm!(vm); let t = if is!(d.n[ctx].tag, "#document" | "#document-fragment" | "html") { a!("div") } else { d.n[ctx].tag }; let r = html::fragment(d, t, s.as_bytes()); let f = d.create(a!("#document-fragment"), FRAG); d.move_kids(r, f, NONE); d.release(r); if run { let l: Vec<Id> = d.all(f).collect(); for n in l { d.n[n].fl &= !RAN; } } f }
 const TOKENS: &Fns = &[

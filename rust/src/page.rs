@@ -127,7 +127,7 @@ pub struct Page {
     /// Lo que quiere en sus marcos, según se lo ha dicho a la ventana, y versión del árbol con la que se miró; dónde están, cuáles se ven, y de qué color se pinta el hueco. Quién la contiene a ella, si va dentro de otra, y el color que tiene detrás.
     pub nest: Map<Id, crate::wire::Inner>, /** marcos de este mismo sitio que aún no han cargado: la página no está cargada hasta que lo estén */ pub due: Set, /** marcos a los que se ha llevado a un sitio que no es el que pone en su `src` */ pub led: Set, /** marcos que llevan algo que esta página no puede ver, aunque su dirección sea de la casa */ pub far: Set, pub nest_ver: u32, pub spots: Vec<crate::wire::Spot>, pub holes: Set, pub hole: u32, pub kin: Option<crate::wire::Kin>, pub back: u32,
     /// Lo que ha seleccionado la persona, y lo que está buscando.
-    pub sel: Option<crate::marks::Sel>, /** dónde va el cursor de escribir, si se escribe en la propia página: x, y y alto */ pub caret: Option<[f32; 3]>, /** cuántas veces ha cambiado lo seleccionado */ pub stir: u32, pub seek: crate::marks::Seek, /** si lo que enseña es un PDF */ pub pdf: Option<Box<crate::pdf::view::View>>,
+    pub sel: Option<crate::marks::Sel>, /** dónde va el cursor de escribir, si se escribe en la propia página: x, y y alto */ pub caret: Option<[f32; 3]>, /** cuántas veces ha cambiado lo seleccionado */ pub stir: u32, /** qué selección de los guiones se está enseñando */ pub(crate) pick_seen: u32, pub seek: crate::marks::Seek, /** si lo que enseña es un PDF */ pub pdf: Option<Box<crate::pdf::view::View>>,
 }
 /// Memoria que puede usar cada JavaScript de una extensión: la mitad que una página.
 const EXT_MEM: usize = js::MEM / 2;
@@ -140,7 +140,7 @@ impl Drop for Page { fn drop(&mut self) { self.alive.store(false, Ordering::Rela
 impl Page {
     pub fn new(url: &str, src: Vec<u8>, env: Env) -> Page {
         let r = html::parse(src, url); let ver = r.dom.ver; let mut p = Page { url: url.into(), scold: Map::default(), judged: (0, 0), owed: 0, im: Images { base: r.base.clone(), ..Default::default() }, base: r.base, title: r.title, dom: r.dom, sheets: r.sheets, ctls: Map::default(), typed: Map::default(), login: None, icon: (NONE, None), injected: vec![], hide: vec![], rules: Veil::default(), own_css: 0, hide_ver: 0, gone: Set::default(), blocked: 0, filter: false, sty: Styles::default(), memo: Default::default(), webs: Webs::default(), nsty: 0, moves: Moves::default(), born: Instant::now(), clock: None, soft: vec![], went: vec![], tail: None, lay: Lay::default(), env, style_dirty: true, layout_dirty: true, fresh: true, tag: (0, 0), alive: Arc::new(AtomicBool::new(true)),
-            sel: None, caret: None, stir: 0, seek: Default::default(), pdf: None, ext: None, worlds: vec![], crew: vec![], lent: vec![], active: NONE, js: None, log: vec![], public: false, csp: Default::default(), scroll: (0., 0.), rolled: Map::default(), store: Rc::default(), jar: Default::default(), sheets_dirty: false, cs: UTF8, running: false, acted: false, extra: Map::default(), stamps: Map::default(), stamp: 0, adopted: vec![], off: Set::default(), seen: Map::default(), seen_len: 0, ver, nest: Map::default(), due: Set::default(), led: Set::default(), far: Set::default(), nest_ver: !ver, spots: vec![], holes: Set::default(), hole: 0xFF00_0000, kin: None, back: 0xFFFF_FFFF }; p.controls(); p.aim(); p
+            sel: None, caret: None, stir: 0, pick_seen: 0, seek: Default::default(), pdf: None, ext: None, worlds: vec![], crew: vec![], lent: vec![], active: NONE, js: None, log: vec![], public: false, csp: Default::default(), scroll: (0., 0.), rolled: Map::default(), store: Rc::default(), jar: Default::default(), sheets_dirty: false, cs: UTF8, running: false, acted: false, extra: Map::default(), stamps: Map::default(), stamp: 0, adopted: vec![], off: Set::default(), seen: Map::default(), seen_len: 0, ver, nest: Map::default(), due: Set::default(), led: Set::default(), far: Set::default(), nest_ver: !ver, spots: vec![], holes: Set::default(), hole: 0xFF00_0000, kin: None, back: 0xFFFF_FFFF }; p.controls(); p.aim(); p
     }
     /// En qué estaba escrita: cambia lo que preguntan sus enlaces y cómo se leen sus guiones, sus hojas y lo que manda.
     pub fn written(&mut self, cs: Charset) { if cs == UTF8 { return; } self.cs = cs; self.im.cs = cs; for s in &mut self.sheets { if !s.url.is_empty() && !s.asked { s.url = net::link(&self.base, self.dom.attr(s.node, a!("href")), cs, false); } } }
@@ -172,7 +172,7 @@ impl Page {
     }
     fn refresh(&mut self) -> bool {
         self.point(2, self.active);
-        if self.sheets_dirty || self.dom.shut { self.sync_sheets(); } let mut l = std::mem::take(&mut self.soft); if self.style_dirty { self.went.clear(); } else if !l.is_empty() || !self.went.is_empty() { self.fresh_nodes(); for n in &mut l { if let Some(h) = self.dom.owner(*n) { *n = h; } } l.sort_unstable(); l.dedup(); l.retain(|&n| self.dom.attached(n)); self.patch(&l, false); } if !self.style_dirty && !self.layout_dirty { return false; } if self.ver != self.dom.ver { self.controls(); }
+        if self.sheets_dirty || self.dom.shut { self.sync_sheets(); } let mut l = std::mem::take(&mut self.soft); if self.style_dirty { self.went.clear(); } else if !l.is_empty() || !self.went.is_empty() { self.fresh_nodes(); for n in &mut l { if let Some(h) = self.dom.owner(*n) { *n = h; } } l.sort_unstable(); l.dedup(); l.retain(|&n| self.dom.attached(n)); self.patch(&l, false); } if !self.style_dirty && !self.layout_dirty { self.follow(); return false; } if self.ver != self.dom.ver { self.controls(); }
         self.tick(); if self.style_dirty {
             let (key, old) = (self.memo.key, std::mem::take(&mut self.sty)); self.lay = Lay::default(); self.tail = None; let new = self.fresh_nodes();
             self.styles(); let env = self.local(); let was = |n: Id, k: usize| old.of.get(n as usize).map(|o| o[k]).filter(|&i| i != NONE && !new.contains_key(&n)).map(|i| (&old.v[i as usize], &old.strs));
@@ -263,7 +263,7 @@ impl Page {
     /// En segundo plano solo queda el DOM.
     pub fn sleep(&mut self) { self.moves.sleep(); self.tail = None; self.soft.clear(); self.went.clear(); self.sty = Styles::default(); self.lay = Lay::default(); self.memo = Default::default(); self.webs = Webs::default(); self.im.shed(); self.style_dirty = true; }
     pub fn css_var(&self, n: Id, name: &str) -> String { self.sty.var(&self.memo, self.sty.of.get(n as usize).map_or(NONE, |x| x[0]), name) }
-    pub fn stale(&self) -> bool { self.style_dirty || self.layout_dirty || self.sheets_dirty || !self.soft.is_empty() || !self.went.is_empty() }
+    pub fn stale(&self) -> bool { self.style_dirty || self.layout_dirty || self.sheets_dirty || !self.soft.is_empty() || !self.went.is_empty() || self.pick_seen != self.dom.pick_ver }
     pub fn dirty(&self) -> bool { self.stale() || self.fresh || self.dom.point[2] != self.active }
     /// Cambia la dirección sin cargar nada: `history.pushState` y las almohadillas.
     pub fn set_url(&mut self, u: &str) { if self.base == self.url { self.base = u.into(); } self.url = u.into(); self.aim(); }

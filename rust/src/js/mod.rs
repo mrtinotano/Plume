@@ -11,6 +11,7 @@ pub mod webgl;
 pub mod tune;
 pub mod heap;
 pub mod mirror;
+pub mod tree;
 pub mod num;
 pub mod obj;
 #[macro_use] pub mod parse;

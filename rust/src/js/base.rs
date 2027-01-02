@@ -115,7 +115,6 @@ pub fn sorted(vm: &mut Vm, mut l: Vec<V>, f: V) -> R<Vec<V>> {
 fn flatten(vm: &mut Vm, r: O, src: O, n: usize, to: &mut usize, d: f64, f: Option<(V, V)>) -> R<()> {
     if super::parse::here() < vm.lim { return vm.rg("Maximum call stack size exceeded"); } for i in 0..n { if !there(vm, src, i)? { continue; } let m = vm.h.temps.len(); let mut v = at(vm, src, i)?; if let Some((f, t)) = f { v = vm.call(f, t, &[v, V::from(i), V::Obj(src)])?; } vm.root(v); if d > 0. && vm.is_arr(v)? && let V::Obj(x) = v { let m = len(vm, x)?; flatten(vm, r, x, m, to, d - 1., None)?; } else { if *to >= TOP { return vm.te("Invalid array length"); } append(vm, r, *to, v)?; *to += 1; vm.room(16)?; } vm.h.temps.truncate(m); } Ok(())
 }
-pub fn join(vm: &mut Vm, o: O, sep: &str) -> R { let n = len(vm, o)?; let s = vm.h.str(sep); join_n(vm, o, n, s, false) }
 /// Une `n` elementos. `loc`: con el `toLocaleString` de cada uno.
 pub fn join_n(vm: &mut Vm, o: O, n: usize, sep: S, loc: bool) -> R {
     if vm.d.joining.contains(&o) { return Ok(V::Str(vm.h.empty)); } vm.d.joining.push(o); let r = (|| { let mut r = vm.h.empty; for i in 0..n { if i > 0 { r = vm.cat(r, sep)?; } let mut v = at(vm, o, i)?; if !v.nullish() { let m = vm.h.temps.len(); if loc { v = vm.method(v, "toLocaleString", &[])?; } let s = vm.to_str(v)?; r = vm.cat(r, s)?; vm.h.temps.truncate(m); vm.root(V::Str(r)); } if i & 4095 == 4095 { vm.h.flat(r); } } Ok(V::Str(r)) })(); vm.d.joining.pop(); r

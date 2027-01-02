@@ -42,7 +42,7 @@ fn num(vm: &mut Vm, a: A, i: usize) -> R<f64> { match vm.a(a, i) { V::Num(n) => 
 fn args<const N: usize>(vm: &mut Vm, a: A) -> R<[f64; N]> { let mut o = [0.; N]; for (i, o) in o.iter_mut().enumerate() { *o = num(vm, a, i)?; } Ok(o) }
 /// Donde se espera un entero, el infinito vale 0.
 #[inline] fn whole(v: f64) -> f64 { if v.is_finite() { v } else { 0. } }
-#[inline] fn i(v: f64) -> i32 { whole(v) as i64 as i32 } #[inline] fn u(v: f64) -> u32 { whole(v) as i64 as u32 } #[inline] fn n(v: f64) -> usize { whole(v).max(0.) as usize } #[inline] fn f(v: f64) -> f32 { v as f32 } #[inline] fn b(v: f64) -> bool { v != 0. && v == v }
+#[inline] fn i(v: f64) -> i32 { whole(v) as i64 as i32 } #[inline] fn u(v: f64) -> u32 { whole(v) as i64 as u32 } #[inline] fn n(v: f64) -> usize { whole(v).max(0.) as usize } #[inline] fn f(v: f64) -> f32 { v as f32 }
 fn new(vm: &mut Vm, this: V, o: Ob, k: usize) -> R { let of = me(vm, this)?.turn; let p = protos(vm)[k + 2]; vm.h.bytes += 200; Ok(V::Obj(vm.h.alloc(Kind::Draw(Box::new(Draw::Thing(Thing { o, gone: false, used: false, kids: vec![], of }))), Some(p)))) }
 /// Con el contexto perdido casi todo contesta que no hay nada, y sin errores.
 fn lost(vm: &mut Vm, this: V) -> R<bool> { Ok(ctx(vm, this)?.borrow().lost) }

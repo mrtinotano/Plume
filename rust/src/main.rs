@@ -68,5 +68,6 @@ mod util;
 mod veil;
 mod webp;
 mod wire;
+mod xml;
 
 fn main() { plat::main(); }

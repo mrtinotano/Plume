@@ -2,6 +2,7 @@
 use super::dom::{self, Host, by_id, dex, dm, dr, id, node, pg, text};
 use super::heap::*;
 use super::obj::Er;
+use super::tree;
 use super::parse::{Script, Vk};
 use super::promise::Cap;
 use super::{A, Module, Vm, base, comp};
@@ -36,7 +37,7 @@ pub struct Dom_ {
     /// Elementos con sombra en los que quizá haya cambiado lo que enseñan sus `<slot>`, y lo que enseñaba cada uno la última vez que se avisó.
     pub slots: Vec<Id>, pub shown: Map<Id, Vec<Id>>,
     pub out: Shared, pub protos: Map<Atom, O>, pub lists: (O, O), pub hosts: [O; 4], /** lo de los lienzos, cuando alguien lo ha pedido */ pub draw: Option<super::draw::Protos>, pub gl: Option<super::webgl::Protos>, pub tunes: super::tune::Tunes, /** la persona deja que avise: no se la duerme */ pub rings: bool,
-    pub muts: Vec<V>, /** elementos propios y los atributos que vigilan */ pub custom: Map<Atom, Vec<Atom>>, /** imágenes y marcos nuevos, sin pasar por el bloqueador */ pub fresh: Vec<Id>, /** imágenes fuera del documento que se están cargando */ pub imgs: Vec<V>,
+    pub muts: Vec<V>, /** elementos propios y los atributos que vigilan */ pub custom: Map<Atom, Vec<Atom>>, /** imágenes y marcos nuevos, sin pasar por el bloqueador */ pub fresh: Vec<Id>, /** imágenes fuera del documento que se están cargando */ pub imgs: Vec<V>, /** el rango de lo seleccionado en cada documento */ pub picked: Map<Id, V>,
     pub names: Map<u32, Atom>, pub props: Map<u32, Option<Rc<str>>>, pub queries: HashMap<String, Rc<Query>>, pub ids: Map<Atom, (Id, u32)>, pub sty: Rc<dom::Sty>,
     /** acaba de atender un aviso */ turn: bool, /** cuántas de las primeras tareas vienen de las extensiones */ near: usize, /** avisos atendidos sin que avance la carga */ row: u32, pub current: V, /** 0 leyendo, 1 leído, 2 avisado, 3 cargado */ pub phase: u8, pub written: String, pub sync: Vec<Id>, pub spent: Duration,
     /** cada una, en su habitación */ tasks: VecDeque<(u32, Task)>, timers: BTreeMap<(Instant, u32), Timer>, raf: Vec<(u32, V)>, frame_at: Instant, nest: u8, last: u32, pub(super) scripts: Vec<Scr>, pub(super) after: Option<(V, bool)>, nets: Map<u32, Net>, waits: Vec<(usize, O)>, pub(super) map: Vec<(String, String)>, t0: Instant,
@@ -50,12 +51,13 @@ pub struct Dom_ {
 /// Lo que las demás máquinas de JavaScript de la página necesitan de esta aunque esté parada: a qué nodos ha puesto objeto, qué escucha, si vigila cambios, y su buzón.
 #[derive(Default)] pub struct Shared { pub wrap: Vec<u32>, pub types: HashSet<String>, /** qué cambios interesan, y a quién, por nodo vigilado */ pub watch: Map<Id, Vec<Want>>, pub mail: Vec<Mail> }
 /// Lo que un `MutationObserver` quiere saber de un nodo: qué cambios (1 hijos, 2 atributos, 4 texto), si también los de dentro (8) y, si solo mira unos atributos, cuáles.
+/// `what`: 1 hijos, 2 atributos, 4 texto, 8 también lo de dentro, 16 y 32 con lo que valían antes un atributo y un texto.
 pub struct Want { who: u32, what: u8, only: Option<String> }
 impl Shared {
     /// A qué observadores les interesa ese cambio.
     pub fn wants(&self, d: &html::Dom, ty: u8, n: Id, attr: &str) -> Vec<u32> {
         let mut l = vec![]; if self.watch.is_empty() { return l; }
-        for p in d.up(n) { for w in self.watch.get(&p).into_iter().flatten() { if w.what >> ty & 1 != 0 && (p == n || w.what & 8 != 0) && !(ty == 1 && w.only.as_ref().is_some_and(|o| !o.split(' ').any(|a| a == attr))) && !l.contains(&w.who) { l.push(w.who); } } } l
+        for p in d.up(n) { for w in self.watch.get(&p).into_iter().flatten() { if w.what >> ty & 1 != 0 && (p == n || w.what & 8 != 0) && !(ty == 1 && w.only.as_ref().is_some_and(|o| !o.split(' ').any(|a| a == attr))) { let who = w.who | ((w.what >> 3 >> ty & 1 != 0 && ty > 0) as u32) << 31; match l.iter_mut().find(|x| **x << 1 == who << 1) { Some(x) => *x |= who, None => l.push(who) } } } } l
     }
 }
 /// Un cambio del árbol, contado sin objetos de JavaScript para que valga en cualquier máquina.
@@ -70,14 +72,14 @@ impl Shared {
 impl Default for Dom_ {
     fn default() -> Dom_ {
         let (z, now) = (O(0), Instant::now());
-        Dom_ { doc: DOC, framed: false, globe: vec![], slots: vec![], shown: Map::default(), drew: false, files: vec![], rest: now, writing: false, moving: false, joining: vec![], pg: None, hooks: V::Undef, out: Shared::default(), protos: Map::default(), lists: (z, z), hosts: [z; 4], draw: None, gl: None, tunes: Default::default(), rings: false, muts: vec![], custom: Map::default(), fresh: vec![], imgs: vec![], names: Map::default(), props: Map::default(), queries: HashMap::new(), ids: Map::default(), sty: Rc::default(), turn: false, near: 0, row: 0, current: V::Null, phase: 0, written: String::new(), sync: vec![], spent: Duration::ZERO, tasks: VecDeque::new(), timers: BTreeMap::new(), raf: vec![], frame_at: now, nest: 0, last: 0, scripts: vec![], after: None, nets: Map::default(), waits: vec![], map: vec![], t0: now, live: false, visible: true, looks: false, look: false, mute: false, req: vec![], hist: 1, ext: None, world: false, stage: 0, asked: 0, doing: 0, hold: false, landed: None, job: None, owed: 0 }
+        Dom_ { doc: DOC, picked: Map::default(), framed: false, globe: vec![], slots: vec![], shown: Map::default(), drew: false, files: vec![], rest: now, writing: false, moving: false, joining: vec![], pg: None, hooks: V::Undef, out: Shared::default(), protos: Map::default(), lists: (z, z), hosts: [z; 4], draw: None, gl: None, tunes: Default::default(), rings: false, muts: vec![], custom: Map::default(), fresh: vec![], imgs: vec![], names: Map::default(), props: Map::default(), queries: HashMap::new(), ids: Map::default(), sty: Rc::default(), turn: false, near: 0, row: 0, current: V::Null, phase: 0, written: String::new(), sync: vec![], spent: Duration::ZERO, tasks: VecDeque::new(), timers: BTreeMap::new(), raf: vec![], frame_at: now, nest: 0, last: 0, scripts: vec![], after: None, nets: Map::default(), waits: vec![], map: vec![], t0: now, live: false, visible: true, looks: false, look: false, mute: false, req: vec![], hist: 1, ext: None, world: false, stage: 0, asked: 0, doing: 0, hold: false, landed: None, job: None, owed: 0 }
     }
 }
 impl Dom_ {
     /// Al acabar una tarea que ha dibujado hay que parar un momento para que se vea: si no, quien tarda más de un turno en cada fotograma empieza el siguiente sin que ninguno llegue a la pantalla.
     pub fn pause(&mut self) -> bool { if !self.drew || !self.tasks.is_empty() || self.rest.elapsed() < Duration::from_millis(12) { return false; } self.drew = false; self.rest = Instant::now(); true }
     pub fn each(&self, f: &mut dyn FnMut(V)) {
-        for v in [self.hooks, self.current, self.landed.unwrap_or(V::Null)] { f(v); } for &o in self.protos.values().chain([&self.lists.0, &self.lists.1]).chain(&self.hosts).chain(self.draw.iter().flatten()).chain(self.gl.iter().flatten()) { f(V::Obj(o)); } for &v in self.muts.iter().chain(&self.imgs).chain(self.globe.iter().map(|g| &g.2)) { f(v); } for t in &self.tasks { if let Task::Call(a, b, l) = &t.1 { f(*a); f(*b); for &v in l { f(v); } } }
+        for v in [self.hooks, self.current, self.landed.unwrap_or(V::Null)] { f(v); } for &o in self.protos.values().chain([&self.lists.0, &self.lists.1]).chain(&self.hosts).chain(self.draw.iter().flatten()).chain(self.gl.iter().flatten()) { f(V::Obj(o)); } for &v in self.muts.iter().chain(&self.imgs).chain(self.picked.values()).chain(self.globe.iter().map(|g| &g.2)) { f(v); } for t in &self.tasks { if let Task::Call(a, b, l) = &t.1 { f(*a); f(*b); for &v in l { f(v); } } }
         for t in self.timers.values() { f(t.f); for &v in &t.args { f(v); } } for r in &self.raf { f(r.1); } for s in &self.scripts { f(s.n); } if let Some(x) = self.after { f(x.0); } for n in self.nets.values() { if let Net::Fetch(v) = n { f(*v); } } for w in &self.waits { f(V::Obj(w.1)); }
     }
     /// Una extensión con scripts que van antes que los de la página, en cola o a medias.
@@ -340,14 +342,15 @@ pub fn sheet_done(vm: &mut Vm, n: Id, ok: bool) { if vm.d.phase > 0 || vm.d.worl
 /// Un objeto de nodo con cosas propias (propiedades, avisos) vive mientras viva su árbol. Se llama con lo demás ya marcado.
 pub fn keep_nodes(vm: &mut Vm) {
     let Vm { d, h, .. } = vm; let Some(p) = &d.pg else { return }; let mut todo: Vec<(u32, Id)> = vec![]; let mut live: HashSet<Id> = [DOC].into();
+    live.extend(p.dom.held().map(|n| p.dom.root(n)));
     for (n, &w) in d.out.wrap.iter().enumerate().filter(|x| *x.1 != NIL) { let t = p.dom.root(n as Id); if h.marked(O(w)) { live.insert(t); } else if !h.o(O(w)).slots.is_empty() || d.custom.contains_key(&p.dom.n[n as Id].tag) { todo.push((w, t)); } }
     loop { let n = todo.len(); todo.retain(|&(w, t)| { let k = live.contains(&t); if k { h.mark(V::Obj(O(w))); } !k }); if todo.len() == n { break; } h.trace(); for (n, &w) in d.out.wrap.iter().enumerate() { if w != NIL && h.marked(O(w)) { live.insert(p.dom.root(n as Id)); } } }
     for w in &mut d.out.wrap { if *w != NIL && !h.marked(O(*w)) { *w = NIL; } }
 }
 /// Suelta los árboles que ya nadie puede alcanzar y cuenta lo que ocupa el resto.
 pub fn drop_nodes(vm: &mut Vm) {
-    let Some(p) = &mut vm.d.pg else { return }; let wrapped: HashSet<Id> = vm.d.out.nodes().chain(p.shared().flat_map(|o| o.nodes())).map(|n| p.dom.root(n)).collect(); let mut dead = vec![];
-    for n in 0..p.dom.n.0.len() as Id { let x = &p.dom.n[n]; if n == DOC || x.parent != NONE || x.fl & html::FREE != 0 { continue; } let t = p.dom.root(n); if t != DOC && !wrapped.contains(&t) { dead.push(n); dead.extend(p.dom.every(n)); } }
+    let Some(p) = &mut vm.d.pg else { return }; let wrapped: HashSet<Id> = vm.d.out.nodes().chain(p.shared().flat_map(|o| o.nodes())).chain(p.dom.held()).map(|n| p.dom.root(n)).collect(); let mut dead = vec![];
+    for n in 0..p.dom.n.0.len() as Id { let x = &p.dom.n[n]; if n == DOC || x.parent != NONE || x.fl & html::FREE != 0 { continue; } if x.tag == 0 && x.kind == html::ATTR { if !vm.d.out.holds(n) && !p.shared().any(|o| o.holds(n)) { dead.push(n); } continue; } let t = p.dom.root(n); if t != DOC && !wrapped.contains(&t) { dead.push(n); dead.extend(p.dom.every(n)); } }
     for n in dead { dom::release(vm, n); } let Some(p) = &mut vm.d.pg else { return }; p.dom.tidy(); let b = vm.h.bytes + p.dom.bytes() + p.memo_bytes(); vm.h.plan(b);
 }
 
@@ -473,8 +476,9 @@ const NATIVE: &[(&str, u8, Nf)] = &[
     ("off", 2, |vm, _, a| { let n = sheet_id(vm, a)?; let on = vm.truthy(vm.a(a, 1)); let p = pg!(vm); if if on { p.off.insert(n) } else { p.off.remove(&n) } { p.sheets_dirty = true; p.style_dirty = true; } Ok(V::Undef) }), ("key", 0, |vm, _, _| { let k = pg!(vm).stamp(NONE); Ok(V::Num((k | HIGH) as f64)) }), ("adopt", 3, |vm, _, a| { let t = node_or(vm, a, 0)?; let t = if t == NONE { DOC } else { t }; let mut l = [vec![], vec![]]; for (i, l) in l.iter_mut().enumerate() { let v = vm.a(a, i + 1); for x in vm.list(v)? { l.push(vm.to_num(x)? as u32); } } let p = pg!(vm); let [old, new] = l; p.adopted.retain(|a| a.0 != t || !old.contains(&a.1)); p.adopted.extend(new.into_iter().map(|k| (t, k))); for k in &old { if !p.adopted.iter().any(|a| a.1 == *k) { p.extra.remove(k); } } if p.dom.attached(t) { p.sheets_dirty = true; p.style_dirty = true; } Ok(V::Undef) }),
     /* lo de los marcos del mismo sitio (`rooms`): un objeto global recién hecho, el que ya había dejado como nuevo, y la habitación para un marco, su documento y su ventana */ ("globe", 1, |vm, _, a| { let o = if let V::Obj(o) = vm.a(a, 0) { o } else { let p = vm.h.proto(vm.gl_of(0)); vm.h.alloc(Kind::Plain, p) }; vm.fresh_globe(o); Ok(V::Obj(o)) }),
     ("house", 3, |vm, _, a| { let (f, d, w) = (node_or(vm, a, 0)?, node_or(vm, a, 1)?, vm.a(a, 2)); if let V::Obj(w) = w { vm.leave_rooms(); if vm.room_of(d).is_none() { vm.new_room(d, f, w); } } Ok(V::Undef) }),
+    ("noNodes", 0, |vm, _, _| Ok(dom::node_list(vm, vec![]))), ("pick", 1, tree::pick), ("back", 1, tree::pick_back), ("setPick", 3, tree::put_pick), ("trek", 1, tree::trek), ("trekAt", 3, tree::trek_at), ("nthAttr", 2, tree::nth_attr), ("seenAttrs", 1, tree::seen_attrs), ("kind", 4, tree::new_kind), ("xml", 3, tree::new_xml),
     /* lo escrito en el documento de un marco */ ("fill", 2, |vm, _, a| { let d = id(vm, vm.a(a, 0))?; let s = text(vm, a, 1)?; if dr!(vm).host(d).is_some() { dom::fill(vm, d, &s)?; } Ok(V::Undef) }),
-    ("here", 0, |vm, _, _| Ok(V::Obj(vm.gl))), ("doc_here", 0, |vm, _, _| { let d = vm.d.doc; Ok(node(vm, if d == NONE { DOC } else { d })) }),
+    ("here", 0, |vm, _, _| Ok(V::Obj(vm.gl))),
     ("decls", 2, |vm, _, a| { let s = text(vm, a, 0)?; vm.h.bytes += s.len(); let r = vm.a(a, 1); let p = vm.d.hosts[1]; Ok(dom::host(vm, Host::Rule(s.into(), r), p)) }),
     ("frag", 3, |vm, _, a| { let n = node_or(vm, a, 0)?; let s = text(vm, a, 1)?; let run = vm.truthy(vm.a(a, 2)); vm.room(s.len() * 4)?; let f = dom::frag(vm, if n == NONE { DOC } else { n }, &s, run); Ok(node(vm, f)) }), ("host", 1, |vm, _, a| { let n = id(vm, vm.a(a, 0))?; let d = &dr!(vm); let h = d.host(d.top(n)); Ok(h.map_or(V::Null, |h| node(vm, h))) }), ("guest", 1, |vm, _, a| { let n = node_or(vm, a, 0)?; let p = pg!(vm); if n == NONE || !p.dom.attached(n) { return Ok(V::Null); } if let Some(g) = p.dom.guest(n) { return Ok(node(vm, g)); } if p.far.contains(&n) || (!p.dom.blank(n) && !p.homely(n)) { return Ok(V::Null); } vm.h.bytes += 1000; let g = pg!(vm).guest(n); Ok(node(vm, g)) }), ("doc", 1, |vm, _, a| { let s = text(vm, a, 0)?; vm.room(s.len() * 4)?; vm.h.bytes += s.len() * 3 + 400; let n = html::document(&mut dm!(vm), s.as_bytes()); Ok(node(vm, n)) }),
     ("text", 1, |vm, _, a| { let v = vm.a(a, 0); let s = vm.show(v); Ok(vm.new_str(&s)) }), ("reset", 1, |vm, _, a| { let n = node_or(vm, a, 0)?; pg!(vm).reset(n); Ok(V::Undef) }), ("log", 2, |vm, _, a| { let (mut s, l) = (text(vm, a, 0)?, vm.a(a, 1)); for (i, v) in vm.list(l)?.into_iter().enumerate() { if i > 0 { s.push(' '); } if let V::Str(t) = v { s += &vm.h.text(t); } else { s += &vm.show(v); } } vm.say(s); Ok(V::Undef) }),
@@ -492,13 +496,13 @@ const NATIVE: &[(&str, u8, Nf)] = &[
     ("word", 3, |vm, _, a| { let k = int(vm, a, 0)?; let (s, w) = (text(vm, a, 1)?, text(vm, a, 2)?); vm.say(format!("Aviso de la web: {s}")); let Some(l) = crate::wire::link() else { return Ok(V::Null) }; let (tab, g) = pg!(vm).tag; let t = Instant::now(); let r = l.ask_of(tab, g, crate::wire::Out::Word((k as u8, s, w))); vm.stop_at += t.elapsed(); Ok(match r { Some(b) => { let s = b.text(); vm.new_str(&s) } None => V::Null }) }),
     ("mark", 2, |vm, _, a| { let n = node_or(vm, a, 0)?; let v = vm.a(a, 1); let more = vm.truthy(v); vm.d.req.push(Req::Mark(n, more)); Ok(V::Undef) }), ("print", 1, |vm, _, a| { let n = node_or(vm, a, 0)?; vm.d.req.push(Req::Print(n)); Ok(V::Undef) }), ("copy", 1, |vm, _, a| { let s = text(vm, a, 0)?; let ok = pg!(vm).acted && !s.is_empty(); if ok { vm.d.req.push(Req::Copy(s)); } Ok(V::Bool(ok)) }),
     // El cursor y lo seleccionado, en sitios del documento. `step`: a dónde va el cursor (`Page::step`); `near`: el sitio más cercano a un punto de la ventana.
-    ("sel", 0, |vm, _, _| { let Some((a, b)) = pg!(vm).spots() else { return Ok(V::Null) }; let l = vec![node(vm, a.0), V::Num(a.1 as f64), node(vm, b.0), V::Num(b.1 as f64)]; Ok(vm.array(l)) }),
+    ("sel", 0, |vm, _, _| { let Some((a, b)) = dr!(vm).picked() else { return Ok(V::Null) }; let l = vec![node(vm, a.0), V::Num(a.1 as f64), node(vm, b.0), V::Num(b.1 as f64)]; Ok(vm.array(l)) }),
     ("select", 4, |vm, _, a| { let (n, m) = (id(vm, vm.a(a, 0))?, id(vm, vm.a(a, 2))?); let (i, j) = (int(vm, a, 1)?.max(0) as u32, int(vm, a, 3)?.max(0) as u32); dom::laid(vm).select_at((n, i), (m, j)); Ok(V::Undef) }),
     ("step", 5, |vm, _, a| { let (h, n) = (id(vm, vm.a(a, 0))?, id(vm, vm.a(a, 2))?); let (how, i) = (int(vm, a, 1)?, int(vm, a, 3)?.max(0) as u32); let g = vm.a(a, 4); let g = vm.to_num(g)? as f32; let r = dom::laid(vm).step(h, how as u8, (n, i), g); Ok(match r { Some(((n, i), g)) => { let l = vec![node(vm, n), V::Num(i as f64), V::Num(g as f64)]; vm.array(l) } None => V::Null }) }),
     ("near", 3, |vm, _, a| { let h = id(vm, vm.a(a, 0))?; let (x, y) = (vm.a(a, 1), vm.a(a, 2)); let (x, y) = (vm.to_num(x)? as f32, vm.to_num(y)? as f32); let p = dom::laid(vm); let r = p.stop_near(h, x * p.env.s + p.scroll.0, y * p.env.s + p.scroll.1); Ok(match r { Some((n, i)) => { let l = vec![node(vm, n), V::Num(i as f64)]; vm.array(l) } None => V::Null }) }),
     ("rects", 4, |vm, _, a| { let (n, m) = (id(vm, vm.a(a, 0))?, id(vm, vm.a(a, 2))?); let (i, j) = (int(vm, a, 1)?.max(0) as u32, int(vm, a, 3)?.max(0) as u32); let p = dom::laid(vm); let (s, o) = (p.env.s, p.scroll); let l = p.rects((n, i), (m, j)); let l = l.into_iter().flat_map(|r| [(r[0] - o.0) / s, (r[1] - o.1) / s, r[2] / s, r[3] / s]).map(|v| V::Num(v as f64)).collect::<Vec<_>>(); Ok(vm.array(l)) }),
     ("see", 0, |vm, _, _| { vm.d.req.push(Req::See); Ok(V::Undef) }), ("pen", 1, |vm, _, a| { let n = node_or(vm, a, 0)?; let h = if n == NONE { NONE } else { dr!(vm).writing(n) }; Ok(if h == NONE { V::Null } else { node(vm, h) }) }),
-    ("picked", 0, |vm, _, _| { let s = pg!(vm).chosen(); Ok(vm.new_str(&s)) }), ("unpick", 0, |vm, _, _| { pg!(vm).unselect(); Ok(V::Undef) }), ("ends", 0, |vm, _, _| { let Some((a, b)) = pg!(vm).sides() else { return Ok(V::Null) }; let l = [node(vm, a), node(vm, b)]; Ok(vm.array(l.to_vec())) }),
+    ("picked", 0, |vm, _, _| { let s = dom::laid(vm).chosen(); Ok(vm.new_str(&s)) }), ("unpick", 0, |vm, _, _| { pg!(vm).unselect(); Ok(V::Undef) }), ("ends", 0, |vm, _, _| { let Some((a, b)) = pg!(vm).sides() else { return Ok(V::Null) }; let l = [node(vm, a), node(vm, b)]; Ok(vm.array(l.to_vec())) }),
     ("menu", 1, |vm, _, a| { let n = node_or(vm, a, 0)?; vm.d.req.push(Req::Menu(n)); Ok(V::Undef) }),
     ("act", 2, |vm, _, a| {
         let n = node_or(vm, a, 0)?; let d = &dr!(vm); let l = d.way(n).find(|&c| is!(d.n[c].tag, "a") && d.has(c, a!("href"))); if let Some(l) = l { let h = d.attr(l, a!("href")).trim_ascii(); if istarts(h, b"javascript:") { let src = net::unpct(&h[11..]); if vm.d.ext.is_some() || d.mute(l) || { let p = pg!(vm); !p.csp_of(p.dom.doc_of(l)).inline("handler", "", &src) } { return Ok(V::Undef); } let Some(r) = yard(vm, l)? else { return Ok(V::Undef) }; let was = vm.go_room(r); let url = pg!(vm).url_of(vm.d.doc).to_string(); match vm.compile_script(src, &url, 1, false) { Ok(f) => vm.push(Task::Call(f, V::Undef, vec![])), Err(e) => vm.uncaught(e) } vm.go_room(was); return Ok(V::Undef); } }

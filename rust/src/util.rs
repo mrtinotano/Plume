@@ -41,6 +41,9 @@ impl Hasher for IdHash {
 }
 pub type Map<K, V> = HashMap<K, V, BuildHasherDefault<IdHash>>;
 
+/// Cuántas letras cuenta JavaScript en un texto.
+pub fn units(s: &[u8]) -> usize { if s.is_ascii() { s.len() } else { s.iter().map(|&b| (b & 0xC0 != 0x80) as usize + (b >= 0xF0) as usize).sum() } }
+
 /// Índice dentro de un árbol guardado en un vector.
 pub type Id = u32;
 pub const NONE: Id = u32::MAX;
