@@ -245,7 +245,7 @@ impl Font {
     /// Lo que pone, para copiarlo y buscarlo.
     pub fn text(&self, c: u32) -> String {
         if let Some(t) = self.says.as_ref().and_then(|s| s.text.get(&c)) { return t.clone(); } let Some(k) = &self.codes else { return self.signs.get(c as usize).cloned().unwrap_or_default() };
-        match k.page { Some(0) => char::from_u32(c).map_or(String::new(), Into::into), Some(p) => crate::plat::decode(p, &if c > 255 { vec![(c >> 8) as u8, c as u8] } else { vec![c as u8] }).unwrap_or_default(), None => match &self.src { Some(Src::Ttf(t)) if self.says.is_none() => back(t, self.gid(c)), _ => String::new() } }
+        match k.page { Some(0) => char::from_u32(c).map_or(String::new(), Into::into), Some(p) => crate::charset::Charset::of(match p { 932 => "sjis", 936 => "gbk", 950 => "big5", 949 => "euc-kr", _ => "euc-jp" }).map_or(String::new(), |s| s.text(&if c > 255 { vec![(c >> 8) as u8, c as u8] } else { vec![c as u8] })), None => match &self.src { Some(Src::Ttf(t)) if self.says.is_none() => back(t, self.gid(c)), _ => String::new() } }
     }
     fn gid(&self, c: u32) -> u16 {
         let Some(k) = &self.codes else { return self.gids.get(c as usize).copied().unwrap_or(0) }; let cid = k.cid(c); if let Some(m) = &self.map { return b2(m, cid as usize * 2) as u16; }

@@ -5,7 +5,7 @@ use crate::css::{Env, Style, Wsp};
 use crate::ext::{Exts, json, url_match};
 use crate::html::by_id;
 use crate::net::{self, Kind, parse, resolve, site};
-use crate::page::{Page, to_utf8};
+use crate::page::Page;
 use crate::paint::{self, Canvas, paint_page};
 use crate::util::*;
 use crate::{a, is, plat, shape, ttf};
@@ -130,10 +130,6 @@ fn dibujos() {
     for d in ["M1e38 1e38L-1e38 5 1e-40 NaN", "M0 0A1e-30 1e30 1e9 1 1 5 5", "M0 0l", "M", "zzz", "M0 0T1 1 2 2z z z M"] { pic(&format!("<path d='{d}' stroke='red' stroke-width='1e9' stroke-dasharray='1e-9'/>")); } pic(&format!("<path stroke='red' stroke-dasharray='.01' d='M0 0{}'/>", "h9e6h-9e6".repeat(3000))); pic("<g transform='scale(0)'><rect width='9' height='9'/></g><g transform='matrix(1 2 3)'><rect width='9' height='9'/></g><g transform='scale(1e30 1e30)scale(1e30)'><circle r='9' stroke='red'/></g>");
     pic(&format!("<path id='p' stroke='red' stroke-linejoin='round' d='M0 0{}'/>{}", "l1 1 -1 0".repeat(60_000), "<use href='#p'/>".repeat(3000)));
     pic(&format!("<clipPath id='c'><rect width='100' height='100' clip-path='url(#c)'/></clipPath>{}", "<g clip-path='url(#c)'>".repeat(5000))); pic("<linearGradient id='a' href='#b'/><linearGradient id='b' href='#a'/><rect width='9' height='9' fill='url(#a)'/>"); let s = t0.elapsed().as_secs_f32(); println!("trampas en {s:.1} s"); assert!(s < 60., "{s}");
-}
-#[test]
-fn codificaciones() {
-    assert_eq!(to_utf8(b"ma\xF1ana \x80".to_vec(), "text/html; charset=iso-8859-1", true), "mañana €".as_bytes()); assert_eq!(to_utf8(b"<meta charset=\"windows-1252\">\xE1".to_vec(), "text/html", true), "<meta charset=\"windows-1252\">á".as_bytes()); assert_eq!(to_utf8("ñ".into(), "text/html", true), "ñ".as_bytes()); assert_eq!(to_utf8(b"\xF1".to_vec(), "", true), "ñ".as_bytes());
 }
 #[test]
 fn cascada() {
@@ -423,7 +419,7 @@ fn page(a: &App) -> &Page { a.tabs[a.cur].page.as_ref().unwrap() }
 pub fn url_of(p: &std::path::Path) -> String { format!("file:///{}", p.to_string_lossy().replace('\\', "/").trim_start_matches('/')) }
 #[test]
 fn navegacion_y_formularios() {
-    let d = dir("app"); std::fs::write(d.join("uno.html"), "<title>Uno</title><link rel=stylesheet href=e.css><style>body{margin:0}a,input,select,summary,label{display:block;height:20px}</style><a id=l href='dos.html#fin'>x</a><a id=n target=_blank href=dos.html>x</a><a id=i href='about:extensiones'>x</a><form id=f action='http://127.0.0.1:9/s?viejo'><input id=t name=t value='a b'><input id=c type=checkbox name=c><input id=r1 type=radio name=r value=1 checked><input id=r2 type=radio name=r value=2><label id=lab for=c>c</label><select id=s name=s><option value=x>X<option value=y>Y</select><input type=password name=p id=p><button id=go name=b value=v>Ir</button></form><details id=d><summary id=su>s</summary><p id=dentro>dentro</p></details>").unwrap();
+    let d = dir("app"); std::fs::write(d.join("uno.html"), "<meta charset=utf-8><title>Uno</title><link rel=stylesheet href=e.css><style>body{margin:0}a,input,select,summary,label{display:block;height:20px}</style><a id=l href='dos.html#fin'>x</a><a id=n target=_blank href=dos.html>x</a><a id=i href='about:extensiones'>x</a><form id=f action='http://127.0.0.1:9/s?viejo'><input id=t name=t value='a b'><input id=c type=checkbox name=c><input id=r1 type=radio name=r value=1 checked><input id=r2 type=radio name=r value=2><label id=lab for=c>c</label><select id=s name=s><option value=x>X<option value=y>Y</select><input type=password name=p id=p><button id=go name=b value=v>Ir</button></form><details id=d><summary id=su>s</summary><p id=dentro>dentro</p></details>").unwrap();
     std::fs::write(d.join("dos.html"), "<title>Dos</title><p style='height:3000px'>x<p id=fin>fin<p style='height:3000px'>").unwrap(); std::fs::write(d.join("e.css"), "@import 'i.css';#l{color:#010203}").unwrap(); std::fs::write(d.join("i.css"), "#n{color:#040506}").unwrap();
     let mut a = App::new(&d, false); a.set_size(800, 600); a.open(&url_of(&d.join("uno.html")), true); wait(&mut a); assert_eq!(page(&a).title, "Uno"); let at = |a: &App, i: &str| { let p = page(a); let [x, y, ..] = p.lay.pos(by_id(&p.dom, i)).unwrap(); (x as i32 + 3, (y - a.tabs[a.cur].sy) as i32 + 5) };
     let col = |a: &App, i: &str| { let p = page(a); p.sty.v[p.sty.of[by_id(&p.dom, i) as usize][0] as usize].i.color }; assert_eq!((col(&a, "l"), col(&a, "n")), (0xFF01_0203, 0xFF04_0506));   // hoja externa e @import

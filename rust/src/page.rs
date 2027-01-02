@@ -1,4 +1,5 @@
 //! Una página abierta: DOM, hojas, imágenes, formularios y el resultado de maquetarla.
+use crate::charset::{Charset, UTF8};
 use crate::css::{self, Env, Styles};
 use crate::dial;
 use crate::ext::Extension;
@@ -9,7 +10,7 @@ use crate::media::Player;
 use crate::paint::Webs;
 use crate::util::*;
 use crate::js::{self, Vm};
-use crate::{a, is, net, pics, plat, sw};
+use crate::{a, is, net, pics, sw};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 use std::collections::HashSet;
@@ -55,7 +56,7 @@ impl Image {
 }
 /// Imágenes de la página. Se buscan por el texto tal como aparece en el HTML o el CSS.
 #[derive(Default)]
-pub struct Images { base: String, pub v: Vec<Image>, ix: Map<u64, u32>, /** los reproductores de sus vídeos y sonidos */ pub av: Map<Id, Player>, /** en lo que se ha dibujado: un lienzo por `<canvas>` */ pub boards: Map<Id, crate::board::Board> }
+pub struct Images { base: String, cs: Charset, pub v: Vec<Image>, ix: Map<u64, u32>, /** los reproductores de sus vídeos y sonidos */ pub av: Map<Id, Player>, /** en lo que se ha dibujado: un lienzo por `<canvas>` */ pub boards: Map<Id, crate::board::Board> }
 /// ¿Es de la página lo que hay en esa dirección? Lo de otros sitios se puede enseñar, pero no leer.
 pub fn mine(page: &str, u: &str) -> bool { u.starts_with("data:") || u.starts_with("blob:") || { let o = net::origin(page); o != "null" && o == net::origin(u) } }
 impl Images {
@@ -66,7 +67,7 @@ impl Images {
         if r.is_empty() { return None; } let h = exact(r);
         let i = match self.ix.get(&h) {
             Some(&i) => i,
-            None => { let url = if r.starts_with(b"blob:") { r.text() } else { net::resolve(&self.base, r) }; let i = if url.is_empty() { NONE } else { let v = &mut self.v; *self.ix.entry(exact(url.as_bytes())).or_insert_with(|| { v.push(Image { url, ..Default::default() }); v.len() as u32 - 1 }) }; self.ix.insert(h, i); i }
+            None => { let url = if r.starts_with(b"blob:") { r.text() } else { net::link(&self.base, r, self.cs, false) }; let i = if url.is_empty() { NONE } else { let v = &mut self.v; *self.ix.entry(exact(url.as_bytes())).or_insert_with(|| { v.push(Image { url, ..Default::default() }); v.len() as u32 - 1 }) }; self.ix.insert(h, i); i }
         };
         (i != NONE).then_some(i as usize)
     }
@@ -119,7 +120,7 @@ pub struct Page {
     /// JavaScript de la página, lo que ha escrito en la consola, dónde está el desplazamiento y lo guardado por el sitio.
     pub js: Option<Box<Vm>>, pub log: Vec<String>, /** viene de internet, no de este equipo ni de la red de casa */ pub public: bool, /** lo que se prohíbe a sí misma */ pub csp: Arc<Csp>, pub scroll: (f32, f32), /** lo desplazado dentro de cada elemento con barra propia */ pub rolled: Map<Id, [f32; 2]>, pub store: Rc<RefCell<js::dom::Store>>, pub jar: net::Jar,
     /// Hay que volver a mirar los `<style>` y `<link>`; reglas añadidas a mano a cada uno; atributos que miran las hojas; versión del árbol con los controles al día.
-    pub sheets_dirty: bool, running: bool, /** la persona ha hecho algo en ella: ya puede sonar sola */ pub acted: bool, /** hojas cambiadas regla a regla desde un script, enteras */ pub extra: Map<Id, Own>, /** cuándo cambió cada hoja por última vez */ pub stamps: Map<Id, u32>, stamp: u32, /** hojas sin etiqueta puestas desde un script, y en qué árbol */ pub adopted: Vec<(Id, Id)>, /** hojas apagadas con `disabled` */ pub off: Set, seen: Map<Atom, bool>, seen_len: usize, ver: u32,
+    pub sheets_dirty: bool, pub cs: Charset, running: bool, /** la persona ha hecho algo en ella: ya puede sonar sola */ pub acted: bool, /** hojas cambiadas regla a regla desde un script, enteras */ pub extra: Map<Id, Own>, /** cuándo cambió cada hoja por última vez */ pub stamps: Map<Id, u32>, stamp: u32, /** hojas sin etiqueta puestas desde un script, y en qué árbol */ pub adopted: Vec<(Id, Id)>, /** hojas apagadas con `disabled` */ pub off: Set, seen: Map<Atom, bool>, seen_len: usize, ver: u32,
     /// Lo que quiere en sus marcos, según se lo ha dicho a la ventana, y versión del árbol con la que se miró; dónde están, cuáles se ven, y de qué color se pinta el hueco. Quién la contiene a ella, si va dentro de otra, y el color que tiene detrás.
     pub nest: Map<Id, crate::wire::Inner>, pub nest_ver: u32, pub spots: Vec<crate::wire::Spot>, pub holes: Set, pub hole: u32, pub kin: Option<crate::wire::Kin>, pub back: u32,
     /// Lo que ha seleccionado la persona, y lo que está buscando.
@@ -136,8 +137,12 @@ impl Drop for Page { fn drop(&mut self) { self.alive.store(false, Ordering::Rela
 impl Page {
     pub fn new(url: &str, src: Vec<u8>, env: Env) -> Page {
         let r = html::parse(src, url); let ver = r.dom.ver; let mut p = Page { url: url.into(), scold: Map::default(), judged: (0, 0), owed: 0, im: Images { base: r.base.clone(), ..Default::default() }, base: r.base, title: r.title, dom: r.dom, sheets: r.sheets, ctls: Map::default(), typed: Map::default(), login: None, icon: (NONE, None), injected: vec![], hide: vec![], rules: Veil::default(), own_css: 0, hide_ver: 0, gone: Set::default(), blocked: 0, filter: false, sty: Styles::default(), memo: Default::default(), webs: Webs::default(), nsty: 0, moves: Moves::default(), born: Instant::now(), clock: None, soft: vec![], went: vec![], tail: None, lay: Lay::default(), env, style_dirty: true, layout_dirty: true, fresh: true, tag: (0, 0), alive: Arc::new(AtomicBool::new(true)),
-            sel: None, caret: None, stir: 0, seek: Default::default(), pdf: None, ext: None, worlds: vec![], crew: vec![], lent: vec![], active: NONE, js: None, log: vec![], public: false, csp: Default::default(), scroll: (0., 0.), rolled: Map::default(), store: Rc::default(), jar: Default::default(), sheets_dirty: false, running: false, acted: false, extra: Map::default(), stamps: Map::default(), stamp: 0, adopted: vec![], off: Set::default(), seen: Map::default(), seen_len: 0, ver, nest: Map::default(), nest_ver: !ver, spots: vec![], holes: Set::default(), hole: 0xFF00_0000, kin: None, back: 0xFFFF_FFFF }; p.controls(); p.aim(); p
+            sel: None, caret: None, stir: 0, seek: Default::default(), pdf: None, ext: None, worlds: vec![], crew: vec![], lent: vec![], active: NONE, js: None, log: vec![], public: false, csp: Default::default(), scroll: (0., 0.), rolled: Map::default(), store: Rc::default(), jar: Default::default(), sheets_dirty: false, cs: UTF8, running: false, acted: false, extra: Map::default(), stamps: Map::default(), stamp: 0, adopted: vec![], off: Set::default(), seen: Map::default(), seen_len: 0, ver, nest: Map::default(), nest_ver: !ver, spots: vec![], holes: Set::default(), hole: 0xFF00_0000, kin: None, back: 0xFFFF_FFFF }; p.controls(); p.aim(); p
     }
+    /// En qué estaba escrita: cambia lo que preguntan sus enlaces y cómo se leen sus guiones, sus hojas y lo que manda.
+    pub fn written(&mut self, cs: Charset) { if cs == UTF8 { return; } self.cs = cs; self.im.cs = cs; for s in &mut self.sheets { if !s.url.is_empty() && !s.asked { s.url = net::link(&self.base, self.dom.attr(s.node, a!("href")), cs, false); } } }
+    /// A dónde lleva lo que pone en un `href` o un `src`.
+    pub fn link(&self, r: &[u8]) -> String { net::link(&self.base, r, self.cs, false) }
     /// Aplica lo que la web se prohíbe a sí misma, por la cabecera y por los `<meta>`.
     /// límite: un `<meta>` vale para toda la página, también para lo que tenga por delante, y los atributos `style` no se miran.
     pub fn confine(&mut self, url: &str, head: &str) {
@@ -242,7 +247,7 @@ impl Page {
     pub fn player(&mut self, n: Id) -> &mut Player { self.avs(); self.im.av.entry(n).or_insert_with(Player::new) }
     /// Qué archivo pone un `<video>`: el suyo o el primero de sus `<source>` que se sepa leer (error: hay, pero ninguno vale).
     pub fn av_src(&self, n: Id) -> Option<Result<String, ()>> {
-        let d = &self.dom; let to = |k: Id| d.attr_opt(k, a!("src")).map(|s| s.trim_ascii()).filter(|s| !s.is_empty()).map(|s| if s.starts_with(b"blob:") { s.text() } else { net::resolve(&self.base, s) }); if let Some(u) = to(n) { return Some(Ok(u)); }
+        let d = &self.dom; let to = |k: Id| d.attr_opt(k, a!("src")).map(|s| s.trim_ascii()).filter(|s| !s.is_empty()).map(|s| if s.starts_with(b"blob:") { s.text() } else { self.link(s) }); if let Some(u) = to(n) { return Some(Ok(u)); }
         let l: Vec<Id> = d.kids(n).filter(|&k| is!(d.n[k].tag, "source") && d.has(k, a!("src"))).collect(); if l.is_empty() { return None; } Some(l.into_iter().find(|&k| { let t = d.attr(k, a!("type")); t.is_empty() || crate::media::can(&t.text(), false) > 0 }).and_then(to).ok_or(()))
     }
     /// En segundo plano solo queda el DOM.
@@ -284,13 +289,15 @@ impl Page {
         let d = &self.dom; let (nm, f) = (d.attr(n, a!("name")), js::dom::form(d, n)); let l: Vec<Id> = d.all(d.tree(n)).filter(|&k| k != n && is!(d.n[k].tag, "input") && !nm.is_empty() && d.attr(k, a!("name")) == nm && ieq(d.attr(k, a!("type")), b"radio") && js::dom::form(d, k) == f).collect(); let mut was = if self.ctl(n).checked { n } else { NONE };
         for k in l { if self.ctl(k).checked { was = k; self.check(k, false); } } self.check(n, true); was
     }
+    /// Con qué letras se manda: las que pida el formulario o, si no, las de la página.
+    pub fn form_set(&self, form: Id) -> Charset { self.dom.attr(form, a!("accept-charset")).text().split_ascii_whitespace().find_map(Charset::of).unwrap_or(self.cs).out() }
     /// Lo que envía un formulario, en orden; `by` es el botón pulsado. Si es de archivos, también el campo: lo que hay en ellos lo sabe el JavaScript.
     pub fn form_data(&mut self, form: Id, by: Id) -> Vec<(String, String, Id)> {
         let l: Vec<Id> = self.dom.all(self.dom.tree(form)).filter(|&c| (is!(self.dom.n[c].tag, "input" | "textarea" | "select" | "button") || self.given(c)) && js::dom::form(&self.dom, c) == form).collect(); let mut o = vec![];
         for c in l {
             let d = &self.dom; if d.has(c, a!("disabled")) || d.up(c).any(|p| is!(d.n[p].tag, "fieldset") && d.has(p, a!("disabled"))) { continue; } let nm = d.attr(c, a!("name")).text(); if nm.is_empty() { continue; } let (tag, ty, val) = (d.n[c].tag, atom(d.attr(c, a!("type"))), d.attr_opt(c, a!("value")).map(|v| v.text())); let opts = if is!(tag, "select") { self.ticks(c) } else { vec![] }; let own = self.given(c); let k = self.ctl(c); if own { o.push((nm, k.value.clone(), NONE)); continue; }
             sw!(tag;
-                "input" => sw!(ty; "checkbox" | "radio" => if k.checked { o.push((nm, val.unwrap_or("on".into()), NONE)); }, "submit" => if c == by { if let Some(v) = val { o.push((nm, v, NONE)); } }, "button" | "image" | "reset" => {}, "file" => o.push((nm, k.value.clone(), c)), _ => o.push((nm, k.value.clone(), NONE))),
+                "input" => sw!(ty; "checkbox" | "radio" => if k.checked { o.push((nm, val.unwrap_or("on".into()), NONE)); }, "submit" => if c == by { if let Some(v) = val { o.push((nm, v, NONE)); } }, "button" | "image" | "reset" => {}, "file" => o.push((nm, k.value.clone(), c)), "hidden" => { let v = if nm.eq_ignore_ascii_case("_charset_") && val.is_none() { self.form_set(form).name().to_string() } else { k.value.clone() }; o.push((nm, v, NONE)); }, _ => o.push((nm, k.value.clone(), NONE))),
                 "textarea" => o.push((nm, k.value.replace('\n', "\r\n"), NONE)), "select" => for p in opts { let d = &self.dom; if d.has(p, a!("disabled")) { continue; } o.push((nm.clone(), d.attr_opt(p, a!("value")).map_or_else(|| d.text_of(p).text().trim().to_string(), |v| v.text()), NONE)); }, _ => if c == by { o.push((nm, val.unwrap_or_default(), NONE)); });
         } o
     }
@@ -313,7 +320,7 @@ impl Page {
             if is!(d.n[n].tag, "style") {
                 let mut text = own.unwrap_or_else(|| d.text_of(n)); if !self.csp.none() && d.n[n].fl & html::MINE == 0 && !self.extra.contains_key(&n) && !self.csp.inline("style", &d.attr(n, a!("nonce")).text(), &text) { text.clear(); } if let Some(s) = was.last().filter(|s| s.text == text) { if s.media == media { self.sheets.extend(was); continue; } } self.sheets.push(Sheet { node: n, text, media, ready: true, ..Default::default() }); let i = self.sheets.len() - 1; self.imports(i);
             } else {
-                let url = net::resolve(&self.base, d.attr(n, a!("href"))); let same = |u: &str| u == url || u.strip_prefix("https:") == url.strip_prefix("http:"); let mut was = was;
+                let url = net::link(&self.base, d.attr(n, a!("href")), self.cs, false); let same = |u: &str| u == url || u.strip_prefix("https:") == url.strip_prefix("http:"); let mut was = was;
                 match was.last_mut().filter(|s| same(&s.url) && (s.media == media || !s.text.is_empty())) { Some(s) => { s.media = media; if let Some(t) = own { s.text = t; } self.sheets.extend(was); } None => self.sheets.push(Sheet { node: n, url, media, ..Default::default() }) }
             }
         }
@@ -382,13 +389,3 @@ impl Page {
     }
 }
 
-/// Pasa a UTF-8 un documento en cualquier codificación habitual.
-pub fn to_utf8(body: Vec<u8>, ctype: &str, html: bool) -> Vec<u8> {
-    if body.starts_with(b"\xEF\xBB\xBF") { return body; }
-    let grab = |s: &[u8]| { let mut p = s.ifind(b"charset=", 0)? + 8; while matches!(s.at(p), b'"' | b'\'' | b' ') { p += 1; } let e = (p..s.len()).find(|&i| !(s[i].is_ascii_alphanumeric() || b"-_".contains(&s[i]))).unwrap_or(s.len()); Some(atom(&s[p..e])) };
-    let cs = grab(ctype.as_bytes()).or_else(|| if html { grab(body.cut(0, 2048)) } else { None });
-    let mut cp = sw!(cs.unwrap_or(0); "utf-8" | "utf8" => return body, "iso-8859-1" | "latin1" | "windows-1252" | "us-ascii" | "ascii" => 1252, "iso-8859-15" => 28605, "iso-8859-2" => 28592, "windows-1250" => 1250, "windows-1251" => 1251, "koi8-r" => 20866, "shift_jis" | "shift-jis" | "sjis" => 932, "euc-jp" => 20932, "gb2312" | "gbk" => 936, "gb18030" => 54936, "big5" => 950, "euc-kr" => 949, _ => 0);
-    if cp == 0 { if cs.is_some() || std::str::from_utf8(&body).is_ok() { return body; } cp = 1252; }
-    if cp == 1252 { let mut o = Vec::with_capacity(body.len() * 9 / 8); for &c in &body { if c < 0x80 { o.push(c); } else { put_utf8(&mut o, if c < 0xA0 { html::W1252[c as usize - 0x80] as u32 } else { c as u32 }); } } return o; }
-    plat::decode(cp, &body).map_or(body, String::into_bytes)
-}

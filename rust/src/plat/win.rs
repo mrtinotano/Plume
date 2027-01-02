@@ -53,7 +53,7 @@ type Proc = unsafe extern "system" fn(H, u32, usize, isize) -> isize;
     fn GetUserDefaultUILanguage() -> u16; fn GlobalAlloc(f: u32, n: usize) -> H; fn GlobalLock(m: H) -> H; fn GlobalSize(m: H) -> usize; fn GlobalUnlock(m: H) -> i32; fn GlobalFree(m: H) -> H;
     fn SystemTimeToTzSpecificLocalTime(z: H, u: *const [u16; 8], l: *mut [u16; 8]) -> i32;
     fn GetTickCount() -> u32; fn GetModuleHandleW(n: H) -> H; fn GetLastError() -> u32; fn GetCurrentProcess() -> H; fn TerminateProcess(p: H, c: u32) -> i32; fn SetProcessMitigationPolicy(p: i32, b: *const u32, n: usize) -> i32; fn K32GetProcessMemoryInfo(p: H, m: *mut MemInfo, n: u32) -> i32;
-    fn GetProcessHeap() -> H; fn HeapCompact(h: H, fl: u32) -> usize; fn HeapSetInformation(h: H, c: i32, p: *const u32, n: usize) -> i32; fn MultiByteToWideChar(cp: u32, fl: u32, s: *const u8, n: i32, w: *mut u16, m: i32) -> i32;
+    fn GetProcessHeap() -> H; fn HeapCompact(h: H, fl: u32) -> usize; fn HeapSetInformation(h: H, c: i32, p: *const u32, n: usize) -> i32;
 }
 #[link(name = "kernel32")] unsafe extern "system" {
     fn LoadLibraryExW(n: *const u16, f: H, fl: u32) -> H; fn GetProcAddress(m: H, n: *const u8) -> H; fn SetDefaultDllDirectories(f: u32) -> i32; fn SetErrorMode(m: u32) -> u32; fn CreateJobObjectW(a: H, n: *const u16) -> H; fn SetInformationJobObject(j: H, c: i32, p: *const c_void, n: u32) -> i32; fn AssignProcessToJobObject(j: H, p: H) -> i32; fn LocalFree(p: H) -> H; fn GetCommandLineW() -> *const u16; fn GetStartupInfoW(s: *mut Start);
@@ -200,7 +200,6 @@ unsafe fn talk(a: &Ask, r: &mut Response, cord: &Cord, rq: H) { unsafe {
 } }
 
 // ---------- varios ----------
-pub fn decode(cp: u32, b: &[u8]) -> Option<String> { let n = i32::try_from(b.len()).ok()?; unsafe { let m = MultiByteToWideChar(cp, 0, b.as_ptr(), n, null_mut(), 0); if m <= 0 { return None; } let mut w = vec![0u16; m as usize]; MultiByteToWideChar(cp, 0, b.as_ptr(), n, w.as_mut_ptr(), m); Some(String::from_utf16_lossy(&w)) } }
 /// Devuelve al sistema la memoria que Windows guarda por si acaso (3 = HeapOptimizeResources, en todos los montones).
 pub fn trim() { unsafe { let v = [1u32, 0]; HeapSetInformation(null_mut(), 3, v.as_ptr(), 8); HeapCompact(GetProcessHeap(), 0); } }
 pub fn private_bytes() -> usize { unsafe { let mut m: MemInfo = zeroed(); m.size = size_of::<MemInfo>() as u32; K32GetProcessMemoryInfo(GetCurrentProcess(), &mut m, m.size); m.v[8] } }

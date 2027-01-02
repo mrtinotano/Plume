@@ -20,7 +20,8 @@ jobs:
         env: { ASKED: "${{ inputs.only }}", SAID: "${{ github.event.head_commit.message }}" }
         run: echo "only=$(printf '%s' "${ASKED:-$(printf '%s' "$SAID" | sed -n 's/.*\[webs:\([^]]*\)\].*/\1/p' | head -1)}" | tr -cd 'A-Za-z0-9_,./-')" >> "$GITHUB_OUTPUT"
       - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
-      - run: cd rust && cargo test --no-run 2>&1 | tee ../built.txt
+      - env: { PLUME_EXAM: "1" }
+        run: cd rust && cargo test --no-run 2>&1 | tee ../built.txt
       - run: cp "rust/$(sed -n 's/.*Executable unittests.*(\(.*\))$/\1/p' built.txt)" plume-tests
       - uses: actions/upload-artifact@v4
         with: { name: program, path: "plume-tests\nplan.json" }

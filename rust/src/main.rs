@@ -7,6 +7,7 @@
 mod adblock;
 mod app;
 mod board;
+mod charset;
 mod cookies;
 mod crypt;
 mod csp;
@@ -22,6 +23,7 @@ mod marks;
 mod layout;
 mod moves;
 mod net;
+mod norm;
 mod page;
 mod save;
 mod say;
@@ -61,6 +63,7 @@ mod tests_gl;
 #[cfg(all(test, windows))]
 mod tests_card;
 mod ttf;
+mod url;
 mod util;
 mod veil;
 mod webp;

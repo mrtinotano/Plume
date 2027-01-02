@@ -1,7 +1,8 @@
-# Remakes the tables of Unicode when the message of the commit has [unicode], with the version that the official JavaScript tests use.
+# Remakes the tables of Unicode when the message of the commit has [unicode], with the version that the official JavaScript tests use,
+# and those of the old encodings when it has [charsets].
 name: Unicode
 on:
-  push: { branches: [systems] }
+  push: { branches: [systems, tables] }
 permissions: { contents: read }
 jobs:
   tables:
@@ -13,6 +14,14 @@ jobs:
         with: { repository: tc39/test262, path: test262 }
       - run: |
           V=$(grep -rhoE "Unicode v[0-9.]+[0-9]" test262/test/built-ins/RegExp/property-escapes/generated | sort | uniq -c | sort -rn | head -1 | sed 's/.*v//'); echo "Unicode $V"
-          python3 tools/unicode.py "$V" unicode.bin
+          python3 tools/unicode.py "$V" unicode.bin; python3 tools/norms.py "$V" normas.bin
       - uses: actions/upload-artifact@v4
-        with: { name: unicode, path: unicode.bin }
+        with: { name: unicode, path: "*.bin" }
+  charsets:
+    if: contains(github.event.head_commit.message, '[charsets]')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/charsets.py letras.bin
+      - uses: actions/upload-artifact@v4
+        with: { name: charsets, path: letras.bin }

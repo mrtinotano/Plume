@@ -55,8 +55,8 @@ def part(prog, todo, out):
         threading.Thread(target=watch, daemon=True).start()
         for l in p.stdout:
             last[0] = time.time(); l = l.rstrip('\n')
-            if l.startswith('> '): now = todo[done][0]; done += 1
-            elif l.startswith('+ '): _, ms, r = l.split('\t', 2); out.append([now, int(ms), r]); now = None
+            if l.startswith('> ') and done < len(todo): now = todo[done][0]; done += 1
+            elif l.startswith('+ ') and now: _, ms, r = l.split('\t', 2); out.append([now, int(ms), r]); now = None
         p.wait()
         if now and time.time() < END: out.append([now, 0, 'D']); print('died in', now, p.returncode, flush=True)
 
@@ -72,11 +72,11 @@ def run(root, prog, plan_, out, only):
 def wanted(t, only): return not only or any(t.startswith('/' + o.strip('/')) for o in only.split(','))
 
 def report(folder, plan_, only):
-    p = json.loads(pathlib.Path(plan_).read_text(encoding='utf8')); known = {k: v for k, v in p['tests'].items() if wanted(k, only)}; got = {}; fails = []; why = collections.defaultdict(lambda: [0, set()]); slow = []
+    p = json.loads(pathlib.Path(plan_).read_text(encoding='utf8')); known = {k: v for k, v in p['tests'].items() if wanted(k, only)}; got = {}; fails = []; kinds = []; why = collections.defaultdict(lambda: [0, set()]); slow = []
     for f in sorted(pathlib.Path(folder).rglob('*.txt')):
         for l in f.read_text(encoding='utf8').split('\n'):
             if not l: continue
-            t, ms, r = json.loads(l); all_ = known.get(t, [1, 1])[0]; slow.append((ms, t)); note = lambda m, k=1: (why[same(m)].__setitem__(0, why[same(m)][0] + k), why[same(m)][1].add(t))
+            t, ms, r = json.loads(l); kinds.append(r); all_ = known.get(t, [1, 1])[0]; slow.append((ms, t)); note = lambda m, k=1: (why[same(m)].__setitem__(0, why[same(m)][0] + k), why[same(m)][1].add(t))
             if r[0] == '[':
                 try: _, st, msg, n, ok, bad = json.loads(r)
                 except ValueError: st, msg, n, ok, bad = 1, 'unreadable', 0, 0, []
@@ -102,12 +102,12 @@ def report(folder, plan_, only):
     for m, (n, f) in sorted(why.items(), key=lambda x: -x[1][0])[:250]: print(f'{n:8.0f} {len(f):5} {m}   [{min(f, key=len)}]')
     print('-- by reason, in tests')
     for m, (n, f) in sorted(why.items(), key=lambda x: -len(x[1][1]))[:150]: print(f'{len(f):5} {m}   [{min(f, key=len)}]')
-    print('-- slow', sum(s[0] for s in slow) / max(1, len(slow)), 'ms each'); [print(*s) for s in sorted(slow, reverse=True)[:10]]; pathlib.Path('failures.txt').write_text('\n'.join(sorted(fails)), encoding='utf8')
+    print('-- kinds', dict(collections.Counter(r[0] for r in kinds))); print('-- slow', sum(s[0] for s in slow) / max(1, len(slow)), 'ms each'); [print(*s) for s in sorted(slow, reverse=True)[:10]]; pathlib.Path('failures.txt').write_text('\n'.join(sorted(fails)), encoding='utf8', errors='backslashreplace')
 
 def same(m): return re.sub(r"'[^']{0,80}'|\"[^\"]{0,80}\"|\d+", '·', m)[:130]
 
 if __name__ == '__main__':
-    sys.stdout.reconfigure(encoding='utf8'); a = sys.argv[1:]; only = a[a.index('--only') + 1] if '--only' in a else ''
+    sys.stdout.reconfigure(encoding='utf8', errors='backslashreplace'); a = sys.argv[1:]; only = a[a.index('--only') + 1] if '--only' in a else ''
     if a[0] == '--plan': plan(a[1])
     elif a[0] == '--report': report(a[1], a[2], only)
     else: run(*a[:4], only)

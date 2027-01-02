@@ -1,7 +1,9 @@
 //! Direcciones y descargas. La conexión segura la pone el sistema (`plat::http`), en un proceso aparte que no tiene nada más.
 use crate::util::*;
 use crate::wire::{HUGE, MAX, Pipe, hear, pack};
-use crate::{is, plat, sw};
+use crate::charset::{Charset, UTF8};
+use crate::{plat, sw, url};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::IpAddr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -14,37 +16,10 @@ pub struct Url { pub scheme: String, pub host: String, pub path: String, pub fra
 pub const EXT: &str = "chrome-extension";
 impl Url { pub fn web(&self) -> bool { self.scheme == "http" || self.scheme == "https" } /** de la forma `esquema://sitio/ruta` */ fn sited(&self) -> bool { self.web() || self.scheme == EXT || self.sock() } fn sock(&self) -> bool { self.scheme == "wss" || self.scheme == "ws" } pub fn def_port(&self) -> u16 { if self.scheme == "https" || self.scheme == "wss" { 443 } else { 80 } } }
 
-/// Dominios con acentos: siempre en punycode (RFC 3492), también en pantalla (evita suplantaciones).
-fn punycode(label: &str) -> Option<String> {
-    let low = label.to_lowercase(); if low.is_ascii() { return Some(low); }
-    let cs: Vec<u32> = low.chars().map(|c| c as u32).collect(); let mut o: String = low.chars().filter(char::is_ascii).collect(); let b = o.len() as u32; if b > 0 { o.push('-'); }
-    let (mut n, mut delta, mut bias, mut h) = (128u32, 0u32, 72u32, b);
-    while (h as usize) < cs.len() {
-        let m = *cs.iter().filter(|&&c| c >= n).min()?; delta = delta.checked_add((m - n).checked_mul(h + 1)?)?; n = m;
-        for &c in &cs {
-            if c < n { delta += 1; } if c != n { continue; }
-            let (mut q, mut k) = (delta, 36); loop { let t = if k <= bias { 1 } else if k >= bias + 26 { 26 } else { k - bias }; let d = if q < t { q } else { t + (q - t) % (36 - t) }; o.push((if d < 26 { b'a' + d as u8 } else { b'0' + d as u8 - 26 }) as char); if q < t { break; } q = (q - t) / (36 - t); k += 36; }
-            let mut d = if h == b { delta / 700 } else { delta / 2 }; d += d / (h + 1); let mut k = 0; while d > 455 { d /= 35; k += 36; } bias = k + 36 * d / (d + 38); delta = 0; h += 1;
-        }
-        delta += 1; n += 1;
-    }
-    Some(format!("xn--{o}"))
-}
+/// Una dirección entera, partida en lo que hace falta para pedirla. El usuario y la clave que lleve no se mandan nunca.
 pub fn parse(s: &[u8]) -> Option<Url> {
-    let s = s.trim_ascii(); let c = s.findc(b':', 0)?; if !s.at(0).is_ascii_alphabetic() || !s[..c].iter().all(|x| x.is_ascii_alphanumeric() || b"+-.".contains(x)) { return None; }
-    let mut u = Url { scheme: s[..c].text().to_ascii_lowercase(), ..Default::default() }; let mut s = &s[c + 1..];
-    if u.scheme != "data" { if let Some(h) = s.findc(b'#', 0) { u.frag = s[h + 1..].text(); s = &s[..h]; } }
-    let file = u.scheme == "file"; if !u.sited() && !file { u.path = s.text(); return Some(u); }
-    if s.len() > 1 << 16 { return None; } s = &s[s.iter().take_while(|&&c| c == b'/' || c == b'\\').count()..];
-    if file { u.path = format!("/{}", s.text()); return Some(u); }
-    let (auth, rest) = s.split_at(s.iter().position(|c| b"/\\?".contains(c)).unwrap_or(s.len())); let auth = auth.iter().rposition(|&c| c == b'@').map_or(auth, |at| &auth[at + 1..]);
-    u.port = u.def_port(); let mut host = auth;
-    if let Some(p) = auth.iter().rposition(|&c| c == b':').filter(|&p| auth.findc(b']', p).is_none()) { let n = numd(&auth[p + 1..], 0.); if n > 0. && n < 65536. { u.port = n as u16; } host = &auth[..p]; }
-    let host = std::str::from_utf8(host).ok()?; u.host = if host.is_ascii() { host.to_ascii_lowercase() } else { host.split('.').map(punycode).collect::<Option<Vec<_>>>()?.join(".") };
-    if u.host.is_empty() || u.host.len() > 255 || (u.host.contains(['[', ']']) && u.host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).is_none_or(|h| h.parse::<std::net::Ipv6Addr>().is_err())) || u.host.bytes().any(|c| c <= b' ' || b"<>\"%\x7F".contains(&c)) { return None; }
-    if rest.is_empty() || rest[0] == b'?' { u.path.push('/'); }
-    for &c in rest { if c <= 0x20 || c >= 0x7F || b"\"<>".contains(&c) { u.path += &format!("%{c:02X}"); } else { u.path.push(c as char); } }
-    Some(u)
+    let u = url::parse(&String::from_utf8_lossy(s), None, UTF8)?; let (mut path, mut host) = (u.pathname(), u.host.unwrap_or_default()); if u.scheme == EXT { host = host.to_ascii_lowercase(); } if let Some(q) = &u.query { path.push('?'); path += q; }
+    let mut r = Url { scheme: u.scheme, host, path, frag: u.frag.unwrap_or_default(), port: 0 }; if r.sited() { if r.host.is_empty() || r.host.len() > 255 || r.path.len() > 2 << 20 { return None; } if !r.path.starts_with('/') { r.path.insert(0, '/'); } r.port = u.port.unwrap_or(r.def_port()); } Some(r)
 }
 /// Quita los `.` y `..` de la ruta.
 pub fn norm_path(p: &str) -> String {
@@ -52,27 +27,13 @@ pub fn norm_path(p: &str) -> String {
     for s in path.split('/').skip(1) { dir = match s { ".." => { seg.pop(); true } "." => true, _ => { seg.push(s); false } }; }
     let mut r = String::with_capacity(p.len() + 1); for s in seg { r.push('/'); r += s; } if dir || r.is_empty() { r.push('/'); } r + query
 }
-fn build(u: &Url) -> String {
-    let mut r = format!("{}:", u.scheme);
-    if u.sited() { r += "//"; r += &u.host; if u.port != u.def_port() { r += &format!(":{}", u.port); } r += &norm_path(&u.path); } else if u.scheme == "file" { r += "//"; r += &norm_path(&u.path); } else { r += &u.path; }
-    if !u.frag.is_empty() { r.push('#'); r += &u.frag; } r
-}
-/// Lo mismo desde una de un esquema que no es de la web, como `x:/carpeta/`: hay quien las usa para hacer cuentas con caminos.
-fn other(mut b: Url, r: &[u8]) -> String {
-    if r.is_empty() { b.frag.clear(); return build(&b); } if r[0] == b'#' { b.frag = r[1..].text(); return build(&b); } if r.starts_with(b"//") { return format!("{}:{}", b.scheme, r.text()); } let (r, frag) = r.split_at(r.findc(b'#', 0).unwrap_or(r.len())); b.frag = frag.get(1..).unwrap_or(&[]).text(); let r = r.text();
-    let (head, path) = match b.path.strip_prefix("//") { Some(p) => { let i = p.find(['/', '?']).unwrap_or(p.len()); (format!("//{}", &p[..i]), p[i..].to_string()) } None => (String::new(), b.path.clone()) }; let path = path.split('?').next().unwrap_or(""); let p = if r.starts_with('/') { r } else if r.starts_with('?') { format!("{path}{r}") } else { format!("{}{r}", &path[..path.rfind('/').map_or(0, |i| i + 1)]) };
-    b.path = head + &norm_path(&if p.starts_with('/') { p } else { format!("/{p}") }); build(&b)
-}
-/// Dirección completa de un enlace, o vacío si no se puede.
-pub fn resolve(base: &str, r: &[u8]) -> String {
-    let clean: Vec<u8> = r.trim_ascii().iter().copied().filter(|c| !b"\n\r\t".contains(c)).collect(); let r = &clean[..];
-    if let Some(u) = parse(r) { return build(&u); } if r.findc(b':', 0).is_some_and(|c| r[c + 1..].starts_with(b"//") && is!(atom(&r[..c]), "http" | "https" | "ws" | "wss" | "ftp")) { return String::new(); }   // entera y mal escrita: no es un camino
-    let Some(mut b) = parse(base.as_bytes()).filter(|b| b.sited() || b.scheme == "file" || b.path.starts_with('/')) else { return String::new() }; if !b.sited() && b.scheme != "file" { return other(b, r); }
-    b.frag.clear(); if r.is_empty() { return build(&b); } if r[0] == b'#' { b.frag = r[1..].text(); return build(&b); }
-    let sl = |c: u8| c == b'/' || c == b'\\'; let again = |s: Vec<u8>| parse(&s).map_or(String::new(), |u| build(&u));
-    if sl(r[0]) && sl(r.at(1)) { return again([b.scheme.as_bytes(), b":", r].concat()); }
-    let root = if b.scheme == "file" { "file://".into() } else { format!("{}://{}:{}", b.scheme, b.host, b.port) }; let path = b.path.split('?').next().unwrap_or("");
-    again(if sl(r[0]) { [root.as_bytes(), r].concat() } else { [root.as_bytes(), if r[0] == b'?' { path } else { &path[..path.rfind('/').map_or(0, |p| p + 1)] }.as_bytes(), r].concat() })
+/// Dirección completa de un enlace, o vacío si no se puede. Sin el usuario ni la clave que lleve: no se mandan, y solo sirven para engañar.
+pub fn resolve(base: &str, r: &[u8]) -> String { link(base, r, UTF8, false) }
+/// Lo mismo desde una página escrita en `cs`; con `auth`, tal como es, para enseñársela a un guion.
+pub fn link(base: &str, r: &[u8], cs: Charset, auth: bool) -> String {
+    if r.len() > 2048 && r.starts_with(b"data:") && r.iter().all(|c| (33..127).contains(c)) { return r.text(); }   // ya está bien
+    thread_local! { static LAST: RefCell<(String, Option<url::Url>)> = const { RefCell::new((String::new(), None)) }; }
+    LAST.with_borrow_mut(|l| { if l.0 != base { *l = (base.into(), url::parse(base, None, UTF8)); } url::parse(&String::from_utf8_lossy(r), l.1.as_ref(), cs).map_or(String::new(), |u| u.href(auth)) })
 }
 /// Sitio de una dirección (`https://sitio:puerto`), o `null` si no es de la web.
 pub fn origin(u: &str) -> String { match parse(u.as_bytes()) { Some(u) if u.sited() => if u.port == u.def_port() { format!("{}://{}", u.scheme, u.host) } else { format!("{}://{}:{}", u.scheme, u.host, u.port) }, _ => "null".into() } }
@@ -360,7 +321,7 @@ const BARRED: &str = "Bloqueado: la propia web lo prohíbe (CSP).";
 fn moved(r: &Response) -> bool { matches!(r.status, 301 | 302 | 303 | 307 | 308) && !r.head("location").is_empty() }
 /// Páginas, estilos, imágenes y scripts normales. Sin cookies de terceros.
 /// Un formulario con archivos empieza por la raya que separa sus partes, y uno corriente no puede empezar así: con mirarlo se sabe de qué clase es.
-fn form_type(b: &[u8]) -> String { match b.strip_prefix(b"--").and_then(|r| r[..r.len().min(72)].windows(2).position(|w| w == b"\r\n").map(|i| &r[..i])).filter(|m| !m.is_empty() && m.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')) { Some(m) => format!("multipart/form-data; boundary={}", m.text()), None => "application/x-www-form-urlencoded".into() } }
+fn form_type(b: &[u8]) -> String { match b.strip_prefix(b"--").and_then(|r| r[..r.len().min(72)].windows(2).position(|w| w == b"\r\n").map(|i| &r[..i])).filter(|m| !m.is_empty() && m.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')) { Some(m) if b.ends_with(&[b"--", m, b"--\r\n"].concat()) => format!("multipart/form-data; boundary={}", m.text()), _ if b.ends_with(b"\r\n") => "text/plain".into(), _ => "application/x-www-form-urlencoded".into() } }
 fn plain(p: &Arc<Pool>, r: &mut Response) {
     let q = &mut r.req; let doc = matches!(q.kind, Kind::Doc | Kind::Frame); let mut body = std::mem::take(&mut q.post); let extra = std::mem::take(&mut q.heads); let home = host(&q.page); let safe = q.kind != Kind::Doc && q.page.starts_with("https:"); let (mut way, mut last) = (0, String::new()); let accept = match q.kind { Kind::Img => "image/webp,image/png,image/jpeg,image/*;q=0.8", Kind::Css => "text/css,*/*;q=0.1", Kind::Script | Kind::Media => "*/*", _ => "text/html,application/xhtml+xml,*/*;q=0.8" }; let mut url = r.url.clone();
     for _ in 0..20 {
@@ -422,7 +383,7 @@ fn work(req: Request, p: &Arc<Pool>) -> Response {
     let Some(u) = parse(r.url.as_bytes()) else { r.error = "Dirección no válida.".into(); return r };
     match &u.scheme[..] {
         "data" => inline(&u, &mut r),
-        "file" => if r.req.kind == Kind::Xhr || (r.req.kind != Kind::Doc && !beside(&r.req.page, &r.url)) { r.error = STOPPED.into(); } else { let p = unpct(u.path.split('?').next().unwrap_or("").as_bytes()).text(); if !cfg!(windows) { read_file(&p, false, &mut r); } else { let p = p.trim_start_matches('/'); let b = p.as_bytes(); if b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && b"/\\".contains(&b[2]) && !p[2..].contains(':') { read_file(p, false, &mut r); } else { r.error = "Solo se pueden abrir archivos de un disco, como C:/carpeta/archivo.html.".into(); } } },   // una web no lee archivos locales
+        "file" => if r.req.kind == Kind::Xhr || (r.req.kind != Kind::Doc && !beside(&r.req.page, &r.url)) { r.error = STOPPED.into(); } else { let p = unpct(u.path.split('?').next().unwrap_or("").as_bytes()).text(); if !u.host.is_empty() { r.error = "Solo se pueden abrir archivos de este equipo.".into(); } else if !cfg!(windows) { read_file(&p, false, &mut r); } else { let p = p.trim_start_matches('/'); let b = p.as_bytes(); if b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && b"/\\".contains(&b[2]) && !p[2..].contains(':') { read_file(p, false, &mut r); } else { r.error = "Solo se pueden abrir archivos de un disco, como C:/carpeta/archivo.html.".into(); } } },   // una web no lee archivos locales
         "ws" | "wss" if r.req.kind == Kind::Xhr && r.req.method.is_empty() => socket(p, &mut r),
         EXT => match r.req.file.take() { Some(f) => read_file(&f.to_string_lossy(), true, &mut r), None => r.error = STOPPED.into() },
         "http" | "https" if plat::caged() && loopback(&u.host) => r.error = "El navegador está encerrado y no llega a los programas de este equipo. Para esta dirección, ábrelo con: Plume.exe --local dirección".into(),

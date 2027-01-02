@@ -5,7 +5,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
-mod http; pub use http::{Cord, OUTER, http}; mod pen; mod desk; mod nest; mod press; mod codes; pub use codes::decode;
+mod http; pub use http::{Cord, OUTER, http}; mod pen; mod desk; mod nest; mod press;
 #[cfg(any(target_os = "linux", target_os = "android"))] mod cage;
 #[cfg(target_os = "android")] mod android; #[cfg(target_os = "android")] pub use android::*; #[cfg(target_vendor = "apple")] mod apple; #[cfg(target_vendor = "apple")] pub use apple::*; #[cfg(not(target_os = "linux"))] mod host;
 #[cfg(target_os = "linux")] mod ssl; #[cfg(target_os = "linux")] mod x11; #[cfg(target_os = "linux")] mod linux; #[cfg(target_os = "linux")] pub use linux::*;

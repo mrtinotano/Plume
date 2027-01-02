@@ -133,7 +133,7 @@ fn attr_get(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; let k = mi
 fn attr_set(vm: &mut Vm, this: V, a: A) -> R { let n = id(vm, this)?; let s = text(vm, a, 0)?; let k = mirrored(vm); put_attr(vm, n, k, Some(&s))?; Ok(V::Undef) }
 fn bool_get(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; let k = mirrored(vm); Ok(V::Bool(dr!(vm).has(n, k))) }
 fn bool_set(vm: &mut Vm, this: V, a: A) -> R { let n = id(vm, this)?; let b = vm.truthy(vm.a(a, 0)); let k = mirrored(vm); put_attr(vm, n, k, b.then_some(""))?; Ok(V::Undef) }
-fn url_get(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; let k = mirrored(vm); let p = pg!(vm); let v = p.dom.attr_opt(n, k); let s = match v { None => String::new(), Some(v) => { let u = net::resolve(&p.base, v); if u.is_empty() { v.text() } else { u } } }; Ok(vm.new_str(&s)) }
+fn url_get(vm: &mut Vm, this: V, _: A) -> R { let n = id(vm, this)?; let k = mirrored(vm); let p = pg!(vm); let v = p.dom.attr_opt(n, k); let s = match v { None => String::new(), Some(v) => { let u = net::link(&p.base, v, p.cs, true); if u.is_empty() { v.text() } else { u } } }; Ok(vm.new_str(&s)) }
 /// Todas las medidas de esta clase son enteras; un lienzo no las tiene negativas.
 fn num_set(vm: &mut Vm, this: V, a: A) -> R { let n = id(vm, this)?; let v = vm.a(a, 0); let v = vm.to_i32(v)?; let k = mirrored(vm); let v = if v < 0 && is!(dr!(vm).n[n].tag, "canvas") { if is!(k, "width") { 300 } else { 150 } } else { v }; put_attr(vm, n, k, Some(&v.to_string()))?; Ok(V::Undef) }
 fn num_get(vm: &mut Vm, this: V, a: A) -> R {

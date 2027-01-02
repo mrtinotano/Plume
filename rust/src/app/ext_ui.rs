@@ -123,7 +123,7 @@ impl App {
     }
     /// Botón derecho en la página: lo que tengan que decir las extensiones.
     pub(super) fn ext_menu(&mut self, n: Id) {
-        if self.under.is_some() { return; } let t = &self.tabs[self.cur]; let Some(p) = &t.page else { return }; let d = &p.dom; let link = d.way(n).find(|&k| is!(d.n[k].tag, "a") && d.has(k, a!("href"))).map(|a| net::resolve(&p.base, d.attr(a, a!("href")))); let img = (n != NONE && is!(d.n[n].tag, "img")).then(|| net::resolve(&p.base, img_src(d, n))); let text = n != NONE && (d.is_text(n) || d.writing(n) != NONE); let sel = p.chosen();
+        if self.under.is_some() { return; } let t = &self.tabs[self.cur]; let Some(p) = &t.page else { return }; let d = &p.dom; let link = d.way(n).find(|&k| is!(d.n[k].tag, "a") && d.has(k, a!("href"))).map(|a| p.link(d.attr(a, a!("href")))); let img = (n != NONE && is!(d.n[n].tag, "img")).then(|| p.link(img_src(d, n))); let text = n != NONE && (d.is_text(n) || d.writing(n) != NONE); let sel = p.chosen();
         if let Some(l) = wire::link() { return l.send(t.id, t.page_gen, Out::Right((link, img, text, sel))); } let u = p.url.clone(); self.menu_for(link, img, text, sel, &u);
     }
     /// El menú para un sitio en el que hay ese enlace y esa imagen.

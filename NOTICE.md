@@ -18,9 +18,15 @@ It says under which names each site has a different owner (`co.uk`, `github.io`)
 Some files in `rust/src/datos` hold tables that the standards publish so that anyone can implement them,
 such as the Brotli dictionary of [RFC 7932](https://www.rfc-editor.org/rfc/rfc7932).
 
+## Encoding Standard
+`rust/src/datos/letras.bin` is made with `tools/charsets.py` from the tables of the [Encoding Standard](https://encoding.spec.whatwg.org/),
+which say what the bytes of older pages mean. Copyright © WHATWG (Apple, Google, Mozilla, Microsoft), under the
+[Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/). The tables are packed into a smaller format; what they say is not changed.
+
 ## Unicode
-`rust/src/datos/unicode.bin` is made with `tools/unicode.py` from the data files of the [Unicode Character Database](https://www.unicode.org/ucd/),
-which say what each letter of every script is. They come under the Unicode License v3:
+`rust/src/datos/unicode.bin` and `rust/src/datos/normas.bin` are made with `tools/unicode.py` and `tools/norms.py` from the data files of the
+[Unicode Character Database](https://www.unicode.org/ucd/) and of [IDNA](https://www.unicode.org/Public/idna/), which say what each letter of every script is,
+which ones are the same and which can be in the name of a site. They come under the Unicode License v3:
 
 ```
 UNICODE LICENSE V3
