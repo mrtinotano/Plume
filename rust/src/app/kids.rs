@@ -181,13 +181,13 @@ impl App {
             let bad = !led && x.doc.is_none() && (!web(&x.url) || !csp.url("frame", &upgrade(&p.url, x.url.clone()), false)); let url = std::mem::take(&mut x.url); if bad { x = Inner::default(); } else { x.url = url.clone(); } let was = p.nest.get(&n); if was == Some(&x) { continue; } if x.home && let Some(s) = &x.doc { if was.is_some_and(|w| w.doc.is_none() && *w != Inner::default()) { l.send(id, g, Out::Inner((n, None))); } here.push((n, s.clone())); } else if bad { lost.push(n); if web(&url) { p.note(format!("Marco bloqueado: la propia web lo prohíbe (CSP). {url}")); } } else { l.send(id, g, Out::Inner((n, Some(Box::new(x.clone()))))); } p.nest.insert(n, x); any = true;
         }
         if any { p.holes.clear(); p.spots.clear(); self.cmd(Cmd::View); } for n in lost { self.at_last(i, n); }
-        for (n, s) in here { let Some(p) = &self.tabs[i].page else { return }; let d = p.dom.doc_of(n); let c = Site { url: "about:srcdoc".into(), base: p.base_of(d).into(), cs: UTF8, csp: p.csp_of(d).clone() }; self.lodge(i, n, Some((c, s.into_bytes()))); }
+        for (n, s) in here { let Some(p) = &self.tabs[i].page else { return }; let d = p.dom.doc_of(n); let c = Site { url: "about:srcdoc".into(), base: p.base_of(d).into(), cs: UTF8, mime: String::new(), csp: p.csp_of(d).clone() }; self.lodge(i, n, Some((c, s.into_bytes()))); }
     }
     /// Lo que iba a ir en un marco ya ha cargado, o no va a cargar: la página deja de esperarlo.
     pub(super) fn at_last(&mut self, i: usize, n: Id) { if self.tabs[i].page.as_mut().is_some_and(|p| { p.due.remove(&n); p.nest.contains_key(&n) }) { self.js_do(i, |v| v.fire_at(n, "load")); } }
     /// Ha llegado a un marco un documento que se queda en la página, o uno que no: entonces el que hubiera se quita.
     pub(super) fn guest_in(&mut self, i: usize, n: Id, t: Option<Box<Trip>>) {
-        let Some(p) = &self.tabs[i].page else { return }; let got = t.map(|t| { let (b, cs) = plain(t.body, &t.ctype, Some(p.cs_of(p.dom.doc_of(n)))); let mut c = Csp::new(&t.url); c.add(&t.csp, false); (Site { base: t.url.clone(), url: t.url, cs, csp: c.into() }, b) }); self.lodge(i, n, got);
+        let Some(p) = &self.tabs[i].page else { return }; let got = t.map(|t| { let (b, cs, mime) = plain(t.body, &t.ctype, Some(p.cs_of(p.dom.doc_of(n)))); let mut c = Csp::new(&t.url); c.add(&t.csp, false); (Site { base: t.url.clone(), url: t.url, cs, mime, csp: c.into() }, b) }); self.lodge(i, n, got);
     }
     fn lodge(&mut self, i: usize, n: Id, got: Option<(Site, Vec<u8>)>) {
         if self.tabs[i].page.as_ref().is_none_or(|p| !p.nest.contains_key(&n) || !p.dom.attached(n)) { return; } Page::lodge(&mut self.tabs[i].page, n, got); self.cmd(Cmd::View);

@@ -2,7 +2,7 @@
 use super::dom::{Fns, Host, Live, Q, arg, arg_opt, bytes, dex, dm, dr, entered, find, get_attr, host, id, insert, is_frag, left, live_of, node, node_list, nodes, pg, place, put_odd, record, remove, replace_all, set_text, sibling, take, text, detach};
 use super::heap::*;
 use super::{A, Nf, Vm};
-use crate::html::{ATTR, CDATA, COMMENT, DOCTYPE, Dom, Ends, FRAG, HTML_NS, MATH, MATH_NS, MINE, Name, ODD, OTHER, PI, PLAIN_DOC, QUIRKS, SVG, SVG_NS, Spot, Trek, XML, XML_NS, XMLNS_NS};
+use crate::html::{ATTR, CDATA, COMMENT, DOCTYPE, Dom, Ends, FRAG, HTML_NS, MATH, MINE, Name, OTHER, PI, PLAIN_DOC, QUIRKS, SVG_NS, Spot, Trek, XML, XML_NS, XMLNS_NS};
 use crate::util::*;
 use crate::{a, is, sw};
 use std::sync::Arc;
@@ -192,8 +192,7 @@ pub fn seen_attrs(vm: &mut Vm, _: V, a: A) -> R { let n = id(vm, vm.a(a, 0))?; l
 // ---------- documentos ----------
 /// Un elemento de un documento con ese nombre.
 pub fn make(vm: &mut Vm, doc: Id, k: Name) -> R {
-    let d = &mut dm!(vm); let low = !k.local.bytes().any(|c| c.is_ascii_uppercase()); let mut t = d.name(k.local.as_bytes()); let (fl, kind, plain) = match k.ns.as_deref() { Some(HTML_NS) => (0, 0, low), Some(SVG_NS) => (SVG, 0, d.spell(t) == &*k.local), Some(MATH_NS) => (0, MATH, low), _ => (0, OTHER, false) }; if !plain { t = exact(k.local.as_bytes()) ^ ODD; d.spell_as(t, &k.local); }
-    let fl = if vm.d.world { fl | MINE } else { fl }; let d = &mut dm!(vm); let n = d.create(t, fl); d.n[n].kind = kind; d.of_doc(n, doc); if !plain || k.prefix.is_some() { d.call(n, k); } vm.h.bytes += 100; if is!(t, "template") && kind == 0 && fl & SVG == 0 { let f = dm!(vm).content(n); node(vm, f); } let v = node(vm, n); if vm.d.custom.contains_key(&t) && kind == 0 { let l = vm.array(vec![v]); let h = vm.d.hooks; vm.method(h, "rise", &[l])?; } Ok(v)
+    let d = &mut dm!(vm); let n = d.element(k); d.of_doc(n, doc); let (t, html) = (d.n[n].tag, !d.foreign(n)); if vm.d.world { dm!(vm).n[n].fl |= MINE; } vm.h.bytes += 100; if let Some(f) = dr!(vm).inside(n) { node(vm, f); } let v = node(vm, n); if vm.d.custom.contains_key(&t) && html { let l = vm.array(vec![v]); let h = vm.d.hooks; vm.method(h, "rise", &[l])?; } Ok(v)
 }
 fn fresh(vm: &mut Vm, this: V, n: Id) -> R { let doc = id(vm, this)?; vm.h.bytes += 64; dm!(vm).of_doc(n, doc); Ok(node(vm, n)) }
 /// Un documento de XML vacío.

@@ -138,8 +138,9 @@ pub const CREW: u32 = 1 << 16;
 pub struct World { pub ext: Rc<Extension>, pub js: Option<Box<Vm>>, pub log: Vec<String> }
 impl Drop for Page { fn drop(&mut self) { self.alive.store(false, Ordering::Relaxed); } }
 impl Page {
-    pub fn new(url: &str, src: Vec<u8>, env: Env) -> Page {
-        let r = html::parse(src, url); let ver = r.dom.ver; let mut p = Page { url: url.into(), scold: Map::default(), judged: (0, 0), owed: 0, im: Images { base: r.base.clone(), ..Default::default() }, base: r.base, title: r.title, dom: r.dom, sheets: r.sheets, ctls: Map::default(), typed: Map::default(), login: None, icon: (NONE, None), injected: vec![], hide: vec![], rules: Veil::default(), own_css: 0, hide_ver: 0, gone: Set::default(), blocked: 0, filter: false, sty: Styles::default(), memo: Default::default(), webs: Webs::default(), nsty: 0, moves: Moves::default(), born: Instant::now(), clock: None, soft: vec![], went: vec![], tail: None, lay: Lay::default(), env, style_dirty: true, layout_dirty: true, fresh: true, tag: (0, 0), alive: Arc::new(AtomicBool::new(true)),
+    pub fn new(url: &str, src: Vec<u8>, env: Env) -> Page { Page::of(html::parse(src, url), url, env) }
+    pub fn of(r: html::Parsed, url: &str, env: Env) -> Page {
+        let ver = r.dom.ver; let mut p = Page { url: url.into(), scold: Map::default(), judged: (0, 0), owed: 0, im: Images { base: r.base.clone(), ..Default::default() }, base: r.base, title: r.title, dom: r.dom, sheets: r.sheets, ctls: Map::default(), typed: Map::default(), login: None, icon: (NONE, None), injected: vec![], hide: vec![], rules: Veil::default(), own_css: 0, hide_ver: 0, gone: Set::default(), blocked: 0, filter: false, sty: Styles::default(), memo: Default::default(), webs: Webs::default(), nsty: 0, moves: Moves::default(), born: Instant::now(), clock: None, soft: vec![], went: vec![], tail: None, lay: Lay::default(), env, style_dirty: true, layout_dirty: true, fresh: true, tag: (0, 0), alive: Arc::new(AtomicBool::new(true)),
             sel: None, caret: None, stir: 0, pick_seen: 0, seek: Default::default(), pdf: None, ext: None, worlds: vec![], crew: vec![], lent: vec![], active: NONE, js: None, log: vec![], public: false, csp: Default::default(), scroll: (0., 0.), rolled: Map::default(), store: Rc::default(), jar: Default::default(), sheets_dirty: false, cs: UTF8, running: false, acted: false, extra: Map::default(), stamps: Map::default(), stamp: 0, adopted: vec![], off: Set::default(), seen: Map::default(), seen_len: 0, ver, nest: Map::default(), due: Set::default(), led: Set::default(), far: Set::default(), nest_ver: !ver, spots: vec![], holes: Set::default(), hole: 0xFF00_0000, kin: None, back: 0xFFFF_FFFF }; p.controls(); p.aim(); p
     }
     /// En qué estaba escrita: cambia lo que preguntan sus enlaces y cómo se leen sus guiones, sus hojas y lo que manda.
@@ -316,7 +317,7 @@ impl Page {
     pub fn reset(&mut self, form: Id) { let l: Vec<Id> = self.ctls.keys().copied().filter(|&c| js::dom::form(&self.dom, c) == form).collect(); for c in l { self.ctls.remove(&c); self.dom.n[c].fl &= !ON; self.dom.used.remove(&c); self.typed.remove(&c); self.ctl(c); } self.style_dirty = true; }
 
     // ---------- cambios hechos desde JavaScript ----------
-    pub fn retitle(&mut self) { let d = &self.dom; let t = d.all(DOC).find(|&c| is!(d.n[c].tag, "title") && d.n[c].fl & html::SVG == 0); self.title = t.map_or(String::new(), |t| d.text_of(t).text().split_whitespace().collect::<Vec<_>>().join(" ")); }
+    pub fn retitle(&mut self) { self.title = self.dom.title(DOC); }
     /// ¿Puede cambiar el aspecto este atributo? Los de datos, solo si alguna hoja los nombra.
     pub fn matters(&mut self, k: Atom, name: &str) -> bool {
         if name.starts_with("on") { return false; } if !(name.starts_with("data-") || name.starts_with("aria-") || is!(k, "value" | "name" | "title" | "alt" | "for" | "role" | "tabindex" | "content" | "action" | "method")) { return true; }
@@ -337,7 +338,6 @@ impl Page {
         let mut l: Vec<(Id, Vec<Id>)> = vec![]; let mut at = Map::default(); for &(t, k) in self.adopted.iter().filter(|a| !self.off.contains(&a.1) && self.dom.attached(a.0)) { let i = *at.entry(k).or_insert_with(|| { l.push((k, vec![])); l.len() - 1 }); l[i].1.push(t); }
         for (node, of) in l { if let Some(e) = self.extra.get(&node) { self.sheets.push(Sheet { node, of, text: e.text(), ready: true, ..Default::default() }); } }
     }
-    /// El documento de un marco vacío, que se hace la primera vez que un script lo pide.
     /// ¿Va a estar lo de ese marco en esta misma página, a la vista de sus guiones? Solo lo del mismo sitio, y si no se le prohíbe nada.
     pub fn homely(&self, n: Id) -> bool { let d = &self.dom; self.houses(n) && (d.has(n, a!("srcdoc")) || { let o = net::origin(&self.url); o != "null" && o == net::origin(&crate::app::upgrade(&self.url, self.link_of(n, d.attr(n, a!("src"))))) }) }
     /// ¿Lo estaría, si lo que lleva es del mismo sitio?
@@ -347,12 +347,13 @@ impl Page {
     /// Pone un documento en un marco, con sus guiones y sus estilos. Nada: quita el que hubiera.
     pub fn lodge(slot: &mut Option<Box<Page>>, n: Id, got: Option<(html::Site, Vec<u8>)>) {
         let Some(p) = slot else { return }; p.dom.evict(n); (p.style_dirty, p.layout_dirty, p.sheets_dirty) = (true, true, true);
-        let Some((mut s, src)) = got else { p.far.insert(n); Page::js(slot, |v| v.leave_rooms()); return }; p.far.remove(&n); p.due.remove(&n); let g = html::document(&mut p.dom, &src); p.dom.adopt(n, g); let d = &p.dom;
+        let Some((mut s, src)) = got else { p.far.insert(n); Page::js(slot, |v| v.leave_rooms()); return }; p.far.remove(&n); p.due.remove(&n); let calm = p.dom.has(n, a!("srcdoc")); let g = html::document_as(&mut p.dom, &src, &s.mime, calm); p.dom.adopt(n, g); let d = &p.dom;
         let mut c = (*s.csp).clone(); for n in d.all(g).filter(|&n| is!(d.n[n].tag, "meta") && ieq(d.attr(n, a!("http-equiv")), b"content-security-policy")) { c.add(&d.attr(n, a!("content")).text(), true); } if !c.runs() { c.add("script-src 'none'", false); } s.csp = Arc::new(c);
         if let Some(b) = d.all(g).find(|&n| is!(d.n[n].tag, "base") && d.has(n, a!("href"))) { let u = net::link(&s.base, d.attr(b, a!("href")), s.cs, false); if !u.is_empty() && s.csp.url("base-uri", &u, false) { s.base = u; } } p.dom.sites.insert(g, s);
         if p.js.is_none() && !p.url.starts_with("about:") && p.dom.all(g).any(|n| is!(p.dom.n[n].tag, "script")) { Page::boot(slot, vec![]); } Page::js(slot, |v| js::web::house(v, g));
     }
-    pub fn guest(&mut self, n: Id) -> Id { if let Some(g) = self.dom.guest(n) { return g; } let g = html::document(&mut self.dom, b""); self.dom.adopt(n, g); self.style_dirty = true; self.layout_dirty = true; g }
+    /// El documento de un marco vacío, que se hace la primera vez que un script lo pide.
+    pub fn guest(&mut self, n: Id) -> Id { if let Some(g) = self.dom.guest(n) { return g; } let g = html::document(&mut self.dom, b"", true, false); self.dom.adopt(n, g); self.style_dirty = true; self.layout_dirty = true; g }
     /// Una hoja ha cambiado: quien la tuviera leída debe volver a leerla.
     pub fn stamp(&mut self, n: Id) -> u32 { self.stamp += 1; self.stamps.insert(n, self.stamp); self.sheets_dirty = true; self.style_dirty = true; self.stamp }
     /// Vuelve a mandar lo que diga la etiqueta, no lo que cambiaron los scripts.

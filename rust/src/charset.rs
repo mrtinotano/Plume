@@ -151,6 +151,8 @@ fn guess(b: &[u8]) -> Charset { if !b.is_ascii() && std::str::from_utf8(b).is_ok
 /// En qué está escrita una página, por este orden: su marca, la cabecera, lo que diga ella y la de la que la contiene.
 pub fn of_page(b: &[u8], ctype: &str, up: Option<Charset>) -> Charset { mark(b).or_else(|| header(ctype)).or_else(|| meta(b)).or(up).unwrap_or_else(|| guess(b)) }
 pub fn of_text(b: &[u8], ctype: &str) -> Charset { mark(b).or_else(|| header(ctype)).unwrap_or_else(|| guess(b)) }
+/// En qué está escrito un documento de XML: si no lo dice nadie, en UTF-8.
+pub fn of_xml(b: &[u8], ctype: &str) -> Charset { mark(b).or_else(|| header(ctype)).or_else(|| { let s = b.strip_prefix(b"<?xml")?; let s = &s[..s.find(b"?>", 0)?]; let v = s[s.find(b"encoding", 0)? + 8..].trim_ascii_start().strip_prefix(b"=")?.trim_ascii_start(); let q = *v.first()?; Charset::of(&v[1..].split(|&c| c == q).next()?.text()) }).map_or(UTF8, Charset::out) }
 /// Lo que diga la propia hoja de estilo en su primera línea; si no dice nada, como la página.
 pub fn of_sheet(b: &[u8], page: Charset) -> Charset { b.strip_prefix(b"@charset \"").and_then(|r| { let e = r[..r.len().min(100)].iter().position(|&c| c == b'"')?; (r.at(e + 1) == b';').then(|| Charset::of(&r[..e].text()))? }).map_or(page, Charset::out) }
 /// Un guion, una hoja o una página, en UTF-8. `def`: en qué está si nadie dice otra cosa.

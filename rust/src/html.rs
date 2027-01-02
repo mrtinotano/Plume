@@ -5,6 +5,9 @@ use std::borrow::Cow;
 use std::sync::{Arc, OnceLock, Weak, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}};
 use std::{cell::RefCell, collections::HashMap};
 
+mod read;
+pub use read::{document, fragment, sign};
+
 #[derive(Clone)]
 pub struct Node {
     /// 0 = nodo de texto
@@ -37,7 +40,7 @@ pub struct Pick { pub ends: Arc<Ends>, pub back: bool }
 /// A qué `<slot>` va cada hijo de un elemento con sombra, y qué enseña cada uno.
 #[derive(Default)] struct Slots { of: Map<Id, Id>, by: Map<Id, Vec<Id>> }
 /// Dirección de un documento de los que van en un marco, desde dónde cuentan las suyas, en qué está escrito y lo que se prohíbe.
-#[derive(Clone)] pub struct Site { pub url: String, pub base: String, pub cs: crate::charset::Charset, pub csp: std::sync::Arc<crate::csp::Csp> }
+#[derive(Clone)] pub struct Site { pub url: String, pub base: String, pub cs: crate::charset::Charset, /** de qué tipo es */ pub mime: String, pub csp: std::sync::Arc<crate::csp::Csp> }
 #[derive(Default)]
 pub struct Dom {
     pub n: Tree<Node>, attrs: Vec<Attr>, cls: Vec<Atom>, src: Vec<u8>, extra: Vec<u8>, pub html: Id, pub head: Id, pub body: Id,
@@ -71,6 +74,8 @@ impl Dom {
     pub fn attr_opt(&self, n: Id, name: Atom) -> Option<&[u8]> { self.find_attr(n, name).map(|x| self.s(x.val)) }
     pub fn has(&self, n: Id, name: Atom) -> bool { self.find_attr(n, name).is_some() }
     pub fn no_attrs(&self, n: Id) -> bool { self.n[n].attrs == NONE }
+    /// De dónde viene el código de un `<script>`, si no lo lleva dentro: los de los dibujos lo dicen de otra manera.
+    pub fn code(&self, n: Id) -> Option<&[u8]> { if self.n[n].fl & SVG == 0 { self.attr_opt(n, a!("src")) } else { self.attr_opt(n, a!("href")).or_else(|| self.attr_opt(n, a!("xlink:href"))) } }
     /// Valores de todos los atributos de la página.
     pub fn values(&self) -> impl Iterator<Item = &[u8]> { self.attrs.iter().map(|x| self.s(x.val)) }
     /// Texto visible de un nodo; el de los comentarios solo sale con `data`.
@@ -126,7 +131,7 @@ impl Dom {
     /// Nombre de etiqueta o atributo, recordando cómo se escribe.
     pub fn name(&mut self, s: &[u8]) -> Atom { let a = atom(s); self.names.entry(a).or_insert_with(|| s.to_ascii_lowercase().text().into()); a }
     /// Cómo se escribe: los nombres se leen en minúsculas, menos unos cuantos de los dibujos, que llevan alguna mayúscula.
-    pub fn spell(&self, a: Atom) -> &str { sw!(a; "viewbox" => "viewBox", "preserveaspectratio" => "preserveAspectRatio", "gradientunits" => "gradientUnits", "gradienttransform" => "gradientTransform", "spreadmethod" => "spreadMethod", "clippathunits" => "clipPathUnits", "patternunits" => "patternUnits", "patterncontentunits" => "patternContentUnits", "patterntransform" => "patternTransform", "maskunits" => "maskUnits", "maskcontentunits" => "maskContentUnits", "markerunits" => "markerUnits", "markerwidth" => "markerWidth", "markerheight" => "markerHeight", "refx" => "refX", "refy" => "refY", "pathlength" => "pathLength", "textlength" => "textLength", "lengthadjust" => "lengthAdjust", "startoffset" => "startOffset", "stddeviation" => "stdDeviation", "basefrequency" => "baseFrequency", "numoctaves" => "numOctaves", "stitchtiles" => "stitchTiles", "tablevalues" => "tableValues", "filterunits" => "filterUnits", "primitiveunits" => "primitiveUnits", "kernelmatrix" => "kernelMatrix", "edgemode" => "edgeMode", "xchannelselector" => "xChannelSelector", "ychannelselector" => "yChannelSelector", "surfacescale" => "surfaceScale", "specularexponent" => "specularExponent", "specularconstant" => "specularConstant", "diffuseconstant" => "diffuseConstant", "attributename" => "attributeName", "attributetype" => "attributeType", "repeatcount" => "repeatCount", "repeatdur" => "repeatDur", "calcmode" => "calcMode", "keytimes" => "keyTimes", "keysplines" => "keySplines", "keypoints" => "keyPoints", "lineargradient" => "linearGradient", "radialgradient" => "radialGradient", "clippath" => "clipPath", "foreignobject" => "foreignObject", "textpath" => "textPath", "animatetransform" => "animateTransform", "animatemotion" => "animateMotion", "feblend" => "feBlend", "fecolormatrix" => "feColorMatrix", "fecomponenttransfer" => "feComponentTransfer", "fecomposite" => "feComposite", "feconvolvematrix" => "feConvolveMatrix", "fediffuselighting" => "feDiffuseLighting", "fedisplacementmap" => "feDisplacementMap", "fedistantlight" => "feDistantLight", "fedropshadow" => "feDropShadow", "feflood" => "feFlood", "fefunca" => "feFuncA", "fefuncb" => "feFuncB", "fefuncg" => "feFuncG", "fefuncr" => "feFuncR", "fegaussianblur" => "feGaussianBlur", "feimage" => "feImage", "femerge" => "feMerge", "femergenode" => "feMergeNode", "femorphology" => "feMorphology", "feoffset" => "feOffset", "fepointlight" => "fePointLight", "fespecularlighting" => "feSpecularLighting", "fespotlight" => "feSpotLight", "fetile" => "feTile", "feturbulence" => "feTurbulence", _ => self.names.get(&a).map_or("", |s| s)) }
+    pub fn spell(&self, a: Atom) -> &str { sw!(a; "viewbox" => "viewBox", "preserveaspectratio" => "preserveAspectRatio", "gradientunits" => "gradientUnits", "gradienttransform" => "gradientTransform", "spreadmethod" => "spreadMethod", "clippathunits" => "clipPathUnits", "patternunits" => "patternUnits", "patterncontentunits" => "patternContentUnits", "patterntransform" => "patternTransform", "maskunits" => "maskUnits", "maskcontentunits" => "maskContentUnits", "markerunits" => "markerUnits", "markerwidth" => "markerWidth", "markerheight" => "markerHeight", "refx" => "refX", "refy" => "refY", "pathlength" => "pathLength", "textlength" => "textLength", "lengthadjust" => "lengthAdjust", "startoffset" => "startOffset", "stddeviation" => "stdDeviation", "basefrequency" => "baseFrequency", "numoctaves" => "numOctaves", "stitchtiles" => "stitchTiles", "tablevalues" => "tableValues", "filterunits" => "filterUnits", "primitiveunits" => "primitiveUnits", "kernelmatrix" => "kernelMatrix", "edgemode" => "edgeMode", "xchannelselector" => "xChannelSelector", "ychannelselector" => "yChannelSelector", "surfacescale" => "surfaceScale", "specularexponent" => "specularExponent", "specularconstant" => "specularConstant", "diffuseconstant" => "diffuseConstant", "attributename" => "attributeName", "attributetype" => "attributeType", "repeatcount" => "repeatCount", "repeatdur" => "repeatDur", "calcmode" => "calcMode", "keytimes" => "keyTimes", "keysplines" => "keySplines", "keypoints" => "keyPoints", "lineargradient" => "linearGradient", "radialgradient" => "radialGradient", "clippath" => "clipPath", "foreignobject" => "foreignObject", "textpath" => "textPath", "animatetransform" => "animateTransform", "animatemotion" => "animateMotion", "feblend" => "feBlend", "fecolormatrix" => "feColorMatrix", "fecomponenttransfer" => "feComponentTransfer", "fecomposite" => "feComposite", "feconvolvematrix" => "feConvolveMatrix", "fediffuselighting" => "feDiffuseLighting", "fedisplacementmap" => "feDisplacementMap", "fedistantlight" => "feDistantLight", "fedropshadow" => "feDropShadow", "feflood" => "feFlood", "fefunca" => "feFuncA", "fefuncb" => "feFuncB", "fefuncg" => "feFuncG", "fefuncr" => "feFuncR", "fegaussianblur" => "feGaussianBlur", "feimage" => "feImage", "femerge" => "feMerge", "femergenode" => "feMergeNode", "femorphology" => "feMorphology", "feoffset" => "feOffset", "fepointlight" => "fePointLight", "fespecularlighting" => "feSpecularLighting", "fespotlight" => "feSpotLight", "fetile" => "feTile", "feturbulence" => "feTurbulence", "glyphref" => "glyphRef", "limitingconeangle" => "limitingConeAngle", "kernelunitlength" => "kernelUnitLength", "baseprofile" => "baseProfile", "pointsatx" => "pointsAtX", "pointsaty" => "pointsAtY", "pointsatz" => "pointsAtZ", "preservealpha" => "preserveAlpha", "requiredextensions" => "requiredExtensions", "requiredfeatures" => "requiredFeatures", "systemlanguage" => "systemLanguage", "targetx" => "targetX", "targety" => "targetY", "viewtarget" => "viewTarget", "zoomandpan" => "zoomAndPan", "altglyph" => "altGlyph", "altglyphdef" => "altGlyphDef", "altglyphitem" => "altGlyphItem", "animatecolor" => "animateColor", _ => self.names.get(&a).map_or("", |s| s)) }
     pub fn knows(&self, a: Atom) -> bool { self.names.contains_key(&a) }
     /// ¿Tiene JavaScript, en scripts o en atributos `on...`?
     pub fn scripted(&self) -> bool { self.names.iter().any(|(&a, s)| is!(a, "script") || s.starts_with("on")) }
@@ -185,7 +190,7 @@ impl Dom {
     pub fn foreign(&self, n: Id) -> bool { let x = &self.n[n]; x.fl & SVG != 0 || x.kind != 0 }
     /// Su nombre raro, si lo tiene.
     pub fn odd_of(&self, n: Id) -> Option<&Name> { if self.spelt.is_empty() { None } else { self.spelt.get(&n).map(|&i| &self.odd[i as usize - 1].0) } }
-    pub fn local_of(&self, n: Id) -> &str { if let Some(k) = self.odd_of(n) { return &k.local; } if self.foreign(n) { self.spell(self.n[n].tag) } else { self.low(self.n[n].tag) } }
+    pub fn local_of(&self, n: Id) -> &str { if let Some(k) = self.odd_of(n) { return &k.local; } self.write(n, self.n[n].tag) }
     /// Con su prefijo.
     pub fn full_of(&self, n: Id) -> String { self.odd_of(n).map_or_else(|| self.local_of(n).to_string(), |k| k.full()) }
     pub fn ns_of(&self, n: Id) -> Option<&str> { if let Some(k) = self.odd_of(n) { return k.ns.as_deref(); } Some(if self.n[n].fl & SVG != 0 { SVG_NS } else if self.n[n].kind == MATH { MATH_NS } else { HTML_NS }) }
@@ -193,20 +198,22 @@ impl Dom {
     pub fn sort_of(&self, n: Id) -> Atom { self.odd_of(n).map_or(self.n[n].tag, |k| atom(k.local.as_bytes())) }
     /// Cómo se escribe en HTML, siempre en minúsculas.
     pub fn low(&self, a: Atom) -> &str { self.names.get(&a).map_or("", |s| s) }
+    /// Cómo se escribe en ese elemento: los de los dibujos llevan alguna mayúscula.
+    pub fn write(&self, n: Id, a: Atom) -> &str { if self.n[n].fl & SVG != 0 { self.spell(a) } else { self.low(a) } }
     pub fn is_xml(&self, n: Id) -> bool { self.n[self.doc_of(n)].kind & XML != 0 }
     fn intern(&mut self, k: Name, key: Atom) -> u32 { self.strict = true; if let Some(&i) = self.odds.get(&k) { return i; } self.odd.push((k.clone(), key)); let i = self.odd.len() as u32; self.odds.insert(k, i); i }
     /// Le pone un nombre raro a un nodo.
     pub fn call(&mut self, n: Id, k: Name) { let i = self.intern(k, 0); self.spelt.insert(n, i); }
     /// Con qué se guarda y se busca un atributo según su nombre, y cuál es en `odd` si es raro. Los de siempre de los dibujos se buscan como si no tuvieran espacio de nombres.
     pub fn attr_key(&mut self, n: Id, k: &Name) -> (Atom, u32) {
-        if k.ns.is_none() && k.prefix.is_none() { let a = self.name(k.local.as_bytes()); if (if self.foreign(n) { self.spell(a) } else { self.low(a) }) == &*k.local { return (a, 0); } }
+        if k.ns.is_none() && k.prefix.is_none() { let a = self.name(k.local.as_bytes()); if self.write(n, a) == &*k.local { return (a, 0); } }
         let a = match k.ns.as_deref() { Some(XLINK_NS) => self.name(format!("xlink:{}", k.local).as_bytes()), Some(XML_NS) => self.name(format!("xml:{}", k.local).as_bytes()), Some(XMLNS_NS) => { let s = if &*k.local == "xmlns" { "xmlns".into() } else { format!("xmlns:{}", k.local) }; self.name(s.as_bytes()) } ns => exact(format!("{}\0{}", ns.unwrap_or(""), k.local).as_bytes()) ^ 0x6E61_6D65 }; (a, self.intern(k.clone(), a))
     }
-    fn name_of(&self, n: Id, x: &Attr) -> Cow<'_, Name> { if x.odd != 0 { Cow::Borrowed(&self.odd[x.odd as usize - 1].0) } else { Cow::Owned(Name::new(None, None, if self.foreign(n) { self.spell(x.name) } else { self.low(x.name) })) } }
+    fn name_of(&self, n: Id, x: &Attr) -> Cow<'_, Name> { if x.odd != 0 { Cow::Borrowed(&self.odd[x.odd as usize - 1].0) } else { Cow::Owned(Name::new(None, None, self.write(n, x.name))) } }
     /// El atributo con ese nombre, prefijo incluido, tal cual está escrito.
     pub fn by_full(&self, n: Id, q: &str) -> Option<Atom> {
         let k = atom(q.as_bytes()); let (f, big) = (self.foreign(n), q.bytes().any(|c| c.is_ascii_uppercase())); if !f && !self.strict { return self.has(n, k).then_some(k); }
-        self.attrs_of(n).filter(|x| if x.odd != 0 { self.odd[x.odd as usize - 1].0.full() == q } else { x.name == k && if f { self.spell(k) == q } else { !big } }).last().map(|x| x.name)
+        self.attrs_of(n).filter(|x| if x.odd != 0 { self.odd[x.odd as usize - 1].0.full() == q } else { x.name == k && if f { self.write(n, k) == q } else { !big } }).last().map(|x| x.name)
     }
     pub fn by_ns(&self, n: Id, ns: Option<&str>, local: &str) -> Option<Atom> { self.attrs_of(n).find(|x| { let k = self.name_of(n, x); k.ns.as_deref() == ns && &*k.local == local }).map(|x| x.name) }
     /// Nombre de un atributo que tiene.
@@ -223,6 +230,11 @@ impl Dom {
     pub fn spell_as(&mut self, a: Atom, s: &str) { self.names.entry(a).or_insert_with(|| s.into()); }
     /// Un atributo suelto.
     pub fn loose_attr(&mut self, k: Name) -> Id { let a = self.create(0, COMMENT); self.n[a].kind = ATTR; self.call(a, k); a }
+    /// Un elemento suelto con ese nombre.
+    pub fn element(&mut self, k: Name) -> Id {
+        let low = !k.local.bytes().any(|c| c.is_ascii_uppercase()); let mut t = self.name(k.local.as_bytes()); let (fl, kind, plain) = match k.ns.as_deref() { Some(HTML_NS) => (0, 0, low), Some(SVG_NS) => (SVG, 0, self.spell(t) == &*k.local), Some(MATH_NS) => (0, MATH, low), _ => (0, OTHER, false) }; if !plain { t = exact(k.local.as_bytes()) ^ ODD; self.spell_as(t, &k.local); }
+        let n = self.create(t, fl); self.n[n].kind = kind; if !plain || k.prefix.is_some() { self.call(n, k); } if is!(t, "template") && fl | kind == 0 { self.content(n); } n
+    }
     /// Le da a un elemento un atributo suelto, con lo que vale.
     pub fn tie_attr(&mut self, n: Id, k: Atom, a: Id) { self.n[a].form = n; self.n[a].id = k; self.tags.insert((n, k), a); }
     /// Lo que vale un nodo que lleva texto, también un atributo puesto en un elemento.
@@ -256,7 +268,7 @@ impl Dom {
         let x = &mut self.n[n]; x.parent = par; x.prev = prev; x.next = at; if prev != NONE { self.n[prev].next = n; } else { self.n[par].first = n; } if at != NONE { self.n[at].prev = n; } else { self.n[par].last = n; } if par == DOC || par == self.html { self.crown(); }
     }
     /// Hay webs que cambian el `html` o el `body` por otros: los buenos son los que están puestos.
-    fn crown(&mut self) { let of = |d: &Dom, p: Id, t: Atom| d.kids(p).find(|&c| d.n[c].tag == t && d.n[c].fl & SVG == 0); if let Some(h) = of(self, DOC, a!("html")) { self.html = h; } if let Some(b) = of(self, self.html, a!("body")) { self.body = b; } if let Some(b) = of(self, self.html, a!("head")) { self.head = b; } }
+    fn crown(&mut self) { let of = |d: &Dom, p: Id, t: Atom| d.kids(p).find(|&c| d.n[c].tag == t && d.n[c].fl & SVG == 0); if let Some(h) = of(self, DOC, a!("html")) { self.html = h; } let b = self.kids(self.html).find(|&c| is!(self.n[c].tag, "body" | "frameset") && self.n[c].fl & SVG == 0); if let Some(b) = b { self.body = b; } if let Some(b) = of(self, self.html, a!("head")) { self.head = b; } }
     pub fn remove(&mut self, n: Id) {
         let Node { parent: par, prev, next, tag, .. } = self.n[n]; if par == NONE { return; } self.ver += 1; self.unslot(par); if !self.ranges.is_empty() || !self.treks.is_empty() { self.leaving(par, n); }
         // un marco que sale de la página pierde su documento; así, además, nunca puede acabar dentro de sí mismo
@@ -278,6 +290,11 @@ impl Dom {
         }
         r
     }
+    /// El `<title>` de un documento, y lo que dice. En un dibujo, el de arriba del todo.
+    pub fn title_of(&self, doc: Id) -> Id { let root = self.kids(doc).find(|&n| self.n[n].tag != 0).unwrap_or(NONE); if root != NONE && self.n[root].fl & SVG != 0 && is!(self.n[root].tag, "svg") { return self.kids(root).find(|&n| is!(self.n[n].tag, "title") && self.n[n].fl & SVG != 0).unwrap_or(NONE); } self.all(doc).find(|&n| is!(self.n[n].tag, "title") && !self.foreign(n)).unwrap_or(NONE) }
+    pub fn title(&self, doc: Id) -> String { let t = self.title_of(doc); if t == NONE { return String::new(); } let s: Vec<u8> = self.kids(t).filter(|&k| self.n[k].tag == 0).flat_map(|k| self.text(k).to_vec()).collect(); s.text().split(|c: char| c.is_ascii_whitespace()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ") }
+    /// El contenido de un `<template>`, si lo es.
+    pub fn inside(&self, t: Id) -> Option<Id> { self.tpl.get(&t).copied() }
     /// Contenido de un `<template>`: vive aparte, fuera del documento.
     pub fn content(&mut self, t: Id) -> Id { if let Some(&f) = self.tpl.get(&t) { return f; } let f = self.create(a!("#document-fragment"), FRAG); self.n[f].form = t; self.tpl.insert(t, f); f }
     /// El nodo más alto por encima de `n`, pasando del contenido de un template a su template.
@@ -373,7 +390,7 @@ impl Dom {
         loop {
             let x = &self.n[c]; let show = (c != root || outer) && x.fl & FRAG == 0 && !is!(x.tag, "#document");
             if enter {
-                if show { if x.tag == 0 && x.kind == PI { o.extend_from_slice(format!("<?{} ", self.full_of(c)).as_bytes()); o.extend_from_slice(self.data(c)); o.push(b'>'); } else if x.tag == 0 && x.kind == DOCTYPE { o.extend_from_slice(format!("<!DOCTYPE {}>", self.local_of(c)).as_bytes()); } else if x.fl & COMMENT != 0 { o.extend_from_slice(b"<!--"); o.extend_from_slice(self.data(c)); o.extend_from_slice(b"-->"); } else if x.tag == 0 { let p = x.parent; if p != NONE && !self.foreign(p) && raw_close(self.n[p].tag).is_some() && !is!(self.n[p].tag, "textarea" | "title") { o.extend_from_slice(self.data(c)); } else { esc(self.data(c), false, &mut o); } }
+                if show { if x.tag == 0 && x.kind == PI { o.extend_from_slice(format!("<?{} ", self.full_of(c)).as_bytes()); o.extend_from_slice(self.data(c)); o.push(b'>'); } else if x.tag == 0 && x.kind == DOCTYPE { o.extend_from_slice(format!("<!DOCTYPE {}>", self.local_of(c)).as_bytes()); } else if x.fl & COMMENT != 0 { o.extend_from_slice(b"<!--"); o.extend_from_slice(self.data(c)); o.extend_from_slice(b"-->"); } else if x.tag == 0 { let p = x.parent; if p != NONE && !self.foreign(p) && is!(self.n[p].tag, "style" | "script" | "xmp" | "iframe" | "noembed" | "noframes" | "plaintext" | "noscript") { o.extend_from_slice(self.data(c)); } else { esc(self.data(c), false, &mut o); } }
                     else { o.push(b'<'); o.extend_from_slice(tag(c).as_bytes()); for (k, n) in self.attr_names(c) { o.push(b' '); match n.ns.as_deref() { None => {} Some(XML_NS) => o.extend_from_slice(b"xml:"), Some(XLINK_NS) => o.extend_from_slice(b"xlink:"), Some(XMLNS_NS) => if &*n.local != "xmlns" { o.extend_from_slice(b"xmlns:") }, _ => if let Some(p) = &n.prefix { o.extend_from_slice(p.as_bytes()); o.push(b':'); } } o.extend_from_slice(n.local.as_bytes()); o.extend_from_slice(b"=\""); esc(self.attr(c, k), true, &mut o); o.push(b'"'); } o.push(b'>'); } }
                 let k = self.tpl.get(&c).map_or(x.first, |&f| self.n[f].first); if k != NONE { c = k; continue; }
             }
@@ -385,199 +402,13 @@ impl Dom {
     pub fn bytes(&self) -> usize { self.n.0.capacity() * size_of::<Node>() + self.attrs.capacity() * size_of::<Attr>() + self.cls.capacity() * 8 + self.src.capacity() + self.extra.capacity() }
 }
 
-// ---------- entidades ----------
-const ENT: &str = "quot 34 amp 38 lt 60 gt 62 apos 39 nbsp 160 iexcl 161 cent 162 pound 163 curren 164 yen 165 brvbar 166 sect 167 uml 168 copy 169 ordf 170 laquo 171 not 172 shy 173 reg 174 macr 175 deg 176 plusmn 177 sup2 178 sup3 179 acute 180 micro 181 para 182 middot 183 cedil 184 sup1 185 ordm 186 raquo 187 frac14 188 frac12 189 frac34 190 iquest 191 \
-Agrave 192 Aacute 193 Acirc 194 Atilde 195 Auml 196 Aring 197 AElig 198 Ccedil 199 Egrave 200 Eacute 201 Ecirc 202 Euml 203 Igrave 204 Iacute 205 Icirc 206 Iuml 207 ETH 208 Ntilde 209 Ograve 210 Oacute 211 Ocirc 212 Otilde 213 Ouml 214 times 215 Oslash 216 Ugrave 217 Uacute 218 Ucirc 219 Uuml 220 Yacute 221 THORN 222 szlig 223 \
-agrave 224 aacute 225 acirc 226 atilde 227 auml 228 aring 229 aelig 230 ccedil 231 egrave 232 eacute 233 ecirc 234 euml 235 igrave 236 iacute 237 icirc 238 iuml 239 eth 240 ntilde 241 ograve 242 oacute 243 ocirc 244 otilde 245 ouml 246 divide 247 oslash 248 ugrave 249 uacute 250 ucirc 251 uuml 252 yacute 253 thorn 254 yuml 255 \
-OElig 338 oelig 339 Scaron 352 scaron 353 Yuml 376 fnof 402 circ 710 tilde 732 Alpha 913 Beta 914 Gamma 915 Delta 916 Epsilon 917 Zeta 918 Eta 919 Theta 920 Iota 921 Kappa 922 Lambda 923 Mu 924 Nu 925 Xi 926 Omicron 927 Pi 928 Rho 929 Sigma 931 Tau 932 Upsilon 933 Phi 934 Chi 935 Psi 936 Omega 937 \
-alpha 945 beta 946 gamma 947 delta 948 epsilon 949 zeta 950 eta 951 theta 952 iota 953 kappa 954 lambda 955 mu 956 nu 957 xi 958 omicron 959 pi 960 rho 961 sigmaf 962 sigma 963 tau 964 upsilon 965 phi 966 chi 967 psi 968 omega 969 \
-ensp 8194 emsp 8195 thinsp 8201 zwnj 8204 zwj 8205 lrm 8206 rlm 8207 ndash 8211 mdash 8212 lsquo 8216 rsquo 8217 sbquo 8218 ldquo 8220 rdquo 8221 bdquo 8222 dagger 8224 Dagger 8225 bull 8226 hellip 8230 permil 8240 prime 8242 Prime 8243 lsaquo 8249 rsaquo 8250 oline 8254 frasl 8260 euro 8364 image 8465 weierp 8472 real 8476 trade 8482 \
-larr 8592 uarr 8593 rarr 8594 darr 8595 harr 8596 crarr 8629 lArr 8656 uArr 8657 rArr 8658 dArr 8659 hArr 8660 forall 8704 part 8706 exist 8707 empty 8709 nabla 8711 isin 8712 notin 8713 ni 8715 prod 8719 sum 8721 minus 8722 lowast 8727 radic 8730 prop 8733 infin 8734 ang 8736 and 8743 or 8744 cap 8745 cup 8746 int 8747 there4 8756 sim 8764 cong 8773 asymp 8776 ne 8800 equiv 8801 le 8804 ge 8805 \
-sub 8834 sup 8835 nsub 8836 sube 8838 supe 8839 oplus 8853 otimes 8855 perp 8869 sdot 8901 lceil 8968 rceil 8969 lfloor 8970 rfloor 8971 lang 9001 rang 9002 loz 9674 spades 9824 clubs 9827 hearts 9829 diams 9830 check 10003 star 9734 starf 9733 colon 58 comma 44 period 46 lpar 40 rpar 41 lsqb 91 rsqb 93 lbrace 123 rbrace 125 sol 47 bsol 92 num 35 dollar 36 percnt 37 ast 42 plus 43 equals 61 quest 63 commat 64 lowbar 95 grave 96 vert 124 NewLine 10 Tab 9 excl 33 semi 59 nbhy 8209 hyphen 8208";
 /// Rango 0x80-0x9F de windows-1252, que muchas páginas antiguas usan como si fuera Unicode.
 pub const W1252: [u16; 32] = [0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, 0x2C6, 0x2030, 0x160, 0x2039, 0x152, 0x8D, 0x17D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x2DC, 0x2122, 0x161, 0x203A, 0x153, 0x9D, 0x17E, 0x178];
 
-fn entity(name: &[u8]) -> Option<u32> {
-    static MAP: OnceLock<Map<u64, u32>> = OnceLock::new();
-    let m = MAP.get_or_init(|| { let mut it = ENT.split(' '); let mut m = Map::default(); while let (Some(k), Some(v)) = (it.next(), it.next()) { m.insert(exact(k.as_bytes()), v.parse().unwrap()); } m });
-    m.get(&exact(name)).copied()
-}
 /// Texto sin etiquetas y con sus signos puestos.
-pub fn plain(s: &[u8]) -> String { let mut t = vec![]; let mut p = 0; while p < s.len() { if s[p] == b'<' { p = s.findc(b'>', p).map_or(s.len(), |e| e + 1); continue; } let e = s.findc(b'<', p).unwrap_or(s.len()); t.extend_from_slice(&s[p..e]); p = e; } let mut o = vec![]; decode(&t, &mut o); o.text() }
-fn decode(s: &[u8], o: &mut Vec<u8>) {
-    let mut i = 0;
-    while i < s.len() {
-        if s[i] != b'&' { let e = s.findc(b'&', i).unwrap_or(s.len()); o.extend_from_slice(&s[i..e]); i = e; continue; }
-        let mut j = i + 1; let mut cp = 0u32;
-        if s.at(j) == b'#' {
-            j += 1; let hex = s.at(j) | 32 == b'x'; if hex { j += 1; }
-            let st = j;
-            while let Some(d) = (s.at(j) as char).to_digit(if hex { 16 } else { 10 }) { if cp < 0x200000 { cp = cp * if hex { 16 } else { 10 } + d; } j += 1; }
-            if j == st { o.push(b'&'); i += 1; continue; }
-            if (0x80..0xA0).contains(&cp) { cp = W1252[cp as usize - 0x80] as u32; }
-        } else {
-            while s.at(j).is_ascii_alphanumeric() && j - i < 12 { j += 1; }
-            match entity(&s[i + 1..j]) { Some(c) if s.at(j) == b';' || c <= 255 => cp = c, _ => { o.push(b'&'); i += 1; continue; } }
-        }
-        if s.at(j) == b';' { j += 1; }
-        put_utf8(o, cp); i = j;
-    }
-}
-
+pub fn plain(s: &[u8]) -> String { let mut t = vec![]; let mut p = 0; while p < s.len() { if s[p] == b'<' { p = s.findc(b'>', p).map_or(s.len(), |e| e + 1); continue; } let e = s.findc(b'<', p).unwrap_or(s.len()); t.extend_from_slice(&s[p..e]); p = e; } let mut o = vec![]; read::decode(&t, &mut o, false); o.text() }
 // ---------- árbol ----------
 fn is_void(t: Atom) -> bool { is!(t, "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "source" | "track" | "wbr") }
-fn closes_p(t: Atom) -> bool { is!(t, "address" | "article" | "aside" | "blockquote" | "center" | "details" | "dialog" | "dir" | "div" | "dl" | "fieldset" | "figcaption" | "figure" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup" | "hr" | "main" | "menu" | "nav" | "ol" | "p" | "pre" | "section" | "summary" | "table" | "ul" | "li" | "dd" | "dt") }
-fn is_heading(t: Atom) -> bool { is!(t, "h1" | "h2" | "h3" | "h4" | "h5" | "h6") }
-fn raw_close(t: Atom) -> Option<&'static [u8]> {
-    sw!(t; "script" => Some(b"</script"), "style" => Some(b"</style"), "textarea" => Some(b"</textarea"), "title" => Some(b"</title"), "xmp" => Some(b"</xmp"), "iframe" => Some(b"</iframe"), "noscript" => Some(b"</noscript"), "noembed" => Some(b"</noembed"), "noframes" => Some(b"</noframes"), _ => None)
-}
-fn cell_stop(t: Atom) -> bool { is!(t, "td" | "th" | "table" | "caption" | "template") }
-fn table_stop(t: Atom) -> bool { is!(t, "table" | "template") }
-fn tpl_stop(t: Atom) -> bool { is!(t, "template") }
-
-/// `off`: dónde está `s` dentro de los textos del árbol; `root`: de ahí no se sale al cerrar etiquetas.
-struct Parser<'a> { s: &'a [u8], off: u32, root: Id, p: usize, d: &'a mut Dom, url: &'a str, base: String, cur: Id, form: Id, depth: u32, svg: u32, in_head: bool }
-
-impl Parser<'_> {
-    fn tag(&self) -> Atom { self.d.n[self.cur].tag }
-    /// Como `Dom::attr`, mientras el texto original aún no es del árbol.
-    fn attr(&self, n: Id, name: Atom) -> &[u8] { self.d.find_attr(n, name).map_or(&[], |x| if x.val.o & EXTRA != 0 { self.d.s(x.val) } else { x.val.of(self.s) }) }
-    fn append(&mut self, par: Id, tag: Atom) -> Id {
-        let prev = self.d.n[par].last; let idx = if tag != 0 { self.d.n[par].nelem += 1; self.d.n[par].nelem } else { 0 };
-        let n = self.d.new_node(Node { tag, parent: par, prev, idx, ..BLANK });
-        if prev != NONE { self.d.n[prev].next = n; } else { self.d.n[par].first = n; }
-        self.d.n[par].last = n; n
-    }
-    fn set_cur(&mut self, n: Id) { while self.cur != NONE && self.cur != n { if is!(self.tag(), "svg") { self.svg -= 1; } self.cur = self.d.n[self.cur].parent; self.depth -= 1; } }
-    fn pop(&mut self) { if self.cur == self.root { return; } let p = self.d.n[self.cur].parent; self.set_cur(p); }
-    /// Ancestro abierto con esa etiqueta, sin cruzar los límites dados.
-    fn find(&self, t: Atom, stop: impl Fn(Atom) -> bool) -> Option<Id> {
-        for n in self.d.up(self.cur) { if n == self.d.body || n == self.d.head { return None; } let g = self.d.n[n].tag; if n == self.root { return (g == t && is!(t, "table")).then_some(n); } if g == t { return Some(n); } if stop(g) { return None; } }
-        None
-    }
-    fn close_to(&mut self, t: Atom, stop: impl Fn(Atom) -> bool) { if let Some(n) = self.find(t, stop) { let p = self.d.n[n].parent; self.set_cur(p); } }
-    fn open_implied(&mut self, t: Atom) { self.cur = self.append(self.cur, t); self.depth += 1; }
-    fn span(&mut self, s: usize, e: usize, dec: bool) -> Span {
-        if !dec || self.s[s..e].findc(b'&', 0).is_none() { return Span { o: s as u32 + self.off, l: (e - s) as u32 }; }
-        let o = self.d.extra.len(); decode(&self.s[s..e], &mut self.d.extra); Span { o: o as u32 | EXTRA, l: (self.d.extra.len() - o) as u32 }
-    }
-    fn apply_attrs(&mut self, n: Id, list: Vec<(Atom, Span)>) {
-        for (name, val) in list { if !self.d.has(n, name) { let next = self.d.n[n].attrs; self.d.attrs.push(Attr { name, val, next, odd: 0 }); self.d.n[n].attrs = self.d.attrs.len() as u32 - 1; } }
-        let id = self.attr(n, a!("id")); if !id.is_empty() { let h = exact(id); self.d.n[n].id = h; }
-        let cl: Vec<Atom> = self.attr(n, a!("class")).split(|&c| ws(c)).filter(|c| !c.is_empty()).map(exact).collect();
-        self.d.n[n].cls = Span { o: self.d.cls.len() as u32, l: cl.len() as u32 }; self.d.cls.extend(cl);
-    }
-    fn text(&mut self, s: usize, e: usize, dec: bool) {
-        if s >= e { return; }
-        let blank = self.s[s..e].iter().all(|&c| ws(c));
-        if self.cur == self.d.html || (self.in_head && self.cur == self.d.head) { if blank { return; } self.enter_body(); }
-        if blank && is!(self.tag(), "table" | "tbody" | "thead" | "tfoot" | "tr") { return; }
-        let t = self.span(s, e, dec); let n = self.append(self.cur, 0); self.d.n[n].text = t;
-    }
-    fn enter_body(&mut self) { self.in_head = false; self.cur = self.d.body; self.depth = 2; }
-
-    fn start(&mut self, mut t: Atom, mut attrs: Vec<(Atom, Span)>, self_close: bool) {
-        if self.root != DOC && is!(t, "html" | "body") { return; } if is!(t, "html") { self.apply_attrs(self.d.html, attrs); return; }
-        if is!(t, "head") && self.root == DOC && self.in_head && self.d.no_attrs(self.d.head) { self.apply_attrs(self.d.head, attrs); return; }   // la cabeza ya existe: solo se le ponen sus atributos
-        if is!(t, "head" | "frameset" | "frame") { return; }
-        if is!(t, "body") { if self.in_head { self.enter_body(); } self.apply_attrs(self.d.body, attrs); return; }
-        if self.in_head && !is!(t, "title" | "meta" | "link" | "style" | "script" | "base" | "template" | "noscript") { self.enter_body(); }
-        if is!(t, "image") { t = a!("img"); }
-        // Un PDF puesto con <embed> u <object> es un marco como otro cualquiera. Lo que llevara dentro, por si no se podía enseñar, sobra.
-        let mut shut = raw_close(t); if is!(t, "embed" | "object") {
-            let src = if is!(t, "embed") { a!("src") } else { a!("data") }; let is = |k: Atom, f: fn(&[u8]) -> bool| attrs.iter().any(|x| x.0 == k && f(if x.1.o & EXTRA != 0 { self.d.s(x.1) } else { x.1.of(self.s) })); let page = |u: &[u8]| u.split(|c| matches!(c, b'?' | b'#')).next().is_some_and(|u| u.to_ascii_lowercase().ends_with(b".pdf"));
-            if is(src, |u| !u.is_empty()) && (is(a!("type"), |v| crate::save::pdf(&v.to_ascii_lowercase().text())) || is(src, page)) { shut = if is!(t, "object") { Some(b"</object") } else { Some(b"") }; t = a!("iframe"); for x in &mut attrs { if x.0 == src { x.0 = a!("src"); } } }
-        }
-        if closes_p(t) { self.close_to(a!("p"), |x| cell_stop(x) || is!(x, "button")); }
-        if is_heading(t) && is_heading(self.tag()) { self.pop(); }
-        sw!(t;
-            "li" => self.close_to(t, |x| cell_stop(x) || is!(x, "ul" | "ol" | "menu")),
-            "dd" | "dt" => { let st = |x| cell_stop(x) || is!(x, "dl"); self.close_to(a!("dd"), st); self.close_to(a!("dt"), st); },
-            "option" | "optgroup" => { if is!(self.tag(), "option") { self.pop(); } if is!(t, "optgroup") && self.tag() == t { self.pop(); } },
-            "a" | "button" => self.close_to(t, cell_stop),
-            "tbody" | "thead" | "tfoot" | "caption" | "colgroup" => if let Some(n) = self.find(a!("table"), tpl_stop) { self.set_cur(n); },
-            "tr" => {
-                self.close_to(a!("tr"), table_stop);
-                while self.cur != self.d.body && !is!(self.tag(), "tbody" | "thead" | "tfoot" | "table") { if self.find(a!("table"), tpl_stop).is_none() { break; } self.pop(); }
-                if is!(self.tag(), "table") { self.open_implied(a!("tbody")); }
-            },
-            "td" | "th" => {
-                self.close_to(a!("td"), table_stop); self.close_to(a!("th"), table_stop);
-                if is!(self.tag(), "table") { self.open_implied(a!("tbody")); }
-                if is!(self.tag(), "tbody" | "thead" | "tfoot") { self.open_implied(a!("tr")); }
-            },
-            _ => {}
-        );
-        let n = self.append(self.cur, t); if self.svg > 0 || is!(t, "svg") { self.d.n[n].fl = SVG; } self.apply_attrs(n, attrs);
-        if is!(t, "base") && self.d.has(n, a!("href")) { self.base = net::resolve(self.url, self.attr(n, a!("href"))); }
-        if is!(t, "form") { self.form = n; if is!(self.tag(), "table" | "tbody" | "tr") { return; } }
-        self.d.n[n].form = self.form;
-        if shut == Some(b"") { return; }
-        if let Some(close) = shut {
-            let e = self.s.ifind(close, self.p).unwrap_or(self.s.len()); let mut b = self.p;
-            if is!(t, "textarea") && b < e && self.s[b] == b'\n' { b += 1; }
-            if b < e { let sp = self.span(b, e, is!(t, "textarea" | "title")); let c = self.append(n, 0); self.d.n[c].text = sp; }
-            self.p = self.s.findc(b'>', e).map_or(self.s.len(), |g| g + 1);
-            return;
-        }
-        if is_void(t) || (self_close && (self.svg > 0 || is!(t, "svg"))) { return; }
-        if self.depth < 400 { self.cur = n; self.depth += 1; if is!(t, "svg") { self.svg += 1; } }   // tope de anidamiento: evita desbordar la pila con páginas hostiles
-        if is!(t, "pre") && self.s.at(self.p) == b'\n' { self.p += 1; }
-    }
-    fn end(&mut self, t: Atom) {
-        if is!(t, "head") { if self.in_head { self.enter_body(); } return; }
-        if is!(t, "body" | "html") || self.in_head { return; }
-        if is!(t, "form") { self.form = NONE; }
-        if is!(t, "br") { self.append(self.cur, t); return; }
-        // límite: sin "adoption agency": <b><i></b></i> cierra ambos en vez de reabrir <i>.
-        let mut n = if is!(t, "table" | "tr" | "td" | "th" | "tbody" | "thead" | "tfoot" | "caption") { self.find(t, |x| !is!(t, "table") && is!(x, "table")) } else { self.find(t, cell_stop) };
-        if n.is_none() && is_heading(t) { n = self.d.up(self.cur).take_while(|&c| c != self.d.body).find(|&c| is_heading(self.d.n[c].tag)); }
-        if n == Some(self.root) { return; } if let Some(n) = n { let p = self.d.n[n].parent; self.set_cur(p); } else if is!(t, "p") { self.append(self.cur, t); }
-    }
-    /// Un comentario mal escrito: desde `from` hasta el primer `>`.
-    fn note(&mut self, from: usize) { self.skip_to(b">", from); let e = if self.p > from && self.s[self.p - 1] == b'>' { self.p - 1 } else { self.p }; let c = self.append(self.cur, 0); self.d.n[c].fl = COMMENT; self.d.n[c].text = self.span(from.min(e), e, false); }
-    fn skip_to(&mut self, end: &[u8], from: usize) { self.p = self.s.find(end, from).map_or(self.s.len(), |e| e + end.len()); }
-
-    fn run(&mut self) {
-        let (s, n) = (self.s, self.s.len());
-        while self.p < n {
-            let p = self.p;
-            if s[p] != b'<' { let e = s.findc(b'<', p).unwrap_or(n); self.text(p, e, true); self.p = e; continue; }
-            if p + 1 >= n { self.text(p, n, false); break; }
-            match s[p + 1] {
-                b'!' if s[p..].starts_with(b"<!--") => { self.skip_to(b"-->", if p + 4 < n { p + 2 } else { p }); let e = if self.p >= 3 && s[..self.p].ends_with(b"-->") { self.p - 3 } else { self.p }; let c = self.append(self.cur, 0); self.d.n[c].fl = COMMENT; self.d.n[c].text = self.span((p + 4).min(e), e, false); continue; }
-                b'!' if self.svg > 0 && s[p..].starts_with(b"<![CDATA[") => { self.skip_to(b"]]>", p); continue; }
-                b'!' if s[p + 2..n.min(p + 9)].eq_ignore_ascii_case(b"doctype") => { self.skip_to(b">", p); let doc = self.d.n[self.d.html].parent; if self.in_head && self.d.n[self.d.head].first == NONE && self.d.n[doc].first == self.d.html { let (name, a, b, bad) = doctype(&s[p + 9..self.p.max(p + 10) - 1]); self.d.n[doc].kind |= quirks(&name, a.as_deref(), b.as_deref(), bad); let n = self.d.doctype(&name, &a.unwrap_or_default(), &b.unwrap_or_default()); let h = self.d.html; self.d.insert(doc, n, h); } continue; }
-                // `<?algo>` y `<!algo>` son comentarios; así marcan sus huecos muchas páginas
-                b'!' | b'?' => { self.note(p + 1 + (s[p + 1] == b'!') as usize); continue; }
-                _ => {}
-            }
-            let close = s[p + 1] == b'/'; let q = p + 1 + close as usize;
-            if !s.at(q).is_ascii_alphabetic() { if close && s.at(q) == b'>' { self.p = q + 1; } else if close { self.note(q); } else { self.text(p, p + 1, false); self.p += 1; } continue; }
-            let ne = (q..n).find(|&i| ws(s[i]) || s[i] == b'>' || s[i] == b'/').unwrap_or(n);
-            let t = if close { atom(&s[q..ne]) } else { self.d.name(&s[q..ne]) }; let mut i = ne; let (mut attrs, mut selfc) = (vec![], false);
-            loop {
-                while i < n && (ws(s[i]) || s[i] == b'/') { selfc = s[i] == b'/'; i += 1; }
-                if i >= n { break; }
-                if s[i] == b'>' { i += 1; break; }
-                selfc = false;
-                let b = i; if s[i] == b'=' { i += 1; }
-                while i < n && !ws(s[i]) && !matches!(s[i], b'=' | b'>' | b'/') { i += 1; }
-                let name = if close { 0 } else { self.d.name(&s[b..i]) }; let (mut v0, mut v1) = (0, 0);
-                let mut k = i; while k < n && ws(s[k]) { k += 1; }
-                if s.at(k) == b'=' {
-                    i = k + 1; while i < n && ws(s[i]) { i += 1; }
-                    if matches!(s.at(i), b'"' | b'\'') { v0 = i + 1; v1 = s.findc(s[i], v0).unwrap_or(n); i = (v1 + 1).min(n); }
-                    else { v0 = i; while i < n && !ws(s[i]) && s[i] != b'>' { i += 1; } v1 = i; }
-                }
-                if !close { let v = self.span(v0, v1, true); attrs.push((name, v)); }
-            }
-            self.p = i;
-            if close { self.end(t); } else { self.start(t, attrs, selfc); }
-        }
-    }
-}
-
 /// Lo que dice un `<!DOCTYPE …>`: su nombre, sus identificadores (público y del sistema), y si está mal escrito.
 fn doctype(s: &[u8]) -> (String, Option<String>, Option<String>, bool) {
     let skip = |i: &mut usize| while *i < s.len() && ws(s[*i]) { *i += 1; }; let mut i = 0; skip(&mut i); let a = i; while i < s.len() && !ws(s[i]) { i += 1; } let name = s[a..i].to_ascii_lowercase().text().replace('\0', "\u{FFFD}"); let mut bad = name.is_empty();
@@ -594,20 +425,33 @@ fn quirks(name: &str, public: Option<&str>, system: Option<&str>, bad: bool) -> 
 
 pub struct Parsed { pub dom: Dom, pub base: String, pub title: String, pub sheets: Vec<Sheet> }
 
-pub fn parse(src: Vec<u8>, url: &str) -> Parsed {
-    let mut dom = Dom::default(); for t in ["html", "head", "body", "tbody", "tr", "p", "br", "img"] { dom.name(t.as_bytes()); }
-    let mut ps = Parser { s: &src, off: 0, root: DOC, p: if src.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 }, d: &mut dom, url, base: url.into(), cur: 0, form: NONE, depth: 0, svg: 0, in_head: true };
-    ps.d.n.add(Node { tag: a!("#document"), ..BLANK });
-    ps.d.html = ps.append(DOC, a!("html")); ps.d.head = ps.append(ps.d.html, a!("head")); ps.d.body = ps.append(ps.d.html, a!("body"));
-    ps.cur = ps.d.head; ps.run();
-    let base = ps.base;
-    dom.src = src; split_templates(&mut dom, 0); dom.veil(DOC); dom.n.0.shrink_to_fit(); dom.attrs.shrink_to_fit(); dom.cls.shrink_to_fit(); dom.extra.shrink_to_fit();
-
-    let (mut title, mut sheets) = (String::new(), vec![]);
+fn blank() -> Dom { let mut d = Dom::default(); for t in ["html", "head", "body", "colgroup", "tbody", "tr", "p", "br", "img", "iframe"] { d.name(t.as_bytes()); } d.n.add(Node { tag: a!("#document"), ..BLANK }); d }
+pub fn parse(src: Vec<u8>, url: &str) -> Parsed { let mut d = blank(); let base = read::page(&mut d, &src, url); d.src = src; d.crown(); gather(d, base.unwrap_or_else(|| url.into())) }
+/// Lee una página según de qué tipo sea. Lo que no es una web se enseña tal como está escrito.
+pub fn parse_as(src: Vec<u8>, url: &str, mime: &str) -> Parsed {
+    if !xmlish(mime) { let mut r = parse(src, url); if !matches!(mime, "" | "text/html") { r.dom.mime.insert(DOC, mime.into()); } return r; } let mut d = blank(); d.fill_xml(DOC, &src.text(), mime, false, true);
+    let Some(root) = d.kids(DOC).find(|&n| d.n[n].tag != 0) else { return parse(src, url) }; let odd = !d.foreign(root) || d.n[root].fl & SVG != 0 || d.n[root].kind == MATH || d.kids(DOC).any(|n| d.n[n].kind == PI); if !odd { let mut r = parse(crate::app::as_text(&src.text()), url); r.dom.mime.insert(DOC, mime.into()); return r; }
+    if d.html == DOC { d.html = root; } if d.body == DOC { d.body = d.html; } let base = d.all(DOC).find(|&n| is!(d.n[n].tag, "base") && !d.foreign(n) && d.has(n, a!("href"))).map(|n| net::resolve(url, d.attr(n, a!("href")))); gather(d, base.unwrap_or_else(|| url.into()))
+}
+/// ¿Se lee como XML lo que es de ese tipo?
+pub fn xmlish(mime: &str) -> bool { mime.ends_with("+xml") || matches!(mime, "text/xml" | "application/xml") }
+/// Como `document`, según de qué tipo sea.
+pub fn document_as(d: &mut Dom, src: &[u8], mime: &str, calm: bool) -> Id { if xmlish(mime) { let n = d.create(a!("#document"), 0); d.fill_xml(n, &src.text(), mime, true, true); d.ver += 1; return n; } let n = document(d, src, true, calm); if !matches!(mime, "" | "text/html") { d.mime.insert(n, mime.into()); } n }
+impl Dom {
+    /// Lee un documento de XML en uno vacío. Si está mal escrito, lo dice dentro: con `show`, además de lo que se haya podido leer.
+    pub fn fill_xml(&mut self, doc: Id, s: &str, mime: &str, ran: bool, show: bool) {
+        self.strict = true; self.n[doc].kind |= XML; self.mime.insert(doc, mime.into()); let Err(why) = crate::xml::read(self, doc, s, ran) else { return }; let e = self.element(Name::new(Some(if show { HTML_NS } else { "http://www.mozilla.org/newlayout/xml/parsererror.xml" }), None, "parsererror")); let t = self.create_text(why.as_bytes(), 0); self.insert(e, t, NONE);
+        if !show { for c in self.kids(doc).collect::<Vec<_>>() { self.remove(c); for x in std::iter::once(c).chain(self.every(c)).collect::<Vec<_>>() { self.release(x); } } return self.insert(doc, e, NONE); }
+        let css = self.name(b"style"); self.set_attr(e, css, b"display:block;white-space:pre;border:2px solid #c77;padding:0 1em;margin:1em;background:#fdd;color:black"); let root = self.kids(doc).find(|&n| self.n[n].tag != 0); let root = root.unwrap_or_else(|| { let (h, b) = (self.element(Name::new(Some(HTML_NS), None, "html")), self.element(Name::new(Some(HTML_NS), None, "body"))); self.insert(h, b, NONE); self.insert(doc, h, NONE); h }); let to = self.kids(root).find(|&n| is!(self.n[n].tag, "body")).unwrap_or(root); let at = self.n[to].first; self.insert(to, e, at);
+    }
+}
+/// Lo que se saca de una página recién leída: su título y sus hojas de estilo.
+fn gather(mut dom: Dom, base: String) -> Parsed {
+    dom.veil(DOC); dom.n.0.shrink_to_fit(); dom.attrs.shrink_to_fit(); dom.cls.shrink_to_fit(); dom.extra.shrink_to_fit(); let (title, mut sheets) = (dom.title(DOC), vec![]);
+    for n in dom.kids(DOC) { if dom.n[n].kind == PI && dom.n[n].tag == 0 && dom.odd_of(n).is_some_and(|k| &*k.local == "xml-stylesheet") { let s = dom.data(n).text(); let of = |k: &str| { let v = s.split_once(&format!("{k}=")).map_or("", |x| x.1); let q = v.chars().next().unwrap_or(' '); plain(v.get(1..).unwrap_or("").split(q).next().unwrap_or("").as_bytes()) }; if of("type") == "text/css" && of("alternate") != "yes" { sheets.push(Sheet { node: n, url: net::resolve(&base, of("href").as_bytes()), media: of("media").into_bytes(), ..Default::default() }); } } }
     for n in dom.page() {
         let t = dom.n[n].tag;
-        if is!(t, "title") && title.is_empty() && !is!(dom.n[dom.n[n].parent].tag, "svg") { title = dom.text_of(n).text().split_whitespace().collect::<Vec<_>>().join(" "); }
-        else if is!(t, "style") { sheets.push(Sheet { node: n, text: dom.text_of(n), media: dom.attr(n, a!("media")).to_vec(), ready: true, ..Default::default() }); }
+        if is!(t, "style") { sheets.push(Sheet { node: n, text: dom.text_of(n), media: dom.attr(n, a!("media")).to_vec(), ready: true, ..Default::default() }); }
         else if is_sheet(&dom, n) { sheets.push(Sheet { node: n, url: net::resolve(&base, dom.attr(n, a!("href"))), media: dom.attr(n, a!("media")).to_vec(), ..Default::default() }); }
     }
     Parsed { dom, base, title, sheets }
@@ -616,19 +460,5 @@ pub fn parse(src: Vec<u8>, url: &str) -> Parsed {
 
 /// ¿Es un `<link>` que trae una hoja de estilo?
 pub fn is_sheet(d: &Dom, n: Id) -> bool { let rel = d.attr(n, a!("rel")).to_ascii_lowercase(); is!(d.n[n].tag, "link") && d.has(n, a!("href")) && rel.has(b"stylesheet") && !rel.has(b"alternate") }
-fn split_templates(d: &mut Dom, root: Id) { let l: Vec<Id> = d.all(root).filter(|&n| is!(d.n[n].tag, "template")).collect(); for t in l { let f = d.content(t); d.move_kids(t, f, NONE); } }
-/// Analiza un trozo de HTML como si estuviera dentro de una etiqueta `ctx`. Devuelve un nodo suelto que lo contiene.
-pub fn fragment(d: &mut Dom, ctx: Atom, html: &[u8]) -> Id {
-    let root = d.create(ctx, 0); let text = d.store(html);
-    if raw_close(ctx).is_some() { let mut t = vec![]; if is!(ctx, "textarea" | "title") { decode(html, &mut t); } else { t = html.to_vec(); } if !t.is_empty() { let c = d.create_text(&t, 0); d.insert(root, c, NONE); } }
-    else if !html.is_empty() { Parser { s: html, off: text.o, root, p: 0, d, url: "", base: String::new(), cur: root, form: NONE, depth: 0, svg: is!(ctx, "svg") as u32, in_head: false }.run(); }
-    let l: Vec<Id> = d.all(root).filter(|&n| is!(d.n[n].tag, "script")).collect(); for n in l { d.n[n].fl |= RAN; } split_templates(d, root); d.ver += 1; root
-}
-/// Documento suelto, como los de `DOMParser`: vive en el mismo árbol, sin estar unido a nada.
-pub fn document(d: &mut Dom, html: &[u8]) -> Id {
-    let root = d.create(a!("#document"), 0); let text = d.store(html); let old = (d.html, d.head, d.body); let mut mk = |p: Id, t: &[u8]| { let t = d.name(t); let n = d.create(t, 0); d.insert(p, n, NONE); n }; let h = mk(root, b"html"); let (head, body) = (mk(h, b"head"), mk(h, b"body")); (d.html, d.head, d.body) = (h, head, body);
-    Parser { s: html, off: text.o, root, p: 0, d, url: "", base: String::new(), cur: head, form: NONE, depth: 0, svg: 0, in_head: true }.run(); (d.html, d.head, d.body) = old; let l: Vec<Id> = d.all(root).filter(|&n| is!(d.n[n].tag, "script")).collect(); for n in l { d.n[n].fl |= RAN; } split_templates(d, root); d.ver += 1; root
-}
-
 #[cfg(test)]
 pub fn by_id(d: &Dom, id: &str) -> Id { let h = exact(id.as_bytes()); d.all(DOC).find(|&n| d.n[n].id == h).unwrap_or(NONE) }

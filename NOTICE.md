@@ -23,6 +23,10 @@ such as the Brotli dictionary of [RFC 7932](https://www.rfc-editor.org/rfc/rfc79
 which say what the bytes of older pages mean. Copyright © WHATWG (Apple, Google, Mozilla, Microsoft), under the
 [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/). The tables are packed into a smaller format; what they say is not changed.
 
+## HTML Standard
+`rust/src/datos/entidades.txt` is the table of named characters (`&eacute;`) of the [HTML Standard](https://html.spec.whatwg.org/multipage/named-characters.html).
+Copyright © WHATWG (Apple, Google, Mozilla, Microsoft), under the [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/). It is packed into a smaller format; what it says is not changed.
+
 ## Unicode
 `rust/src/datos/unicode.bin` and `rust/src/datos/normas.bin` are made with `tools/unicode.py` and `tools/norms.py` from the data files of the
 [Unicode Character Database](https://www.unicode.org/ucd/) and of [IDNA](https://www.unicode.org/Public/idna/), which say what each letter of every script is,

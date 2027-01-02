@@ -145,12 +145,14 @@ pub fn web(u: &str) -> bool { matches!(scheme(u), "http" | "https") }
 /// ¿Es del mismo sitio que quien la abre, sin ser una web? Un archivo abre archivos, y una extensión, sus páginas.
 fn same_house(u: &str, page: &str) -> bool { scheme(u) == scheme(page) && (scheme(u) == "file" || (scheme(u) == net::EXT && net::origin(u) == net::origin(page))) }
 /// ¿Es un documento que se enseña tal cual, o un texto?
-fn legible(ctype: &str) -> bool { crate::save::shown(ctype) && !ctype.starts_with("image/") && !crate::save::pdf(ctype) }
+fn legible(ctype: &str) -> bool { crate::save::shown(ctype) && (!ctype.starts_with("image/") || crate::html::xmlish(ctype.split(';').next().unwrap_or("").trim())) && !crate::save::pdf(ctype) }
 /// Uno de esos, en HTML y en UTF-8, y en qué estaba escrito. `up`: en qué lo está la página que lo contiene.
-fn plain(body: Vec<u8>, ctype: &str, up: Option<charset::Charset>) -> (Vec<u8>, charset::Charset) {
-    let short = ctype.split(';').next().unwrap_or("").trim(); if matches!(short, "" | "text/html" | "application/xhtml+xml") { let cs = charset::of_page(&body, ctype, if short.contains("xml") { Some(UTF8) } else { up }); (charset::to_utf8(body, "", cs), cs) }
-    else { let cs = charset::of_text(&body, ctype); (format!("<pre style='white-space:pre-wrap;font-size:13px'>{}</pre>", escape_html(&cs.text(&body))).into_bytes(), cs) }
+fn plain(body: Vec<u8>, ctype: &str, up: Option<charset::Charset>) -> (Vec<u8>, charset::Charset, String) {
+    let short = ctype.split(';').next().unwrap_or("").trim().to_ascii_lowercase(); if matches!(&*short, "" | "text/html") { let cs = charset::of_page(&body, ctype, up); return (charset::to_utf8(body, "", cs), cs, "text/html".into()); }
+    if crate::html::xmlish(&short) { let cs = charset::of_xml(&body, ctype); return (charset::to_utf8(body, "", cs), cs, short); } let cs = charset::of_text(&body, ctype); (as_text(&cs.text(&body)), cs, short)
 }
+/// Una página que enseña un texto tal cual.
+pub fn as_text(s: &str) -> Vec<u8> { format!("<pre style='white-space:pre-wrap;font-size:13px'>{}</pre>", escape_html(s)).into_bytes() }
 fn bare(u: &str) -> &str { u.split('#').next().unwrap_or("") }
 /// En páginas seguras, lo que venga por http se pide por https.
 pub(crate) fn upgrade(page: &str, url: String) -> String { if page.starts_with("https:") && (url.starts_with("http:") || url.starts_with("ws:")) { url.replacen(':', "s:", 1) } else { url } }
@@ -288,11 +290,11 @@ impl App {
     fn build(&mut self, i: usize, url: String, body: Vec<u8>, ctype: &str, csp: String, bad: bool, pack: Pack, exts: Vec<(Rc<Extension>, Vec<Inject>)>) {
         // Un PDF no lleva guiones ni pide nada: ni la web ni las extensiones tienen nada que decir de cómo se enseña.
         let name = crate::save::pdf(ctype).then(|| ctype.split_once("name=").map_or("documento.pdf", |n| n.1).to_string()); let (csp, pack, exts) = if name.is_some() { Default::default() } else { (csp, pack, exts) };
-        let (mut image, mut file, mut cs) = (None, None, UTF8); let short = ctype.split(';').next().unwrap_or("");
-        let src = if let Some(n) = &name { file = Some(body); crate::pdf::view::shell(n) } else if ctype.starts_with("image/") { image = Some(body); format!("<body style='margin:0;background:#222;text-align:center'><img style='max-width:100%' src=\"{}\">", escape_html(&url)).into_bytes() }
-            else if legible(ctype) { let (b, c) = plain(body, ctype, None); cs = c; b }
+        let (mut image, mut file, mut cs, mut mime) = (None, None, UTF8, String::new()); let short = ctype.split(';').next().unwrap_or("");
+        let src = if let Some(n) = &name { file = Some(body); crate::pdf::view::shell(n) } else if ctype.starts_with("image/") && !crate::html::xmlish(short) { image = Some(body); format!("<body style='margin:0;background:#222;text-align:center'><img style='max-width:100%' src=\"{}\">", escape_html(&url)).into_bytes() }
+            else if legible(ctype) { let (b, c, m) = plain(body, ctype, None); (cs, mime) = (c, m); b }
             else { error_page(&url, &format!("Este tipo de archivo ({short}) no se puede abrir.")) };
-        let env = self.env(); let r = catch_unwind(AssertUnwindSafe(|| { let mut p = Page::new(&url, src, env); p.written(cs); if let (Some(b), Some(n)) = (file, name) { p.pdf = crate::pdf::view::View::new(&p, b, n).map(Box::new); } if let (Some(b), Some(im)) = (image, p.im.get(url.as_bytes())) { im.open(b); } let o = net::origin(&url); if o != "null" { p.store = self.stores.entry(o).or_default().clone(); } p.jar = self.net.jar.clone(); p.kin.clone_from(&self.split.kin); p.back = self.split.back(); p.public = web(&url) && !bad && !self.tabs[i].near; if web(&url) && !bad { p.confine(&url, &csp); } self.prepare(&mut p, pack.css, pack.filter, pack.hide); if !bad { p.ext = self.guard.exts.owner(&url).cloned(); } p }));
+        let env = self.env(); let r = catch_unwind(AssertUnwindSafe(|| { let mut p = Page::of(crate::html::parse_as(src, &url, &mime), &url, env); p.written(cs); if let (Some(b), Some(n)) = (file, name) { p.pdf = crate::pdf::view::View::new(&p, b, n).map(Box::new); } if let (Some(b), Some(im)) = (image, p.im.get(url.as_bytes())) { im.open(b); } let o = net::origin(&url); if o != "null" { p.store = self.stores.entry(o).or_default().clone(); } p.jar = self.net.jar.clone(); p.kin.clone_from(&self.split.kin); p.back = self.split.back(); p.public = web(&url) && !bad && !self.tabs[i].near; if web(&url) && !bad { p.confine(&url, &csp); } self.prepare(&mut p, pack.css, pack.filter, pack.hide); if !bad { p.ext = self.guard.exts.owner(&url).cloned(); } p }));
         let p = r.unwrap_or_else(|_| Page::new(&url, error_page(&url, "El motor ha fallado al leer esta página."), env));
         let t = &mut self.tabs[i]; let run = p.wants_js() || !exts.is_empty() || !pack.main.is_empty(); let (mut p, tag) = (p, (t.id, t.gen_)); p.tag = tag; t.next = Some(Box::new(p)); t.next_gen = t.gen_; t.css = 0; t.due = Some(Instant::now() + Duration::from_millis(2500)); self.want_css(i, true);
         if run { let slot = &mut self.tabs[i].next; Page::boot(slot, pack.main); for (e, l) in exts { Page::enter(slot, e, l); } self.gets(i, true); }   // el JavaScript de la página y, cada uno aparte, el de las extensiones

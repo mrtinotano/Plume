@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 pub type Slot = Option<Box<Page>>;
 pub fn load(html: &str) -> Slot { load_at("https://prueba.test/dir/pag.html?a=1#x", html) }
-pub fn load_at(url: &str, html: &str) -> Slot { let mut p = Some(Box::new(Page::new(url, html.as_bytes().to_vec(), Env { s: 1., vw: 800., vh: 600., rem: 0., paper: false, cq: [0.; 2] }))); Page::boot(&mut p, vec![]); Page::js(&mut p, |v| v.d.live = true); p }
+pub fn load_at(url: &str, html: &str) -> Slot { let mime = if !html.starts_with("<?xml") { "text/html" } else if html.contains("<svg") && !html.contains("<html") { "image/svg+xml" } else { "application/xhtml+xml" }; let mut p = Some(Box::new(Page::of(crate::html::parse_as(html.as_bytes().to_vec(), url, mime), url, Env { s: 1., vw: 800., vh: 600., rem: 0., paper: false, cq: [0.; 2] }))); Page::boot(&mut p, vec![]); Page::js(&mut p, |v| v.d.live = true); p }
 /// Hace andar la página hasta que no le quede nada que hacer (o pase el tiempo). Devuelve lo que ha pedido, resumido.
 fn drive(p: &mut Slot, net: &[(&str, &str)], ms: u64) -> String {
     let (t0, mut asked) = (Instant::now(), vec![]);
@@ -426,6 +426,22 @@ fn all_with(html: &str, cases: &str, stress: u32) {
     drive(&mut p, &[], 500); assert_eq!(pev(&mut p, "O.join()"), "uno,dos,ABC,7,tee,tee,fin");
     pev(&mut p, "console.log('%cHola %s, %d%% y %o', 'color: red', 'tú', 42.7, [1], 'más'); console.log('100%', 'x'); console.log('%s')"); assert_eq!(log(&mut p), "Hola tú, 42% y [1] más|100% x|%s");
     assert_eq!(pev(&mut p, "var s = a.attachShadow({ mode: 'open' }); s.innerHTML = '<i>x</i>'; [a.shadowRoot === s, a.innerHTML, s.firstChild.tagName, s.host === a].join()"), "true,,I,true");
+}
+#[test] fn paginas_xml() {
+    all(r#"<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "x"><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Uno &amp; dos</title><style>p { width: 50px } <![CDATA[ b { color: red } ]]></style><script><![CDATA[ var a = 1 < 2 && 3, X = s => new DOMParser().parseFromString(s, 'text/xml'), Z = n => new XMLSerializer().serializeToString(n) ]]></script></head><body><p id="p">hola&nbsp;<b>x</b></p></body></html>"#, r#"
+    [a, document.title, document.contentType, document.compatMode, document.doctype.publicId, p.tagName, p.offsetWidth, getComputedStyle(p.lastChild).color, p.textContent.charCodeAt(4)].join('|') ==> 3|Uno & dos|application/xhtml+xml|CSS1Compat|-//W3C//DTD XHTML 1.0 Strict//EN|p|50|rgb(255, 0, 0)|160
+    p.innerHTML = '<i>1</i><svg xmlns="http://www.w3.org/2000/svg"><path/></svg>'; p.outerHTML ==> <p xmlns="http://www.w3.org/1999/xhtml" id="p"><i>1</i><svg xmlns="http://www.w3.org/2000/svg"><path/></svg></p>
+    try { p.innerHTML = '<b>' } catch (e) { e.name + p.children.length } ==> SyntaxError2
+    Z(X('<?xml version="1.0"?><!DOCTYPE a PUBLIC "p" "s"><!--c--><a b="1&amp;2" c="x&#9;y">t&lt;<![CDATA[<z>]]><?pi da ta?></a>')) ==> <!DOCTYPE a PUBLIC "p" "s"><!--c--><a b="1&amp;2" c="x&#9;y">t&lt;<![CDATA[<z>]]><?pi da ta?></a>
+    ['<a><b></a>', '<a>&nada;</a>', '', '<a/><b/>', '<a b="1" b="2"/>', '<p:a/>', '<a b=1/>', '<a>]]></a>', '<a><!--b--c--></a>', '<a b="<"/>', 'x<a/>', '<a></a>'].every(s => X(s).documentElement.localName === 'parsererror') ==> true
+    Z(X('<!DOCTYPE a [<!ENTITY uno "1<i/>&dos;"><!ENTITY dos "2">]><a x="&dos;">&uno;</a>')) ==> <!DOCTYPE a><a x="2">1<i/>2</a>
+    var l = 'abcdef', e = [...l].map((c, i) => `<!ENTITY ${c} "${i ? `&${l[i - 1]};`.repeat(10) : 'x'.repeat(10)}">`).join(''); X(`<!DOCTYPE a [${e}]><a>&f;</a>`).documentElement.localName + X('<!DOCTYPE a [<!ENTITY a "&b;"><!ENTITY b "&a;">]><a>&a;</a>').documentElement.localName ==> parsererrorparsererror
+    Z(X('<r xmlns:q="u:q"><q:a q:b="1" xmlns="u:d"><c/></q:a></r>')) ==> <r xmlns:q="u:q"><q:a q:b="1" xmlns="u:d"><c/></q:a></r>
+    e = document.createElementNS('u:z', 'p:x'); e.setAttributeNS('u:w', 'w:y', '1'); e.setAttributeNS('u:v', 'v', '2'); Z(e) ==> <p:x xmlns:p="u:z" xmlns:w="u:w" w:y="1" xmlns:ns1="u:v" ns1:v="2"/>
+    Z(document.createElementNS('http://www.w3.org/1999/xhtml', 'br')) ==> <br xmlns="http://www.w3.org/1999/xhtml" />
+    "#);
+    all(r#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><title>Dib</title><rect id="r" width="10" height="10" fill="lime"/><script>var k = document.documentElement.tagName</script></svg>"#, r#"[k, document.title, document.contentType, document.body, document.head, getComputedStyle(r).fill].join('|') ==> svg|Dib|image/svg+xml|||rgb(0, 255, 0)"#);
+    all(r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><p>uno<script>var q = 1</script></body></html>"#, r#"q + document.body.firstChild.localName + document.querySelector('p').firstChild.data ==> 1parsererroruno"#);
 }
 #[test] fn paginas_hostiles() {
     // Se corta lo que no acaba, sin perder la página ni bloquear el resto.

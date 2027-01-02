@@ -120,7 +120,7 @@ impl View {
     /// Cambia lo que hay dentro de un elemento de la página.
     fn fill(&self, p: &mut Page, n: Id, s: &str) -> Vec<Id> {
         let old: Vec<Id> = p.dom.kids(n).collect(); if !old.is_empty() { p.moved(n, &old, NONE, NONE, true); for c in old { p.dom.remove(c); let l: Vec<Id> = std::iter::once(c).chain(p.dom.every(c)).collect(); for x in l { p.dom.release(x); p.ctls.remove(&x); p.im.boards.remove(&x); } } p.dom.tidy(); }
-        let f = html::fragment(&mut p.dom, a!("div"), s.as_bytes()); let l: Vec<Id> = p.dom.kids(f).collect(); p.dom.move_kids(f, n, NONE); p.dom.release(f); if !l.is_empty() { p.moved(n, &l, NONE, NONE, false); } l
+        let f = html::fragment(&mut p.dom, NONE, DOC, s.as_bytes()); let l: Vec<Id> = p.dom.kids(f).collect(); p.dom.move_kids(f, n, NONE); p.dom.release(f); if !l.is_empty() { p.moved(n, &l, NONE, NONE, false); } l
     }
     fn style(&self, p: &mut Page, n: Id, s: &str) { p.dom.set_attr(n, a!("style"), s.as_bytes()); p.style_dirty = true; }
     /// Quita lo que lleva una página: vuelve a ser un hueco en blanco.
